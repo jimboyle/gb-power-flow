@@ -1,5 +1,6 @@
 // GB zonal power-flow model. Pure functions; works in browser and node.
 (function (root) {
+  const IE = typeof module !== 'undefined' ? require('./ireland.js') : root.IEGrid;
   const ZONES = ['_P','_N','_F','_G','_M','_D','_E','_B','_A','_K','_L','_H','_C','_J'];
   // Indicative inter-zone transfer paths. Weight ~ rough transfer capability (GW), used as susceptance.
   const LINKS = [
@@ -45,6 +46,21 @@
     return null;
   }
 
+  // B theta = P on a connected set of zones, slack = last zone
+  function dcFlow(zones, links, Z) {
+    const n = zones.length, idx = Object.fromEntries(zones.map((z, i) => [z, i]));
+    const Bm = Array.from({ length: n }, () => new Array(n).fill(0));
+    for (const [a, b, w] of links) { const i = idx[a], j = idx[b]; Bm[i][i] += w; Bm[j][j] += w; Bm[i][j] -= w; Bm[j][i] -= w; }
+    const m = n - 1, A = Bm.slice(0, m).map((r, i) => [...r.slice(0, m), Z[zones[i]].net]);
+    for (let c = 0; c < m; c++) {
+      let p = c; for (let r = c + 1; r < m; r++) if (Math.abs(A[r][c]) > Math.abs(A[p][c])) p = r;
+      [A[c], A[p]] = [A[p], A[c]];
+      for (let r = 0; r < m; r++) if (r !== c) { const f = A[r][c] / A[c][c]; for (let k = c; k <= m; k++) A[r][k] -= f * A[c][k]; }
+    }
+    const theta = zones.map((z, i) => i < m ? A[i][m] / A[i][i] : 0);
+    return { theta, flows: links.map(([a, b, w, label]) => ({ a, b, label, mw: w * (theta[idx[a]] - theta[idx[b]]) })) };
+  }
+
   // Inputs: geo (precomputed), fuelinst (latest 5-min records), pn, boa (arrays), emb {wind, solar}, t (ms)
   function compute(geo, d) {
     const t = d.t;
@@ -80,7 +96,7 @@
     // spread unlocated output pro rata to located generation
     if (unlocated > 0) { const tot = ZONES.reduce((s,z)=>s+Z[z].gen,0); for (const z of ZONES) { const add = unlocated*scale*Z[z].gen/tot; Z[z].gen += add; addSrc(Z[z], z, 'Other', add); } }
     const ics = geo.ics.map(c => ({ ...c, mw: fi[c.key] || 0 }));
-    for (const c of ics) { if (c.mw > 0) { Z[c.zone].ic += c.mw; addSrc(Z[c.zone], c.key, 'Imports', c.mw); } else Z[c.zone].charge += -c.mw; }
+    for (const c of ics) { if (c.mw > 0) { Z[c.zone].ic += c.mw; if (!(d.ie && c.far)) addSrc(Z[c.zone], c.key, 'Imports', c.mw); }   /* from Ireland: traced through to its source below */ else Z[c.zone].charge += -c.mw; }
     for (const z of ZONES) {
       Z[z].embW = d.emb.wind * EW[z]; Z[z].embS = d.emb.solar * ES[z];
       if (Z[z].embW) addSrc(Z[z], z, 'Wind', Z[z].embW);
@@ -93,40 +109,31 @@
     const sd = Object.values(supDem).reduce((a,b)=>a+b,0);
     const shares = sd > 5000 ? norm(Object.fromEntries(ZONES.map(z => [z, supDem[z]||0]))) : DS;
     for (const z of ZONES) { Z[z].demand = demand * shares[z]; Z[z].net = Z[z].gen + Z[z].ic + Z[z].embW + Z[z].embS - Z[z].charge - Z[z].demand; }
-    // DC power flow: B theta = P, slack = last zone
-    const n = ZONES.length, idx = Object.fromEntries(ZONES.map((z, i) => [z, i]));
-    const Bm = Array.from({ length: n }, () => new Array(n).fill(0));
-    for (const [a, b, w] of LINKS) { const i = idx[a], j = idx[b]; Bm[i][i] += w; Bm[j][j] += w; Bm[i][j] -= w; Bm[j][i] -= w; }
-    const m = n - 1, A = Bm.slice(0, m).map((r, i) => [...r.slice(0, m), Z[ZONES[i]].net]);
-    for (let c = 0; c < m; c++) {
-      let p = c; for (let r = c + 1; r < m; r++) if (Math.abs(A[r][c]) > Math.abs(A[p][c])) p = r;
-      [A[c], A[p]] = [A[p], A[c]];
-      for (let r = 0; r < m; r++) if (r !== c) { const f = A[r][c] / A[c][c]; for (let k = c; k <= m; k++) A[r][k] -= f * A[c][k]; }
-    }
-    const theta = ZONES.map((z, i) => i < m ? A[i][m] / A[i][i] : 0);
-    const flows = LINKS.map(([a, b, w, label]) => { const f = w * (theta[idx[a]] - theta[idx[b]]); return { a, b, label, mw: f }; });
-    // Proportional-sharing flow tracing (flows are acyclic in DC: follow decreasing theta)
-    const order = ZONES.map((z, i) => i).sort((i, j) => theta[j] - theta[i]);
-    const mix = {}, fmix = {};
-    for (const i of order) {
-      const z = ZONES[i], src = { ...Z[z].src }, fu = { ...Z[z].fuel };
-      for (const f of flows) {
-        let from = null, mw = 0;
-        if (f.b === z && f.mw > 0) { from = f.a; mw = f.mw; } else if (f.a === z && f.mw < 0) { from = f.b; mw = -f.mw; }
-        if (!from) continue;
-        for (const k in mix[from]) src[k] = (src[k]||0) + mw * mix[from][k];
-        for (const k in fmix[from]) fu[k] = (fu[k]||0) + mw * fmix[from][k];
-      }
-      const s = Object.values(src).reduce((a,b)=>a+b,0) || 1, sf = Object.values(fu).reduce((a,b)=>a+b,0) || 1;
-      mix[z] = {}; for (const k in src) mix[z][k] = src[k] / s;
-      fmix[z] = {}; for (const k in fu) fmix[z][k] = fu[k] / sf;
-    }
+    // DC power flow: Britain and the island of Ireland are separate AC systems, joined only by the (metered) DC links
+    const { theta, flows } = dcFlow(ZONES, LINKS, Z);
+    let ie = null;
+    if (d.ie) {
+      ie = IE.compute(geo, d.ie, ics);
+      Object.assign(Z, ie.zones); units.push(...ie.units);
+      const f = dcFlow(IE.ZONES, IE.LINKS, Z); ie.flows = f.flows; flows.push(...f.flows.map(x => ({ ...x, ie: 1 })));
+      ie.northSouth = f.flows.filter(x => x.a === '_NI').reduce((s, x) => s + x.mw, 0);
+    } else for (const z of IE.ZONES) Z[z] = IE.emptyZone(true);
+    // Proportional-sharing flow tracing, across both systems and the links between them
+    const pipes = flows.map(f => f.mw >= 0 ? [f.a, f.b, f.mw] : [f.b, f.a, -f.mw]);
+    if (ie) for (const c of ics) if (c.far && c.mw) pipes.push(c.mw > 0 ? [c.far, c.zone, c.mw] : [c.zone, c.far, -c.mw]);
+    const all = Object.keys(Z), into = Object.fromEntries(all.map(z => [z, pipes.filter(p => p[1] === z)]));
+    const trace = key => { let m = Object.fromEntries(all.map(z => [z, {}]));   // fixed point: converges fast, and copes with loops through the DC links
+      for (let n = 0; n < 80; n++) for (const z of all) { const o = { ...Z[z][key] };
+        for (const [from, , mw] of into[z]) for (const k in m[from]) o[k] = (o[k] || 0) + mw * m[from][k];
+        const s = Object.values(o).reduce((a, b) => a + b, 0) || 1; for (const k in o) o[k] /= s; m[z] = o; }
+      return m; };
+    const mix = trace('src'), fmix = trace('fuel');
     // National fuel mix from FUELINST
     const nat = {};
     const G = { WIND:'Wind', CCGT:'Gas', OCGT:'Gas', NUCLEAR:'Nuclear', BIOMASS:'Biomass', PS:'Hydro', NPSHYD:'Hydro', COAL:'Other', OIL:'Other', OTHER:'Other' };
     for (const k in fi) { if (k.startsWith('INT')) continue; const g = G[k] || 'Other'; nat[g] = (nat[g]||0) + fi[k]; }
     nat.Wind = (nat.Wind||0) + d.emb.wind; nat.Solar = (nat.Solar||0) + d.emb.solar;
-    return { demandSource: sd > 5000 ? 'live' : 'static', zones: Z, flows, ics, units, theta, mix, fmix, nat, demand, icNet, genTotal, scale, unlocated };
+    return { ie, demandSource: sd > 5000 ? 'live' : 'static', zones: Z, flows, ics, units, theta, mix, fmix, nat, demand, icNet, genTotal, scale, unlocated };
   }
   const api = { ZONES, LINKS, compute, fuelGroup };
   if (typeof module !== 'undefined') module.exports = api; else root.GBFlow = api;

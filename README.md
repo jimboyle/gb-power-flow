@@ -1,10 +1,43 @@
-# GB Power Flow
+# Britain and Ireland Power Flow
 
-A live, indicative map of where Great Britain's electricity is generated, where it is consumed, and how it moves between regions and across the interconnectors.
+A live, indicative map of where electricity in Great Britain and on the island of Ireland is generated, where it is consumed, and how it moves between regions and across the interconnectors.
 
-**Live page:** https://timdaw37.github.io/gb-power-flow/
+This is a copy of [timdaw37/gb-power-flow](https://github.com/timdaw37/gb-power-flow) (live page: https://timdaw37.github.io/gb-power-flow/) with Ireland, north and south, added.
 
-The page is a single self-contained HTML file. It fetches open data directly in the browser on load and every 5 minutes after that. It has no backend and needs no API keys.
+## Run it
+
+```
+node server.mjs
+```
+
+then open http://localhost:5190. Needs Node 18 or later; no packages and no API keys.
+
+The page (`index.html`) is still self-contained and fetches Elexon, NESO and SEMO data directly in the browser. The small server is there for one feed: EirGrid's dashboard figures send no CORS headers, so the server relays them. Hosted statically instead, the page still shows Ireland, from SEMO's schedule topped up to SEMO's load forecast, and says so. The Landscape view needs `data/pop.json` to be served too.
+
+## Ireland
+
+- Nine zones: Northern Ireland, and the Republic's eight NUTS 3 regions (Border, West, Mid-West, South-West, South-East, Dublin, Mid-East, Midlands).
+- Moyle, East–West and Greenlink now run between the two maps, and supply is traced through them in both directions.
+- Every registered SEM generating unit; 305 of 354 are placed on the map. The rest are counted but not drawn.
+- An Ireland panel: demand, exchange with Britain, north–south flow, carbon intensity, day-ahead and imbalance prices, supply by fuel.
+- Region panels, the carbon, supply-origin and money views, the relief and 3D views, and the 48-hour history all include Ireland.
+- Money for Ireland is wholesale only, in euro, at the Single Electricity Market price. Britain's money figures are unchanged.
+
+| Irish figure | Source | Treatment |
+|---|---|---|
+| Unit output | SEMO BM-163, 15-minute operational schedule | The plan for each unit, not a meter reading. Scaled to EirGrid's metered generation, wind and solar for each jurisdiction. Generation that is not scheduled is spread across regions. |
+| Totals | EirGrid Smart Grid Dashboard (via `server.mjs`) | Any series that is missing falls back to the schedule; the page names what is missing. |
+| Demand | Residual of generation, links and storage | Split north/south by metered or forecast demand (BM-010); within the Republic 78% by 2022 census population, 22% by an assumed data-centre spread. |
+| Flows | — | DC power flow on 9 nodes and 16 indicative paths, separate from the British network. |
+| Unit fuel | SEMO BM-091, with BM-086 meter data to separate solar from wind | Multi-fuel units are counted as gas, apart from biomass and waste plants. |
+| Unit location | OpenStreetMap power plants, matched by hand in `scripts/build_ie_units.py` | A few are placed approximately. |
+| Prices | SEMOpx day-ahead, SEMO imbalance price (BM-026) | Day-ahead results are listed about a day late, so the live view shows the latest listed value for the same time of day, with its date. |
+
+Irish limitations: regional demand shares are assumptions, so Irish inter-regional flows are the roughest figures on the map. The map's carbon estimate has run below EirGrid's own all-island figure (for example 116 against 139 g/kWh by day, 88 against 133 overnight); both are shown. The map has been checked only on live data from late November.
+
+---
+
+The rest of this file describes the original British map.
 
 ## Features
 
@@ -50,8 +83,14 @@ The page is a single self-contained HTML file. It fetches open data directly in 
 
 ```
 index.html                 the published page (built)
+server.mjs                 serves the page and relays EirGrid figures
 src/page.html              page template
 src/model.js               zonal balance, DC power flow, flow tracing
+src/ireland.js             Irish data loading and zone balances
+data/ie_units.json         Irish units: name, fuel, position (built)
+scripts/fetch_ie_inputs.mjs downloads Irish build inputs into ./inputs/ie
+scripts/build_ie_units.py  builds data/ie_units.json (hand matching of units to sites)
+scripts/build_ie.py        adds Irish regions, units and towns to data/geo.json and data/pop.json
 data/geo.json              projected DNO areas, coastline, plant locations, interconnectors (built)
 data/manual_locations.json hand-located BM units
 scripts/fetch_inputs.sh    downloads build inputs into ./inputs (NESO DNO GeoJSON, Elexon BMU reference, Power Station Dictionary, world-atlas)
@@ -68,6 +107,10 @@ scripts/fetch_inputs.sh
 python3 scripts/build_geo.py
 python3 scripts/build_cfd.py
 python3 scripts/build_pop.py path/to/cities.pbf   # rarely: town populations for the landscape view
+node scripts/fetch_ie_inputs.mjs
+python3 scripts/build_ie_units.py inputs/ie
+npm pack all-the-cities && tar xzf all-the-cities-*.tgz
+python3 scripts/build_ie.py inputs/ie/nuts.geojson package/cities.pbf   # after build_geo.py
 python3 scripts/assemble.py
 ```
 
@@ -87,3 +130,6 @@ The code (everything in this repository apart from the data noted below) is rele
 - Town populations: GeoNames (CC BY 4.0), via the all-the-cities npm package (MIT).
 - Location checks: Wikidata (CC0) and DESNZ Renewable Energy Planning Database (Open Government Licence).
 - Coastlines: Natural Earth (public domain).
+- SEMO and SEMOpx market data; EirGrid Smart Grid Dashboard: subject to those publishers' terms.
+- Irish station locations: © OpenStreetMap contributors (ODbL).
+- Irish region boundaries: © EuroGeographics, via Eurostat GISCO (check its terms before commercial use).
