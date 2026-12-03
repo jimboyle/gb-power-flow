@@ -14,6 +14,18 @@ then open http://localhost:5190. Needs Node 18 or later; no packages and no API 
 
 The page (`index.html`) is still self-contained and fetches Elexon, NESO and SEMO data directly in the browser. The small server is there for one feed: EirGrid's dashboard figures send no CORS headers, so the server relays them. Hosted statically instead, the page still shows Ireland, from SEMO's schedule topped up to SEMO's load forecast, and says so. The Landscape view needs `data/pop.json` to be served too.
 
+## Put it on a server
+
+`deploy/setup.sh` installs the map on a Debian or Ubuntu server with systemd and Caddy (HTTPS). From this folder on your computer, with the domain already pointing at the server:
+
+```
+tar -czf power-flow.tgz index.html server.mjs LICENSE preview.png data/pop.json deploy
+scp power-flow.tgz root@SERVER:/tmp/
+ssh root@SERVER "rm -rf /tmp/pf && mkdir /tmp/pf && tar -xzf /tmp/power-flow.tgz -C /tmp/pf && bash /tmp/pf/deploy/setup.sh example.com"
+```
+
+It stops if something else already serves the web ports. Run the same commands again to publish a new version.
+
 ## Ireland
 
 - Nine zones: Northern Ireland, and the Republic's eight NUTS 3 regions (Border, West, Mid-West, South-West, South-East, Dublin, Mid-East, Midlands).

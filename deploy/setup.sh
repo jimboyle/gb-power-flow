@@ -1,0 +1,102 @@
+#!/usr/bin/env bash
+# Puts the map on a Debian/Ubuntu server behind HTTPS. Run on the server, as root:
+#   bash deploy/setup.sh example.com
+# Installs Node and Caddy if missing, runs server.mjs as a systemd service on 127.0.0.1:5190 and points the domain at it.
+# Stops without changing the web setup if something else already serves ports 80/443, port 5190 or the Caddyfile.
+# Safe to run again to publish a new version.
+set -euo pipefail
+
+DOMAIN=${1:?usage: bash deploy/setup.sh your-domain}
+SRC=$(cd "$(dirname "$0")/.." && pwd)
+APP=/opt/power-flow
+UNIT=/etc/systemd/system/power-flow.service
+CADDYFILE=/etc/caddy/Caddyfile
+MARK='# managed by power-flow deploy/setup.sh'
+
+stop() { echo "STOPPED: $*" >&2; exit 1; }
+listeners() { ss -Hltnp "sport = :$1"; }
+
+[ "$(id -u)" = 0 ] || stop "run this as root"
+command -v apt-get >/dev/null || stop "this script only knows Debian and Ubuntu"
+for f in index.html server.mjs LICENSE preview.png data/pop.json; do
+  [ -f "$SRC/$f" ] || stop "missing $f next to the script"
+done
+
+# ---- look before touching anything
+for port in 80 443; do
+  other=$(listeners $port | grep -v '"caddy"' || true)
+  [ -z "$other" ] || stop "port $port is already served by something else:"$'\n'"$other"
+done
+if [ ! -f "$UNIT" ]; then
+  other=$(listeners 5190)
+  [ -z "$other" ] || stop "port 5190 is already in use:"$'\n'"$other"
+fi
+had_caddy=no
+command -v caddy >/dev/null && had_caddy=yes
+# the package's own untouched Caddyfile is safe to replace (e.g. when an earlier run stopped half way)
+untouched() { [ "$(md5sum < "$CADDYFILE" | cut -d' ' -f1)" = "$(dpkg-query -W -f='${Conffiles}\n' caddy 2>/dev/null | awk -v f="$CADDYFILE" '$1 == f { print $2 }')" ]; }
+if [ $had_caddy = yes ] && [ -s "$CADDYFILE" ] && ! grep -qF "$MARK" "$CADDYFILE" && ! untouched; then
+  stop "Caddy is already installed with its own $CADDYFILE. Add this to it by hand instead:"$'\n'"$DOMAIN { reverse_proxy 127.0.0.1:5190 }"
+fi
+
+# ---- software
+node_major() { command -v node >/dev/null && node -p 'process.versions.node.split(".")[0]' || echo 0; }
+apt-get update -qq
+[ "$(node_major)" -ge 18 ] || DEBIAN_FRONTEND=noninteractive apt-get install -y -qq nodejs
+[ "$(node_major)" -ge 18 ] || stop "Node 18 or newer is needed and this system's package is older. Install a newer Node, then run this again."
+NODE=$(readlink -f "$(command -v node)")
+case $NODE in /root/*|/home/*) stop "node is installed under a home folder ($NODE); the service needs a system-wide Node";; esac
+[ $had_caddy = yes ] || DEBIAN_FRONTEND=noninteractive apt-get install -y -qq caddy
+
+# ---- the app
+install -d -m 755 "$APP" "$APP/data"
+for f in index.html server.mjs LICENSE preview.png data/pop.json; do
+  install -m 644 "$SRC/$f" "$APP/$f"
+done
+
+cat > "$UNIT" <<EOF
+[Unit]
+Description=Britain and Ireland power flow map
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+ExecStart=$NODE $APP/server.mjs
+Environment=PORT=5190
+DynamicUser=yes
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
+EOF
+systemctl daemon-reload
+systemctl enable -q power-flow
+systemctl restart power-flow
+
+# ---- the web server (Caddy fetches and renews the HTTPS certificate itself)
+cat > "$CADDYFILE" <<EOF
+$MARK
+$DOMAIN {
+	encode gzip
+	reverse_proxy 127.0.0.1:5190
+}
+
+www.$DOMAIN {
+	redir https://$DOMAIN{uri} permanent
+}
+EOF
+caddy validate --adapter caddyfile --config "$CADDYFILE" >/dev/null
+systemctl enable -q caddy
+systemctl restart caddy
+
+if command -v ufw >/dev/null && ufw status | grep -q '^Status: active'; then
+  echo "Opening web ports 80 and 443 in ufw"
+  ufw allow 80/tcp >/dev/null
+  ufw allow 443/tcp >/dev/null
+fi
+
+sleep 3
+curl -fsS -o /dev/null http://127.0.0.1:5190/ || stop "the app did not answer; see: journalctl -u power-flow -n 50"
+echo "App is running. Now open https://$DOMAIN/ (the certificate can take a minute)."
+echo "If it does not load, allow ports 80 and 443 in your hosting provider's firewall."
