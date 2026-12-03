@@ -19,6 +19,7 @@ The page (`index.html`) is still self-contained and fetches Elexon, NESO and SEM
 - Nine zones: Northern Ireland, and the Republic's eight NUTS 3 regions (Border, West, Mid-West, South-West, South-East, Dublin, Mid-East, Midlands).
 - Moyle, East–West and Greenlink now run between the two maps, and supply is traced through them in both directions.
 - Every registered SEM generating unit; 305 of 354 are placed on the map. The rest are counted but not drawn.
+- Dot speed on flows between regions has its own scale in Ireland, so it compares flows within one island only. Line widths use one scale for both.
 - An Ireland panel: demand, exchange with Britain, north–south flow, carbon intensity, day-ahead and imbalance prices, supply by fuel.
 - Region panels, the carbon, supply-origin and money views, the relief and 3D views, and the 48-hour history all include Ireland.
 - Money for Ireland is wholesale only, in euro, at the Single Electricity Market price. Britain's money figures are unchanged.
@@ -31,7 +32,7 @@ The page (`index.html`) is still self-contained and fetches Elexon, NESO and SEM
 | Flows | — | DC power flow on 9 nodes and 16 indicative paths, separate from the British network. |
 | Unit fuel | SEMO BM-091, with BM-086 meter data to separate solar from wind | Multi-fuel units are counted as gas, apart from biomass and waste plants. |
 | Unit location | OpenStreetMap power plants, matched by hand in `scripts/build_ie_units.py` | A few are placed approximately. |
-| Prices | SEMOpx day-ahead, SEMO imbalance price (BM-026) | Day-ahead results are listed about a day late, so the live view shows the latest listed value for the same time of day, with its date. |
+| Prices | SEMOpx day-ahead, SEMO imbalance price (BM-026) | Shown in euro, with a two-day chart. Day-ahead results are listed about a day late, so the live view shows the latest listed value for the same time of day, with its date, and the day-ahead line stops short of the present. |
 
 Irish limitations: regional demand shares are assumptions, so Irish inter-regional flows are the roughest figures on the map. The map's carbon estimate has run below EirGrid's own all-island figure (for example 116 against 139 g/kWh by day, 88 against 133 overnight); both are shown. The map has been checked only on live data from late November.
 

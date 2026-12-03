@@ -116,38 +116,61 @@
     const full = eg && eg.ROI.demand != null && eg.NI.demand != null && eg.ROI.gen != null && eg.NI.gen != null;
     return { units, eg, load: full ? null : await loadForecast(t).catch(() => null) };
   }
-  // Prices. Day-ahead results are listed by SEMOpx after the delivery day, so the live figure is SEMO's half-hourly imbalance price.
+  // Prices, in euro. SEMOpx lists day-ahead results about a day late; SEMO publishes one imbalance price report per half-hour.
   const num = s => s == null || s.trim() === '' ? null : Number(s.replace(',', '.'));
-  const DA = new Map(), doneFiles = new Set(); let FX = null, imbList = null, imbAt = 0; const imb = new Map();
-  async function dayAhead(now) {
-    const d = k => new Date(now - k * 864e5).toISOString().slice(0, 10);
-    const l = await (await get(`${PX}/api/v1/documents/static-reports?DPuG_ID=EA-001&page_size=20&ResourceName=MarketResult_SEM-DA&Date=${encodeURIComponent(`>=${d(4)}<=${d(-1)}`)}`)).json();
-    await Promise.all(l.items.map(x => x.ResourceName).filter(n => /SEM-DA_PWR-MRC-D\+1_\d+_\d+\.csv$/.test(n) && !doneFiles.has(n)).map(async n => {
-      const L = (await (await get(`${PX}/documents/${n}`)).text()).split(/\r?\n/);
-      for (let i = 0; i < L.length; i++) {
-        const fx = /^EUR;GBP;([\d,]+)/.exec(L[i]); if (fx) FX = num(fx[1]);
-        const m = /^Index prices;(\d+);(EUR|GBP)$/.exec(L[i]); if (!m) continue;
-        const T = L[i + 1].split(';').filter(Boolean), P = L[i + 2].split(';'), step = +m[1] * 60000;
-        T.forEach((s, k) => { const p = num(P[k]); if (p == null) return;
-          for (let x = Date.parse(s); x < Date.parse(s) + step; x += 1800000) DA.set(x, { ...(DA.get(x) || {}), [m[2].toLowerCase()]: p }); });
-      }
-      doneFiles.add(n);
-    }));
+  const DA = new Map(), IMB = new Map(), doneFiles = new Set(), reports = new Map();   // DA, IMB: half-hour start -> €/MWh
+  let daBusy = null, listBusy = null, imbList = [], imbAt = 0;
+  function dayAhead(now) { // one run at a time, however many callers
+    return daBusy ||= (async () => {
+      const d = k => new Date(now - k * 864e5).toISOString().slice(0, 10);
+      const l = await (await get(`${PX}/api/v1/documents/static-reports?DPuG_ID=EA-001&page_size=20&ResourceName=MarketResult_SEM-DA&Date=${encodeURIComponent(`>=${d(4)}<=${d(-1)}`)}`)).json();
+      await Promise.all(l.items.map(x => x.ResourceName).filter(n => /SEM-DA_PWR-MRC-D\+1_\d+_\d+\.csv$/.test(n) && !doneFiles.has(n)).map(async n => {
+        const L = (await (await get(`${PX}/documents/${n}`)).text()).split(/\r?\n/);
+        for (let i = 0; i < L.length; i++) {
+          const m = /^Index prices;(\d+);EUR$/.exec(L[i]); if (!m) continue;
+          const T = L[i + 1].split(';').filter(Boolean), P = L[i + 2].split(';'), step = +m[1] * 60000;
+          T.forEach((s, k) => { const p = num(P[k]); if (p == null) return;
+            for (let x = Date.parse(s); x < Date.parse(s) + step; x += 1800000) DA.set(x, p); });
+        }
+        doneFiles.add(n);
+      }));
+    })().finally(() => { daBusy = null; });
+  }
+  function listImbalance() { // the latest 100 half-hour reports (about 50 hours), listed again after 4 minutes
+    if (Date.now() - imbAt < 4 * 60000) return Promise.resolve(imbList);
+    return listBusy ||= (async () => {
+      const l = await (await get(`${SEMO}/api/v1/documents/static-reports?page_size=100&DPuG_ID=BM-026&sort_by=PublishTime&order_by=DESC`)).json();
+      imbList = l.items.map(i => i.ResourceName); imbAt = Date.now(); return imbList;
+    })().finally(() => { listBusy = null; });
+  }
+  const stampOf = n => /_(\d{12})\.xml$/.exec(n)?.[1];
+  function report(name) { // { t, eur }; each report is fetched once, and again only if that failed
+    if (!reports.has(name)) reports.set(name, (async () => {
+      const x = await (await get(`${SEMO}/documents/${name}`)).text();
+      const s = /StartTime="([^"]+)"/.exec(x), p = /ImbalanceSettlementPrice="([^"]+)"/.exec(x);
+      if (!s || !p) throw new Error('no price in ' + name);
+      const r = { t: Date.parse(s[1] + 'Z'), eur: Number(p[1]) }; IMB.set(r.t, r.eur); return r;
+    })().catch(e => { reports.delete(name); throw e; }));
+    return reports.get(name);
   }
   async function imbalance(t) { // latest published half-hour at or before t
-    if (!imbList || Date.now() - imbAt > 4 * 60000) { const l = await (await get(`${SEMO}/api/v1/documents/static-reports?page_size=100&DPuG_ID=BM-026&sort_by=PublishTime&order_by=DESC`)).json(); imbList = l.items.map(i => i.ResourceName); imbAt = Date.now(); }
-    const key = stampUTC(t), name = imbList.filter(n => /_(\d{12})\.xml$/.exec(n)?.[1] <= key).sort().pop(); if (!name) return null;
-    if (!imb.has(name)) { const x = await (await get(`${SEMO}/documents/${name}`)).text();
-      const s = /StartTime="([^"]+)"/.exec(x), p = /ImbalanceSettlementPrice="([^"]+)"/.exec(x); imb.set(name, s && p ? { t: Date.parse(s[1] + 'Z'), eur: Number(p[1]) } : null); }
-    const r = imb.get(name); return r && t - r.t <= 3 * 3600000 ? r : null;
+    const key = stampUTC(t), name = (await listImbalance()).filter(n => stampOf(n) <= key).sort().pop(); if (!name) return null;
+    const r = await report(name); return t - r.t <= 3 * 3600000 ? r : null;
+  }
+  async function history(since) { // fills DA and IMB from `since` on, for the price chart
+    const imbalances = async () => {
+      const key = stampUTC(since), todo = (await listImbalance()).filter(n => stampOf(n) >= key);
+      await Promise.all(Array.from({ length: 8 }, async () => { for (let n; (n = todo.pop());) await report(n).catch(() => {}); }));
+    };
+    for (const r of await Promise.allSettled([dayAhead(Date.now()), imbalances()])) if (r.status === 'rejected') console.warn('Irish price history', r.reason);
   }
   async function prices(t) {
     await dayAhead(Date.now()).catch(e => console.warn('SEM day-ahead', e));
-    const slot = Math.floor(t / 1800000) * 1800000, b = await imbalance(t).catch(() => null), a = DA.get(slot) || null;
+    const slot = Math.floor(t / 1800000) * 1800000, imb = await imbalance(t).catch(() => null), da = DA.has(slot) ? { eur: DA.get(slot) } : null;
     let prev = null;   // results appear a day late: the same time of day on the latest day listed
-    for (let k = 1; k <= 4 && !a && !prev; k++) if (DA.has(slot - k * 864e5)) prev = { ...DA.get(slot - k * 864e5), t: slot - k * 864e5 };
-    return { da: a, prev, imb: b ? { ...b, gbp: FX ? b.eur * FX : null } : null, fx: FX };
+    for (let k = 1; k <= 4 && !da && !prev; k++) { const x = slot - k * 864e5; if (DA.has(x)) prev = { eur: DA.get(x), t: x }; }
+    return { da, prev, imb };
   }
-  const api = { ZONES, LINKS, compute, emptyZone, load, prices, DA, eirgrid, schedule };
+  const api = { ZONES, LINKS, compute, emptyZone, load, prices, history, DA, IMB, eirgrid, schedule };
   if (typeof module !== 'undefined') module.exports = api; else root.IEGrid = api;
 })(this);

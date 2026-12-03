@@ -194,6 +194,7 @@ a{color:var(--div-neg)}
       <div class="ramp" id="lgRamp"></div>
       <div class="ends" id="lgEnds"><span>importing</span><span>balanced</span><span>exporting</span></div>
       <div class="row lg-power"><svg width="34" height="10"><line x1="2" y1="5" x2="32" y2="5" stroke="var(--flow)" stroke-width="4" stroke-linecap="round"/></svg>inter-regional flow (width ∝ MW)</div>
+      <div class="row hint lg-power" style="margin:-2px 0 0 40px">dot speed compares flows within one island</div>
       <div class="row lg-money" style="display:none"><svg width="34" height="10"><line x1="2" y1="5" x2="32" y2="5" stroke="var(--money)" stroke-width="4" stroke-linecap="round"/></svg>money paid for power (£; € within Ireland), flowing against it</div>
       <div class="row lg-power"><svg width="34" height="10"><line x1="2" y1="5" x2="32" y2="5" stroke="var(--flow-ic)" stroke-width="4" stroke-linecap="round"/></svg>interconnector</div>
       <div class="row"><svg width="34" height="12"><circle cx="17" cy="6" r="5" fill="var(--f-wind)"/></svg>power station, area ∝ output</div>
@@ -219,10 +220,15 @@ a{color:var(--div-neg)}
     <div class="stack" id="iestack"></div>
     <div class="keys" id="iekeys"></div>
     <p class="hint" id="ienote" style="margin:6px 0 0"></p>
+    <h2>The price of electricity in Ireland</h2>
+    <div class="tiles" id="ieptiles" style="margin-bottom:4px"></div>
+    <div class="pchart" id="iepchart" title="Click to jump to that half-hour"></div>
+    <div class="pkeys"><span><i style="border-color:var(--text-primary)"></i>Day-ahead</span><span><i style="border-color:var(--f-imports);border-top-style:dashed"></i>Imbalance price</span></div>
+    <p class="hint" id="iepnote" style="margin:-2px 0 0"></p>
     <h2>The price of electricity in Britain</h2>
     <div class="tiles" id="ptiles" style="margin-bottom:4px"></div>
     <div class="pchart" id="pchart" title="Click to jump to that half-hour"></div>
-    <div class="pkeys"><span><i style="border-color:var(--text-primary)"></i>Wholesale (market index)</span><span><i style="border-color:var(--f-imports);border-top-style:dashed"></i>Imbalance price</span><span><i style="border-color:var(--f-solar);border-top-style:dotted"></i>Ireland day-ahead, in £</span></div>
+    <div class="pkeys"><span><i style="border-color:var(--text-primary)"></i>Wholesale (market index)</span><span><i style="border-color:var(--f-imports);border-top-style:dashed"></i>Imbalance price</span></div>
     <div id="balpanel"></div>
     <div id="moneypanel"></div>
     <div id="zonepanel"><h2>Pick a region</h2><p class="hint">Click a region on the map to see an estimate of where its electricity is coming from.</p></div>
@@ -239,7 +245,7 @@ a{color:var(--div-neg)}
       <p><b>"Where does it come from?"</b> Power does not travel from one station to one customer. The breakdown uses <i>proportional sharing</i> (Bialek's flow tracing): at each region, incoming power is assumed to mix evenly before moving on. It is an accounting convention, not a measurement.</p>
       <p><b>Prices.</b> Britain has one national wholesale price, not regional ones. The market index price is the volume-weighted price of short-term trading on the power exchange for each half-hour; the imbalance (cash-out) price is what suppliers and generators pay or receive for being out of balance. Most electricity is sold through private contracts whose prices are not published.</p>
       <p><b>Balancing payments.</b> Every unit in the Balancing Mechanism publishes the prices at which it will increase output (offers) or reduce it (bids), and the system operator's instructions are public. Elexon's indicative cashflows give what each unit was paid, or paid back, for those instructions in each half-hour. Wind farms usually have negative bid prices (they lose subsidy when switched off), so they are paid to reduce output; a unit with a positive bid price pays it back when turned down, because it had already sold that power in the market and no longer has to make it (for gas plant the bid roughly reflects the fuel saved; a wind farm saves no fuel but still returns the value of power it sold). Cashflows are published about half an hour after the period, so live view shows the latest published half-hour.</p>
-      <p><b>Ireland.</b> The island of Ireland has its own grid, run by EirGrid (Republic) and SONI (Northern Ireland), joined to Britain only by the Moyle, East–West and Greenlink cables, whose metered flows come from Elexon. Station outputs are SEMO's 15-minute operational schedule (its plan for each unit, not a meter reading), scaled to EirGrid's metered generation, wind and solar for each jurisdiction where available; generation that is not scheduled is spread across regions. Units that could not be located are counted but not drawn. Demand is everything generated plus net imports less storage charging, split north and south by metered or forecast demand, and within the Republic 78% by 2022 census population and 22% by an assumed spread of data centres (mostly Dublin). Flows between the nine zones (Northern Ireland and the Republic's eight regions) use the same DC approximation over 16 indicative paths, and supply is traced through the cables in both directions. Prices are the all-island Single Electricity Market's day-ahead and imbalance prices; the money view for Ireland is wholesale only, with no support-scheme or balancing payments. Data: <a href="https://www.sem-o.com/" target="_blank" rel="noopener">SEMO</a> and <a href="https://www.semopx.com/" target="_blank" rel="noopener">SEMOpx</a> market reports, <a href="https://www.smartgriddashboard.com/" target="_blank" rel="noopener">EirGrid Smart Grid Dashboard</a>; Irish station locations © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a> (ODbL); Irish region boundaries © EuroGeographics, from Eurostat GISCO.</p>
+      <p><b>Ireland.</b> The island of Ireland has its own grid, run by EirGrid (Republic) and SONI (Northern Ireland), joined to Britain only by the Moyle, East–West and Greenlink cables, whose metered flows come from Elexon. Station outputs are SEMO's 15-minute operational schedule (its plan for each unit, not a meter reading), scaled to EirGrid's metered generation, wind and solar for each jurisdiction where available; generation that is not scheduled is spread across regions. Units that could not be located are counted but not drawn. Demand is everything generated plus net imports less storage charging, split north and south by metered or forecast demand, and within the Republic 78% by 2022 census population and 22% by an assumed spread of data centres (mostly Dublin). Flows between the nine zones (Northern Ireland and the Republic's eight regions) use the same DC approximation over 16 indicative paths, and supply is traced through the cables in both directions. Prices are the all-island Single Electricity Market's day-ahead and imbalance prices, in euro; the money view for Ireland is wholesale only, with no support-scheme or balancing payments. Data: <a href="https://www.sem-o.com/" target="_blank" rel="noopener">SEMO</a> and <a href="https://www.semopx.com/" target="_blank" rel="noopener">SEMOpx</a> market reports, <a href="https://www.smartgriddashboard.com/" target="_blank" rel="noopener">EirGrid Smart Grid Dashboard</a>; Irish station locations © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a> (ODbL); Irish region boundaries © EuroGeographics, from Eurostat GISCO.</p>
       <p><b>Check against NESO.</b> NESO publishes forecast day-ahead flows across major boundaries (before constraint actions). Scotland→England (B6/SCOTEX) is the most useful comparison: when the model shows less than that forecast, the gap is mostly curtailed Scottish wind.</p>
       <p>Data: <a href="https://bmrs.elexon.co.uk/" target="_blank" rel="noopener">Elexon Insights (BMRS)</a> – FUELINST, PN, BOALF; <a href="https://www.neso.energy/data-portal" target="_blank" rel="noopener">NESO data portal</a> – embedded wind &amp; solar forecast, DNO licence-area boundaries. Town populations for the landscape view: <a href="https://www.geonames.org/" target="_blank" rel="noopener">GeoNames</a> (CC BY 4.0). Great Britain map built by Tim Daw, 2026; Ireland added in this copy. <a href="https://github.com/TimDaw37/gb-power-flow" target="_blank" rel="noopener">Source code on GitHub</a> (MIT licence).</p>
     </details>
@@ -1546,39 +1552,62 @@ a{color:var(--div-neg)}
     const full = eg && eg.ROI.demand != null && eg.NI.demand != null && eg.ROI.gen != null && eg.NI.gen != null;
     return { units, eg, load: full ? null : await loadForecast(t).catch(() => null) };
   }
-  // Prices. Day-ahead results are listed by SEMOpx after the delivery day, so the live figure is SEMO's half-hourly imbalance price.
+  // Prices, in euro. SEMOpx lists day-ahead results about a day late; SEMO publishes one imbalance price report per half-hour.
   const num = s => s == null || s.trim() === '' ? null : Number(s.replace(',', '.'));
-  const DA = new Map(), doneFiles = new Set(); let FX = null, imbList = null, imbAt = 0; const imb = new Map();
-  async function dayAhead(now) {
-    const d = k => new Date(now - k * 864e5).toISOString().slice(0, 10);
-    const l = await (await get(`${PX}/api/v1/documents/static-reports?DPuG_ID=EA-001&page_size=20&ResourceName=MarketResult_SEM-DA&Date=${encodeURIComponent(`>=${d(4)}<=${d(-1)}`)}`)).json();
-    await Promise.all(l.items.map(x => x.ResourceName).filter(n => /SEM-DA_PWR-MRC-D\+1_\d+_\d+\.csv$/.test(n) && !doneFiles.has(n)).map(async n => {
-      const L = (await (await get(`${PX}/documents/${n}`)).text()).split(/\r?\n/);
-      for (let i = 0; i < L.length; i++) {
-        const fx = /^EUR;GBP;([\d,]+)/.exec(L[i]); if (fx) FX = num(fx[1]);
-        const m = /^Index prices;(\d+);(EUR|GBP)$/.exec(L[i]); if (!m) continue;
-        const T = L[i + 1].split(';').filter(Boolean), P = L[i + 2].split(';'), step = +m[1] * 60000;
-        T.forEach((s, k) => { const p = num(P[k]); if (p == null) return;
-          for (let x = Date.parse(s); x < Date.parse(s) + step; x += 1800000) DA.set(x, { ...(DA.get(x) || {}), [m[2].toLowerCase()]: p }); });
-      }
-      doneFiles.add(n);
-    }));
+  const DA = new Map(), IMB = new Map(), doneFiles = new Set(), reports = new Map();   // DA, IMB: half-hour start -> €/MWh
+  let daBusy = null, listBusy = null, imbList = [], imbAt = 0;
+  function dayAhead(now) { // one run at a time, however many callers
+    return daBusy ||= (async () => {
+      const d = k => new Date(now - k * 864e5).toISOString().slice(0, 10);
+      const l = await (await get(`${PX}/api/v1/documents/static-reports?DPuG_ID=EA-001&page_size=20&ResourceName=MarketResult_SEM-DA&Date=${encodeURIComponent(`>=${d(4)}<=${d(-1)}`)}`)).json();
+      await Promise.all(l.items.map(x => x.ResourceName).filter(n => /SEM-DA_PWR-MRC-D\+1_\d+_\d+\.csv$/.test(n) && !doneFiles.has(n)).map(async n => {
+        const L = (await (await get(`${PX}/documents/${n}`)).text()).split(/\r?\n/);
+        for (let i = 0; i < L.length; i++) {
+          const m = /^Index prices;(\d+);EUR$/.exec(L[i]); if (!m) continue;
+          const T = L[i + 1].split(';').filter(Boolean), P = L[i + 2].split(';'), step = +m[1] * 60000;
+          T.forEach((s, k) => { const p = num(P[k]); if (p == null) return;
+            for (let x = Date.parse(s); x < Date.parse(s) + step; x += 1800000) DA.set(x, p); });
+        }
+        doneFiles.add(n);
+      }));
+    })().finally(() => { daBusy = null; });
+  }
+  function listImbalance() { // the latest 100 half-hour reports (about 50 hours), listed again after 4 minutes
+    if (Date.now() - imbAt < 4 * 60000) return Promise.resolve(imbList);
+    return listBusy ||= (async () => {
+      const l = await (await get(`${SEMO}/api/v1/documents/static-reports?page_size=100&DPuG_ID=BM-026&sort_by=PublishTime&order_by=DESC`)).json();
+      imbList = l.items.map(i => i.ResourceName); imbAt = Date.now(); return imbList;
+    })().finally(() => { listBusy = null; });
+  }
+  const stampOf = n => /_(\d{12})\.xml$/.exec(n)?.[1];
+  function report(name) { // { t, eur }; each report is fetched once, and again only if that failed
+    if (!reports.has(name)) reports.set(name, (async () => {
+      const x = await (await get(`${SEMO}/documents/${name}`)).text();
+      const s = /StartTime="([^"]+)"/.exec(x), p = /ImbalanceSettlementPrice="([^"]+)"/.exec(x);
+      if (!s || !p) throw new Error('no price in ' + name);
+      const r = { t: Date.parse(s[1] + 'Z'), eur: Number(p[1]) }; IMB.set(r.t, r.eur); return r;
+    })().catch(e => { reports.delete(name); throw e; }));
+    return reports.get(name);
   }
   async function imbalance(t) { // latest published half-hour at or before t
-    if (!imbList || Date.now() - imbAt > 4 * 60000) { const l = await (await get(`${SEMO}/api/v1/documents/static-reports?page_size=100&DPuG_ID=BM-026&sort_by=PublishTime&order_by=DESC`)).json(); imbList = l.items.map(i => i.ResourceName); imbAt = Date.now(); }
-    const key = stampUTC(t), name = imbList.filter(n => /_(\d{12})\.xml$/.exec(n)?.[1] <= key).sort().pop(); if (!name) return null;
-    if (!imb.has(name)) { const x = await (await get(`${SEMO}/documents/${name}`)).text();
-      const s = /StartTime="([^"]+)"/.exec(x), p = /ImbalanceSettlementPrice="([^"]+)"/.exec(x); imb.set(name, s && p ? { t: Date.parse(s[1] + 'Z'), eur: Number(p[1]) } : null); }
-    const r = imb.get(name); return r && t - r.t <= 3 * 3600000 ? r : null;
+    const key = stampUTC(t), name = (await listImbalance()).filter(n => stampOf(n) <= key).sort().pop(); if (!name) return null;
+    const r = await report(name); return t - r.t <= 3 * 3600000 ? r : null;
+  }
+  async function history(since) { // fills DA and IMB from `since` on, for the price chart
+    const imbalances = async () => {
+      const key = stampUTC(since), todo = (await listImbalance()).filter(n => stampOf(n) >= key);
+      await Promise.all(Array.from({ length: 8 }, async () => { for (let n; (n = todo.pop());) await report(n).catch(() => {}); }));
+    };
+    for (const r of await Promise.allSettled([dayAhead(Date.now()), imbalances()])) if (r.status === 'rejected') console.warn('Irish price history', r.reason);
   }
   async function prices(t) {
     await dayAhead(Date.now()).catch(e => console.warn('SEM day-ahead', e));
-    const slot = Math.floor(t / 1800000) * 1800000, b = await imbalance(t).catch(() => null), a = DA.get(slot) || null;
+    const slot = Math.floor(t / 1800000) * 1800000, imb = await imbalance(t).catch(() => null), da = DA.has(slot) ? { eur: DA.get(slot) } : null;
     let prev = null;   // results appear a day late: the same time of day on the latest day listed
-    for (let k = 1; k <= 4 && !a && !prev; k++) if (DA.has(slot - k * 864e5)) prev = { ...DA.get(slot - k * 864e5), t: slot - k * 864e5 };
-    return { da: a, prev, imb: b ? { ...b, gbp: FX ? b.eur * FX : null } : null, fx: FX };
+    for (let k = 1; k <= 4 && !da && !prev; k++) { const x = slot - k * 864e5; if (DA.has(x)) prev = { eur: DA.get(x), t: x }; }
+    return { da, prev, imb };
   }
-  const api = { ZONES, LINKS, compute, emptyZone, load, prices, DA, eirgrid, schedule };
+  const api = { ZONES, LINKS, compute, emptyZone, load, prices, history, DA, IMB, eirgrid, schedule };
   if (typeof module !== 'undefined') module.exports = api; else root.IEGrid = api;
 })(this);
 </script>
@@ -1898,7 +1927,8 @@ async function balFor(r){
   return null;
 }
 async function loadExtras(my){
-  const r=R, iep=r.ie?IEGrid.prices(r.spStart).catch(e=>{ console.warn('Irish prices',e); return null; }):null;
+  const r=R, iep=IEGrid.prices(r.spStart).catch(e=>{ console.warn('Irish prices',e); return null; });
+  IEGrid.history((liveStart||r.spStart)-48*3600000).then(()=>{ if(my===loadSeq) iePricePanel(); });
   try{ await loadPrices(); }catch(e){ console.warn('prices',e); }
   let b=null; try{ b=await balFor(R); }catch(e){}
   const ip=await iep;
@@ -1957,6 +1987,30 @@ function drawBal(){
       row('Valued at',pu(P)+puLab())+`<div class="hint" style="margin-top:4px">For the half-hour, at the GB market price. The overseas seller is paid its own market's price; the difference goes to the link's owners.</div>`;
     c.addEventListener('mousemove',e=>showTip(e,tip())); c.addEventListener('click',e=>{ e.stopPropagation(); showTip(e,tip()); }); c.addEventListener('mouseleave',hideTip); }
 }
+// Two days of half-hourly prices; click to jump to a half-hour. Series are drawn in order; `dot` names the one marked at the chosen time.
+function priceChart(box,rows,c){
+  const W=box.clientWidth||340, H=130, m={l:34,r:6,t:8,b:18};
+  const vals=rows.flatMap(o=>c.series.map(s=>o[s.key])).filter(v=>v!=null), lo=Math.min(0,...vals), hi=Math.max(...vals,50);
+  const t0=rows[0].t, t1=rows[rows.length-1].t, cur=rows.filter(o=>o.t<=R.spStart).pop()||rows[0];
+  const X=t=>m.l+(W-m.l-m.r)*(t-t0)/Math.max(1,t1-t0), Y=v=>m.t+(H-m.t-m.b)*(1-(v-lo)/(hi-lo));
+  const line=key=>{ let d='',pen=false; for(const o of rows){ if(o[key]==null){pen=false;continue;} d+=(pen?'L':'M')+X(o.t).toFixed(1)+','+Y(o[key]).toFixed(1); pen=true; } return d; };
+  const tk=hi-lo>400?200:hi-lo>200?100:50, ticks=[]; for(let v=Math.ceil(lo/tk)*tk;v<=hi;v+=tk) ticks.push(v);
+  const days=[]; for(const o of rows){ const h=+new Date(o.t).toLocaleString('en-GB',{hour:'2-digit',hour12:false,timeZone:'Europe/London'}); if(h===0&&new Date(o.t).getUTCMinutes()===0||h===0&&!days.length) days.push(o.t); }
+  box.innerHTML=`<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${c.label}">
+    ${ticks.map(v=>`<line class="grid" x1="${m.l}" x2="${W-m.r}" y1="${Y(v)}" y2="${Y(v)}"/><text class="ax" x="${m.l-4}" y="${Y(v)+3.5}" text-anchor="end">${c.tick(v)}</text>`).join('')}
+    ${[...new Set(days)].map(t=>`<line class="grid" x1="${X(t)}" x2="${X(t)}" y1="${m.t}" y2="${H-m.b}" stroke-dasharray="2 3"/><text class="ax" x="${X(t)+3}" y="${H-5}">${new Date(t).toLocaleDateString('en-GB',{weekday:'short',timeZone:'Europe/London'})}</text>`).join('')}
+    ${c.series.map(s=>`<path d="${line(s.key)}" fill="none" stroke="${s.colour}" stroke-width="${s.width}"${s.dash?` stroke-dasharray="${s.dash}"`:''}/>`).join('')}
+    <line x1="${X(R.spStart)}" x2="${X(R.spStart)}" y1="${m.t}" y2="${H-m.b}" stroke="var(--text-primary)" stroke-width="1"/>
+    ${cur[c.dot]!=null?`<circle cx="${X(cur.t)}" cy="${Y(cur[c.dot])}" r="4" fill="var(--text-primary)" stroke="var(--surface-1)" stroke-width="2"/>`:''}
+    <g class="hov"></g></svg>`;
+  const svgc=box.querySelector('svg'), hov=box.querySelector('.hov');
+  const near=e=>{ const r=svgc.getBoundingClientRect(), x=(e.clientX-r.left)*W/r.width; let best=rows[0]; for(const o of rows) if(Math.abs(X(o.t)-x)<Math.abs(X(best.t)-x)) best=o; return best; };
+  svgc.onmousemove=e=>{ const o=near(e); hideTip();
+    const txt=`${fmtT(new Date(o.t),true)} · ${c.text(o)} ${puLab()}`, tx=Math.min(Math.max(X(o.t),m.l+70),W-m.r-70);
+    hov.innerHTML=`<line x1="${X(o.t)}" x2="${X(o.t)}" y1="${m.t}" y2="${H-m.b}" stroke="var(--text-muted)" stroke-dasharray="2 2"/><text x="${tx}" y="${m.t+9}" text-anchor="middle" style="font-size:11px;fill:var(--text-primary);paint-order:stroke;stroke:var(--surface-1);stroke-width:3px">${txt}</text>`; };
+  svgc.onmouseleave=()=>{ hov.innerHTML=''; };
+  svgc.onclick=e=>{ const o=near(e); if(!liveStart) return; const k=Math.round((liveStart-o.t)/1800000); if(k>=0&&k<=96&&k!==offset){ offset=k; step(); } };
+}
 function pricePanel(){
   const pt=document.getElementById('ptiles'), pc=document.getElementById('pchart'), bp=document.getElementById('balpanel');
   if(!PRICES||!PRICES.length){ pt.innerHTML='<p class="hint">Price data unavailable.</p>'; pc.innerHTML=''; bp.innerHTML=''; return; }
@@ -1966,31 +2020,9 @@ function pricePanel(){
   pt.innerHTML=`<div class="tile"><div class="k">Wholesale price</div><div class="v">${midP?pu(midP.mid):'–'}<span style="font-size:13px;font-weight:500"> ${puLab()}</span></div><div class="n">market index${lab(midP)}${midP?' · '+puAlt(midP.mid):''}</div></div>`+
     `<div class="tile"><div class="k">Imbalance price</div><div class="v">${sysP?pu(sysP.sys):'–'}<span style="font-size:13px;font-weight:500"> ${puLab()}</span></div><div class="n">cash-out${lab(sysP)}${sysP?' · '+puAlt(sysP.sys):''}</div></div>`;
   // chart
-  const W=pc.clientWidth||340, H=130, m={l:34,r:6,t:8,b:18};
-  for(const o of PRICES) o.ie=IEGrid.DA.get(o.t)?.gbp??null;
-  const vals=PRICES.flatMap(o=>[o.mid,o.sys,o.ie]).filter(v=>v!=null), lo=Math.min(0,...vals), hi=Math.max(...vals,50);
-  const t0=PRICES[0].t, t1=PRICES[PRICES.length-1].t;
-  const X=t=>m.l+(W-m.l-m.r)*(t-t0)/Math.max(1,t1-t0), Y=v=>m.t+(H-m.t-m.b)*(1-(v-lo)/(hi-lo));
-  const line=(key)=>{ let d='',pen=false; for(const o of PRICES){ if(o[key]==null){pen=false;continue;} d+=(pen?'L':'M')+X(o.t).toFixed(1)+','+Y(o[key]).toFixed(1); pen=true; } return d; };
-  const tk=hi-lo>400?200:hi-lo>200?100:50, ticks=[]; for(let v=Math.ceil(lo/tk)*tk;v<=hi;v+=tk) ticks.push(v);
-  const days=[]; for(const o of PRICES){ const h=+new Date(o.t).toLocaleString('en-GB',{hour:'2-digit',hour12:false,timeZone:'Europe/London'}); if(h===0&&new Date(o.t).getUTCMinutes()===0||h===0&&!days.length) days.push(o.t); }
-  pc.innerHTML=`<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Wholesale and imbalance prices over the last two days">
-    ${ticks.map(v=>`<line class="grid" x1="${m.l}" x2="${W-m.r}" y1="${Y(v)}" y2="${Y(v)}"/><text class="ax" x="${m.l-4}" y="${Y(v)+3.5}" text-anchor="end">${UNIT==='kwh'?v/10+'p':'£'+v}</text>`).join('')}
-    ${[...new Set(days)].map(t=>`<line class="grid" x1="${X(t)}" x2="${X(t)}" y1="${m.t}" y2="${H-m.b}" stroke-dasharray="2 3"/><text class="ax" x="${X(t)+3}" y="${H-5}">${new Date(t).toLocaleDateString('en-GB',{weekday:'short',timeZone:'Europe/London'})}</text>`).join('')}
-    <path d="${line('sys')}" fill="none" stroke="var(--f-imports)" stroke-width="1.6" stroke-dasharray="4 3"/>
-    <path d="${line('ie')}" fill="none" stroke="var(--f-solar)" stroke-width="1.6" stroke-dasharray="1.5 3" stroke-linecap="round"/>
-    <path d="${line('mid')}" fill="none" stroke="var(--text-primary)" stroke-width="2"/>
-    <line x1="${X(R.spStart)}" x2="${X(R.spStart)}" y1="${m.t}" y2="${H-m.b}" stroke="var(--text-primary)" stroke-width="1"/>
-    ${cur&&cur.mid!=null?`<circle cx="${X(cur.t)}" cy="${Y(cur.mid)}" r="4" fill="var(--text-primary)" stroke="var(--surface-1)" stroke-width="2"/>`:''}
-    <g id="pch"></g></svg>`;
-  const svgc=pc.querySelector('svg'), hov=pc.querySelector('#pch');
-  const near=e=>{ const r=svgc.getBoundingClientRect(), x=(e.clientX-r.left)*W/r.width; let best=PRICES[0]; for(const o of PRICES) if(Math.abs(X(o.t)-x)<Math.abs(X(best.t)-x)) best=o; return best; };
-  svgc.onmousemove=e=>{ const o=near(e); hov.innerHTML=`<line x1="${X(o.t)}" x2="${X(o.t)}" y1="${m.t}" y2="${H-m.b}" stroke="var(--text-muted)" stroke-dasharray="2 2"/>`;
-    const r=document.getElementById('mapwrap'); tip.style.display='none';
-    const txt=`${fmtT(new Date(o.t),true)} · ${o.mid!=null?pu(o.mid):'–'} / ${o.sys!=null?pu(o.sys):'–'}${o.ie!=null?' / IE '+pu(o.ie):''} ${puLab()}`, tx=Math.min(Math.max(X(o.t),m.l+70),W-m.r-70);
-    hov.innerHTML+=`<text x="${tx}" y="${m.t+9}" text-anchor="middle" style="font-size:11px;fill:var(--text-primary);paint-order:stroke;stroke:var(--surface-1);stroke-width:3px">${txt}</text>`; };
-  svgc.onmouseleave=()=>{ hov.innerHTML=''; };
-  svgc.onclick=e=>{ const o=near(e); if(!liveStart) return; const k=Math.round((liveStart-o.t)/1800000); if(k>=0&&k<=96&&k!==offset){ offset=k; step(); } };
+  priceChart(pc,PRICES,{label:'Wholesale and imbalance prices in Britain over the last two days', tick:v=>UNIT==='kwh'?v/10+'p':'£'+v, dot:'mid',
+    series:[{key:'sys',colour:'var(--f-imports)',width:1.6,dash:'4 3'},{key:'mid',colour:'var(--text-primary)',width:2}],
+    text:o=>`${o.mid!=null?pu(o.mid):'–'} / ${o.sys!=null?pu(o.sys):'–'}`});
   // balancing summary
   if(!BAL){ bp.innerHTML=`<h3>Balancing payments</h3><p class="hint">${R.live?'Not yet published for the last two hours.':'Not published for this half-hour.'}</p>`; return; }
   const s=balSummary(BAL.units);
@@ -2246,6 +2278,8 @@ function setView(vw){ LS.view=vw; svg.classList.toggle('land',vw==='land'); docu
 document.querySelectorAll('.viewctl:not(.dimctl) button').forEach(b=>b.onclick=()=>setView(b.dataset.v));
 function draw(){ M=money(); colourZones(); drawLayers(); panel(); moneyPanel(); drawLandscape(); }
 const labelMin=f=>!f.ie?400:K>=1.8?150:500;   // the Irish regions are close together: fewer labels until zoomed in
+// seconds per dot step. Irish regional flows are far smaller than British ones, so they have their own scale (speed in proportion to MW)
+const flowSecs=f=>f.ie?Math.min(6,Math.max(0.5,500/Math.abs(f.mw))):Math.max(0.4,6-Math.abs(f.mw)/450);
 function drawLayers(){
   gFlow.innerHTML=''; gIC.innerHTML=''; gPlants.innerHTML=''; gCable.innerHTML='';
   // plants
@@ -2295,7 +2329,7 @@ function drawLayers(){
   for(const f of R.flows){ if(Math.abs(f.mw)<20)continue; const a=NODE[f.mw>=0?f.a:f.b], b=NODE[f.mw>=0?f.b:f.a];
     const cv=curve(a,b,0.1); const g=el('g',{},gFlow);
     el('path',{d:cv.d,class:'flow','stroke-width':width(f.mw)},g);
-    const an=el('path',{d:cv.d,class:'flowanim','stroke-width':Math.max(1.2/K,width(f.mw)*0.45)},g); an.style.animationDuration=Math.max(0.4,6-Math.abs(f.mw)/450)*K+'s';
+    const an=el('path',{d:cv.d,class:'flowanim','stroke-width':Math.max(1.2/K,width(f.mw)*0.45)},g); an.style.animationDuration=flowSecs(f)*K+'s';
     arrowHead(g,el('path',{d:cv.d,fill:'none'},g),f.mw);
     const hit=el('path',{d:cv.d,class:'hit','stroke-width':20/K},g);
     const from=f.mw>=0?f.a:f.b,to=f.mw>=0?f.b:f.a;
@@ -2326,7 +2360,7 @@ function drawMoney(){ // £ runs against the power: from the region using it to 
     const fp=f.ie?(M.ie?M.ie.P:null):P; if(fp==null) continue; const sym=f.ie?'€':'£';
     const payer=fp>=0?powerTo:powerFrom, payee=fp>=0?powerFrom:powerTo, gb=Math.abs(f.mw)*h*Math.abs(fp), cv=curve(NODE[payer],NODE[payee],0.1), g=el('g',{},gFlow);
     el('path',{d:cv.d,class:'flow money','stroke-width':width(f.mw)},g);
-    const an=el('path',{d:cv.d,class:'flowanim','stroke-width':Math.max(1.2/K,width(f.mw)*0.45)},g); an.style.animationDuration=Math.max(0.4,6-Math.abs(f.mw)/450)*K+'s';
+    const an=el('path',{d:cv.d,class:'flowanim','stroke-width':Math.max(1.2/K,width(f.mw)*0.45)},g); an.style.animationDuration=flowSecs(f)*K+'s';
     arrowHead(g,el('path',{d:cv.d,fill:'none'},g),f.mw,'money');
     const hit=el('path',{d:cv.d,class:'hit','stroke-width':20/K},g);
     hit.addEventListener('mousemove',e=>showTip(e,`<b>${f.label}</b>`+row(`${ZN[payer]} pays ${ZN[payee]}`,cash(gb,sym))+row('for power flowing the other way',fmt(Math.abs(f.mw)))+'<div class="hint">wholesale, for the half-hour</div>'));
@@ -2358,21 +2392,35 @@ function panel(){
 }
 const pe=v=>UNIT==='kwh'?(v/10).toFixed(1)+'c':'€'+Math.round(v);   // SEM prices, held in €/MWh
 function ieCI(){ let e=0,tot=0; for(const [f,v] of Object.entries(R.ie.nat)){ e+=v*(EF[f]??300); tot+=v; } for(const c of R.ics) if(c.far&&c.mw<0){ e+=-c.mw*zoneCI(c.zone); tot+=-c.mw; } return tot?e/tot:0; }
+const tileHtml=(k,v,n)=>`<div class="tile"><div class="k">${k}</div><div class="v">${v}</div><div class="n">${n}</div></div>`;
+function iePricePanel(){
+  if(!R) return;
+  const ip=R.iep, da=ip&&ip.da, prev=ip&&ip.prev, imb=ip&&ip.imb, shown=da||prev, wait=ip===undefined?'loading':'not available';
+  const per=v=>`${v}<span style="font-size:13px;font-weight:500"> ${puLab()}</span>`, alt=eur=>UNIT==='kwh'?'€'+Math.round(eur)+'/MWh':(eur/10).toFixed(1)+'c/kWh';
+  document.getElementById('ieptiles').innerHTML=
+    tileHtml('Day-ahead price',per(shown?pe(shown.eur):'–'),da?alt(da.eur):prev?`<b>${fmtT(new Date(prev.t),true)}</b>, the latest listed · ${alt(prev.eur)}`:wait)+
+    tileHtml('Imbalance price',per(imb?pe(imb.eur):'–'),imb?`${fmtT(new Date(imb.t))} · ${alt(imb.eur)}`:wait);
+  const box=document.getElementById('iepchart'), note=document.getElementById('iepnote'), end=liveStart||R.spStart, rows=[];
+  for(let t=end-48*3600000;t<=end;t+=1800000) rows.push({t,da:IEGrid.DA.get(t)??null,imb:IEGrid.IMB.get(t)??null});
+  if(!rows.some(o=>o.da!=null||o.imb!=null)){ box.innerHTML=`<p class="hint">${ip===undefined?'Loading Irish prices…':'Irish price data unavailable.'}</p>`; note.textContent=''; return; }
+  priceChart(box,rows,{label:'Day-ahead and imbalance prices in Ireland over the last two days, in euro', tick:v=>UNIT==='kwh'?v/10+'c':'€'+v, dot:'da',
+    series:[{key:'imb',colour:'var(--f-imports)',width:1.6,dash:'4 3'},{key:'da',colour:'var(--text-primary)',width:2}],
+    text:o=>`${o.da!=null?pe(o.da):'–'} / ${o.imb!=null?pe(o.imb):'–'}`});
+  const last=rows.filter(o=>o.da!=null).pop();
+  note.textContent=last&&last.t>=end?'':`Day-ahead results are listed about a day late${last?`, so that line stops at ${fmtT(new Date(last.t),true)}`:''}.`;
+}
 function irelandPanel(){
   if(!R) return;
+  iePricePanel();
   const I=R.ie, set=(id,html)=>{ document.getElementById(id).innerHTML=html; };
   document.getElementById('ieHead').textContent=R.live?"Ireland's supply right now":`Ireland's supply at ${fmtT(R.time,true)}`;
   if(!I){ set('ietiles',''); set('iestack',''); set('iekeys',''); set('ienote','<span class="err">No Irish data for this half-hour: SEMO did not answer.</span>'); return; }
-  const tile=(k,v,n)=>`<div class="tile"><div class="k">${k}</div><div class="v">${v}</div><div class="n">${n}</div></div>`, per=v=>`${v}<span style="font-size:13px;font-weight:500"> ${puLab()}</span>`;
-  const links=R.ics.filter(c=>c.far), ip=R.iep, da=ip&&ip.da&&ip.da.eur!=null?ip.da:null, imb=ip&&ip.imb, prev=ip&&ip.prev&&ip.prev.eur!=null?ip.prev:null, shown=da||prev;
-  const alt=(eur,gb)=>(UNIT==='kwh'?'€'+Math.round(eur)+'/MWh':(eur/10).toFixed(1)+'c/kWh')+(gb!=null?` · ${pu(gb)} in sterling`:'');
+  const links=R.ics.filter(c=>c.far);
   set('ietiles',
-    tile('Demand (est.)',`${(I.demand/1000).toFixed(1)} GW`,`Republic ${(I.demandROI/1000).toFixed(1)} · North ${(I.demandNI/1000).toFixed(1)} GW`)+
-    tile('From Britain',fmtS(I.icNet),links.map(c=>`${c.name} ${Math.abs(c.mw)<1?'idle':fmt(Math.abs(c.mw))+(c.mw<0?' in':' out')}`).join('<br>'))+
-    tile('North – South',fmt(Math.abs(I.northSouth)),Math.abs(I.northSouth)<1?'balanced':I.northSouth>0?'Northern Ireland → Republic':'Republic → Northern Ireland')+
-    tile('Carbon intensity',`${Math.round(I.co2??ieCI())} g`,I.co2!=null?`CO₂ per kWh, EirGrid's figure · this map's estimate ${Math.round(ieCI())} g`:'CO₂ per kWh, estimated')+
-    tile('Day-ahead price',per(shown?pe(shown.eur):'–'),da?alt(da.eur,da.gbp):prev?`<b>${fmtT(new Date(prev.t),true)}</b>, the latest listed · ${alt(prev.eur,prev.gbp)}`:ip===undefined?'loading':'not available')+
-    tile('Imbalance price',per(imb?pe(imb.eur):'–'),imb?`${fmtT(new Date(imb.t))} · ${alt(imb.eur,imb.gbp)}`:ip===undefined?'loading':'not available'));
+    tileHtml('Demand (est.)',`${(I.demand/1000).toFixed(1)} GW`,`Republic ${(I.demandROI/1000).toFixed(1)} · North ${(I.demandNI/1000).toFixed(1)} GW`)+
+    tileHtml('From Britain',fmtS(I.icNet),links.map(c=>`${c.name} ${Math.abs(c.mw)<1?'idle':fmt(Math.abs(c.mw))+(c.mw<0?' in':' out')}`).join('<br>'))+
+    tileHtml('North – South',fmt(Math.abs(I.northSouth)),Math.abs(I.northSouth)<1?'balanced':I.northSouth>0?'Northern Ireland → Republic':'Republic → Northern Ireland')+
+    tileHtml('Carbon intensity',`${Math.round(I.co2??ieCI())} g`,I.co2!=null?`CO₂ per kWh, EirGrid's figure · this map's estimate ${Math.round(ieCI())} g`:'CO₂ per kWh, estimated'));
   const nat={}; for(const [k,v] of Object.entries(I.nat)) nat[fuelKey(k)]=(nat[fuelKey(k)]||0)+v; const imports=links.reduce((s,c)=>s+Math.max(0,-c.mw),0); if(imports>0) nat.Imports=imports;
   stack('ie',FUELS,nat);
   const gaps=(I.egMissing||[]).join(', ').replace(/gen/g,'generation');
