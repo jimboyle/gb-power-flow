@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Britain, Ireland and France Power Flow – live indicative map</title>
-<meta name="description" content="Live, indicative map of where electricity in Great Britain and the island of Ireland is generated in Great Britain, the island of Ireland and France, where it is used, and how it flows between regions and across borders.">
+<title>North-west Europe Power Flow – live indicative map</title>
+<meta name="description" content="Live, indicative map of where electricity in Great Britain and the island of Ireland is generated in Great Britain, Ireland, France, Belgium, Denmark and Norway, where it is used, and how it flows between regions and across borders.">
 <meta name="theme-color" content="#fcfcfb">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%232a78d6'/%3E%3Cpath d='M36 6 L16 36 H30 L26 58 L48 26 H34 Z' fill='%23ffffff'/%3E%3C/svg%3E">
 <style>
@@ -147,7 +147,7 @@ h3{font-size:12.5px;margin:12px 0 4px;color:var(--text-secondary);font-weight:60
 .leftcol{display:contents}.toggles,.legend{max-width:none;margin:8px 10px;border-radius:8px}.toggles{flex-direction:row;flex-wrap:wrap;gap:6px 14px}.toggles .mode{flex-basis:100%}#map{height:auto;min-height:0;aspect-ratio:1050/1305}}
 .tctl{display:inline-flex;gap:6px;align-items:center}
 .tctl button{min-width:34px}
-.ctytabs{display:flex;gap:0;margin:0 0 12px}.ctytabs button{border-radius:0;padding:4px 12px;font-size:13px}.ctytabs button:first-child{border-radius:6px 0 0 6px}.ctytabs button:last-child{border-radius:0 6px 6px 0}.ctytabs button+button{border-left:none}.ctytabs button.on{background:var(--text-primary);color:var(--surface-1);border-color:var(--text-primary)}
+.ctytabs{display:flex;flex-wrap:wrap;gap:4px 0;margin:0 0 12px}.ctytabs button{border-radius:0;padding:4px 12px;font-size:13px}.ctytabs button:first-child{border-radius:6px 0 0 6px}.ctytabs button:last-child{border-radius:0 6px 6px 0}.ctytabs button+button{border-left:none}.ctytabs button.on{background:var(--text-primary);color:var(--surface-1);border-color:var(--text-primary)}
 .unitctl{display:inline-flex;margin-left:8px}.unitctl button{border-radius:0;min-width:0;padding-left:8px;padding-right:8px}.unitctl button:first-child{border-radius:6px 0 0 6px}.unitctl button:last-child{border-radius:0 6px 6px 0;border-left:none}.unitctl button.on{background:var(--text-primary);color:var(--surface-1);border-color:var(--text-primary)}
 @media (max-width:600px){.unitctl{margin-left:0}}
 #live.on{background:var(--text-primary);color:var(--surface-1);border-color:var(--text-primary)}
@@ -168,14 +168,14 @@ a{color:var(--div-neg)}
 </head>
 <body>
 <header>
-  <h1>Britain, Ireland and France: where electricity is made, where it flows</h1>
-  <span class="sub">Live, indicative: 14 British, 9 Irish and 12 French zones, from Elexon, NESO, SEMO, EirGrid and RTE data</span>
+  <h1>North-west Europe's electricity – where it's made, where it flows</h1>
+  <span class="sub">Live, indicative: 43 zones in six countries, from each country's grid operator: Elexon, NESO, SEMO, EirGrid, RTE, Elia, Energinet and Statnett</span>
   <span class="status"><span class="tctl"><button id="prev" type="button" aria-label="Previous half-hour" title="Previous half-hour">◀</button><span id="stamp">Loading…</span><button id="next" type="button" aria-label="Next half-hour" title="Next half-hour" disabled>▶</button><button id="live" type="button" class="on" title="Back to live">Live</button></span><span class="unitctl" role="group" aria-label="Price units"><button type="button" data-u="kwh" title="Pence per kilowatt-hour, as on a household bill">p/kWh</button><button type="button" data-u="mwh" title="Pounds per megawatt-hour, as traded wholesale">£/MWh</button></span></span>
 </header>
 <main>
   <div id="mapwrap">
     <div id="land3d" hidden></div>
-    <svg id="map" role="img" aria-label="Map of Britain, Ireland and France showing estimated power flows between regions"></svg>
+    <svg id="map" role="img" aria-label="Map of north-west Europe showing estimated power flows between regions"></svg>
     <div class="zoomctl" role="group" aria-label="Map zoom"><button type="button" id="zin" aria-label="Zoom in" title="Zoom in (+)">+</button><button type="button" id="zout" aria-label="Zoom out" title="Zoom out (−)">−</button><button type="button" id="zreset" aria-label="Reset view" title="Reset view (0)" style="font-size:15px">⤢</button></div>
     <div class="leftcol">
     <div class="toggles">
@@ -206,7 +206,7 @@ a{color:var(--div-neg)}
       <div class="row lg-money" style="display:none"><svg width="34" height="10"><line x1="2" y1="5" x2="32" y2="5" stroke="var(--money)" stroke-width="4" stroke-linecap="round"/></svg>money paid for power (£; € within Ireland), flowing against it</div>
       <div class="row lg-power"><svg width="34" height="10"><line x1="2" y1="5" x2="32" y2="5" stroke="var(--flow-ic)" stroke-width="4" stroke-linecap="round"/></svg>interconnector or border</div>
       <div class="row"><svg width="34" height="12"><circle cx="17" cy="6" r="5" fill="var(--f-wind)"/></svg>power station, area ∝ output</div>
-      <div class="row hint" style="margin:-2px 0 0 34px">Britain: metered. Ireland: scheduled. France: large units metered hourly, the rest estimated.</div>
+      <div class="row hint" style="margin:-2px 0 0 34px">Britain: metered. Ireland: scheduled. France: large units metered hourly, the rest estimated. Belgium, Denmark, Norway: estimated from zone totals.</div>
       <div class="row hint" style="margin:-2px 0 2px 34px">small wind and solar farms are counted in regional totals, not drawn</div>
       <div class="row"><svg width="34" height="10"><line x1="2" y1="5" x2="32" y2="5" stroke="var(--text-muted)" stroke-width="1.3" stroke-dasharray="4 3"/></svg>offshore wind cable to where it comes ashore (and is counted)</div>
       <div class="fkeys" id="fkeys"></div>
@@ -377,7 +377,7 @@ for(const [z,v] of Object.entries(GEO.zones)){
 const SHORTLAB={_FR93:'Provence-Alpes-Côte d’Azur',_FR27:'Bourgogne-Franche-Comté',_D:'Merseyside & N Wales',_N:'South Scotland',_P:'North Scotland',_IWE:'West',_ISW:'South-West',_ISE:'South-East',_IMI:'Midlands'};
 const LOFF={_P:[-75,-30],_N:[75,-28],_F:[70,-12],_G:[-98,8],_M:[80,30],_D:[-115,22],_E:[-80,52],_B:[88,6],_A:[45,-30],_K:[-60,-30],_L:[-30,48],_H:[25,58],_C:[-10,-24],_J:[48,42],
   _NI:[-42,-30],_IBO:[-30,-24],_IWE:[-34,-22],_IMW:[-48,-16],_ISW:[-8,38],_ISE:[-12,-20],_IDU:[24,-20],_IME:[38,18],_IMI:[-8,-18]};
-for(const [n,x,y] of [['Great Britain',-250,-230],['Ireland',-660,-200],['France',30,600]]){ const t=el('text',{x,y,class:'clabel'},gLab); t.textContent=n; }
+for(const [n,x,y] of [['Great Britain',-250,-230],['Ireland',-660,-200],['France',30,600],...Object.values(GEO.cty||{}).map(g=>{ const zs=Object.values(g.zones); return [g.name,zs.reduce((a,z)=>a+z.cx,0)/zs.length,zs.reduce((a,z)=>a+z.cy,0)/zs.length]; })]){ const t=el('text',{x,y,class:'clabel'},gLab); t.textContent=n; }
 for(const [z,[x,y]] of Object.entries(NODE)){ const o=LOFF[z]||[0,-14]; const t=el('text',{x:x+o[0],y:y+o[1],class:'zlabel'},gLab); t.textContent=SHORTLAB[z]||ZN[z]; }
 
 // ---------- tooltip
@@ -537,7 +537,7 @@ function priceChart(box,rows,c){
   const t0=rows[0].t, t1=rows[rows.length-1].t, cur=rows.filter(o=>o.t<=R.spStart).pop()||rows[0];
   const X=t=>m.l+(W-m.l-m.r)*(t-t0)/Math.max(1,t1-t0), Y=v=>m.t+(H-m.t-m.b)*(1-(v-lo)/(hi-lo));
   const line=key=>{ let d='',pen=false; for(const o of rows){ if(o[key]==null){pen=false;continue;} d+=(pen?'L':'M')+X(o.t).toFixed(1)+','+Y(o[key]).toFixed(1); pen=true; } return d; };
-  const tk=hi-lo>400?200:hi-lo>200?100:50, ticks=[]; for(let v=Math.ceil(lo/tk)*tk;v<=hi;v+=tk) ticks.push(v);
+  const raw=(hi-lo)/4, pw=10**Math.floor(Math.log10(raw||1)), tk=Math.max(50,[1,2,2.5,5,10].map(m=>m*pw).find(v=>v>=raw)), ticks=[];   // about four gridlines whatever the range for(let v=Math.ceil(lo/tk)*tk;v<=hi;v+=tk) ticks.push(v);
   const days=[]; for(const o of rows){ const h=+new Date(o.t).toLocaleString('en-GB',{hour:'2-digit',hour12:false,timeZone:'Europe/London'}); if(h===0&&new Date(o.t).getUTCMinutes()===0||h===0&&!days.length) days.push(o.t); }
   box.innerHTML=`<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${c.label}">
     ${ticks.map(v=>`<line class="grid" x1="${m.l}" x2="${W-m.r}" y1="${Y(v)}" y2="${Y(v)}"/><text class="ax" x="${m.l-4}" y="${Y(v)+3.5}" text-anchor="end">${c.tick(v)}</text>`).join('')}
@@ -1038,10 +1038,10 @@ function countryPanel(cc){
   const netIn=Object.values(b).reduce((s,v)=>s+v,0), tot=Object.values(F.nat).reduce((s,v)=>s+v,0)||1;   // every border, Britain's links included
   const top=cc==='fr'?['Nuclear',F.nat.Nuclear||0]:Object.entries(F.nat).sort((x,y)=>y[1]-x[1])[0]||['–',0];
   set(cc+'tiles',
-    tileHtml('Demand',`${(F.demand/1000).toFixed(1)} GW`,F.est?'estimated, see below':`metered, ${cc==='fr'?'RTE':F.source}`)+
+    tileHtml('Demand',`${(F.demand/1000).toFixed(1)} GW`,F.est?'estimated, see below':`metered, ${cc==='fr'?'RTE':F.source.split(/[;(,]/)[0].trim()}`)+
     tileHtml('Net imports',fmtS(netIn),lines.join('<br>'))+
     tileHtml(top[0],`${(top[1]/1000).toFixed(1)} GW`,cc==='fr'?'of 63 GW installed':`${Math.round(100*top[1]/tot)}% of production`)+
-    tileHtml('Carbon intensity',`${Math.round(F.co2??cCI(cc))} g`,F.co2!=null?`CO₂ per kWh, ${cc==='fr'?'RTE':F.source}'s figure · this map's estimate ${Math.round(cCI(cc))} g`:'CO₂ per kWh, estimated'));
+    tileHtml('Carbon intensity',`${Math.round(F.co2??cCI(cc))} g`,F.co2!=null?`CO₂ per kWh, ${cc==='fr'?'RTE':F.source.split(/[;(,]/)[0].trim()}'s figure · this map's estimate ${Math.round(cCI(cc))} g`:'CO₂ per kWh, estimated'));
   const nat={}; for(const [k,v] of Object.entries(F.nat)) nat[fuelKey(k)]=(nat[fuelKey(k)]||0)+v; if(netIn>0) nat.Imports=netIn;
   stack(cc,FUELS,nat);
   const late=(F.late||[]).map(([z,t])=>`${ZN[z]} ${fmtT(new Date(t))}`), miss=(F.missing||[]).filter(z=>!GEO.zones[z].island).map(z=>ZN[z]);
