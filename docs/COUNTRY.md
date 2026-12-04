@@ -1,0 +1,110 @@
+# Adding a country to the map
+
+The British and Irish parts are older and built differently. France predates this contract and is being moved onto it.
+Every newer country is three new files, and no edits to shared files:
+
+1. `scripts/build_<cc>.mjs` writes `data/geo-<cc>.json`: zone outlines, stations, border lines. It runs once, when the
+   inputs change.
+2. `server/<cc>.mjs` exports `respond(t)`: the live figures, normalised. `server.mjs` serves it at `/api/<cc>`.
+3. `test/<cc>.mjs` checks the first two against live data and prints a short report.
+
+`<cc>` is the ISO 3166 code in lower case: `be`, `dk`, `no`. Zone keys are `_` plus the published zone or region code:
+`_BE`, `_DK1`, `_DK2`, `_NO1` to `_NO5`.
+
+## Rules
+
+- **Data comes from the original publisher.** That means the grid operator (TSO), distribution operators, the regulator,
+  the market operator, the national energy agency, ENTSO-E or Eurostat. Aggregators are never used: Energy-Charts,
+  Electricity Maps, Open Power System Data, Nord Pool's API (its licence forbids republishing) and the like.
+  Station coordinates are the one exception. Use the national register first, then the JRC Open Power Plants Database
+  (`inputs/eu/jrc/JRC_OPEN_UNITS.csv`, EU Joint Research Centre, 2019), then a short hand-made table in the build
+  script that names its source for each row.
+- **Zones are only those the publisher gives measured figures for**: price zones, or one zone for the country.
+  Never split a zone by population or by guesswork.
+- **No packages.** Use Node 18+ built-ins only. Use `scripts/eu_proj.mjs` for every coordinate (`ll(lat, lon)`, which
+  returns `[x, y]` in km), and for polygons (`geoRings`, `pathOf`, `labelPoint`, and `dissolve` to merge regions).
+- **Cache downloads** under `inputs/<cc>/`, which is git-ignored, so a rebuild does not fetch them again.
+- **Never edit** `server.mjs`, `src/*`, `data/geo.json`, `index.html` or another country's files. Never commit, push
+  or deploy. Stop any server you start, by PID.
+- Write plain comments for a reader who knows electricity but not this code. Name every source and its licence
+  in a comment beside the code that uses it.
+
+## `data/geo-<cc>.json`
+
+```jsonc
+{
+  "cc": "no", "name": "Norway",
+  "view": [x0, y0, x1, y1],                 // bounding box of the country's zones, km
+  "zones": {
+    "_NO1": { "name": "NO1 Oslo", "d": "M…Z", "cx": 0, "cy": 0, "slug": "no1-oslo" }
+  },
+  // Indicative paths between zones, [a, b, rough transfer capability GW, label]. Only used when the server gives
+  // no measured internal flows. Omit for a one-zone country.
+  "links": [["_NO1", "_NO2", 2.5, "Oslo – Sørlandet"]],
+  // Stations: [id, x, y, zone, fuel, name, capacity MW, landingX?, landingY?, landingName?]
+  // fuel is one of Wind Hydro Gas Nuclear Solar Biomass Oil Coal Storage Other.
+  // id is the EIC code where known (ENTSO-E uses it), otherwise "<CC>-<n>".
+  // Offshore wind: x, y at the array, and the landing point where the cable comes ashore.
+  "units": [["50WG000000008967", 61.2, -1130.4, "_NO5", "Hydro", "Kvilldal", 1240]],
+  // Installed capacity of every size, by zone and fuel, MW: the base for sharing a zone's total between its stations
+  "cap": { "_NO1": { "Hydro": 6200, "Wind": 300 } },
+  // Border lines, for drawing and for sharing a border's flow. One entry per physical crossing, or per group of lines.
+  // `to` is the neighbour's zone key if that country is on the map (_DK1, _BE, _FR32 …), otherwise its two-letter
+  // code (DE, NL, SE, FI, LT …). Lines to Great Britain are left out: Elexon meters those and the map already has them.
+  // A border between two countries on the map is listed only by the one whose code comes first alphabetically
+  // (be lists be–fr, dk lists dk–no).
+  // `share` splits a country-to-country flow between that pair's lines when the data does not say which line.
+  "lines": [{ "zone": "_NO2", "to": "DE", "label": "NordLink", "share": 1, "x1": 0, "y1": 0, "x2": 0, "y2": 0 }]
+}
+```
+
+## `respond(t)` (in `server/<cc>.mjs`)
+
+`t` is milliseconds since the epoch, or `null` for live. The function returns the figures for the latest moment at
+or before `t` that has data, at most three hours before it. It throws `Object.assign(new Error(msg), { code: 502 })`
+when there is nothing.
+
+It caches in memory. Past times are kept for 6 hours and live data for 4 minutes. A failed fetch is never cached.
+Two calls for the same moment share one fetch. When live data is being refreshed and takes more than 4 s, it answers
+with the last good live reply. `server.mjs`'s France code (`franceResponse`) is a worked example of all this.
+
+```jsonc
+{
+  "t": 1796366700000,              // the moment the figures describe (start of the quarter-hour or hour)
+  "source": "Statnett, Elhub",     // short credit line for the panel
+  "zones": {
+    "_NO1": {
+      "demand": 5200,              // MW, or null
+      "gen": { "Hydro": 4100, "Wind": 200 },   // MW by fuel (same fuel names as above), or null
+      "charge": 0,                 // MW taken by pumping and batteries
+      "t": 1796363100000,          // only when this zone's figures are older than the top-level t
+      "est": true                  // only when demand or gen is the server's own estimate, not a published figure
+    }
+  },
+  "national": { "demand": 15000, "gen": { "Hydro": 14000 }, "netImport": -1200, "co2": null },   // or null
+  // Cross-border flows, as published. mw is positive INTO the own zone.
+  // `to` is the neighbour's zone key when the data names the zone (_DK1), otherwise its country code (FR, DE) – also
+  // for a country on the map; the map shares a country-level flow between the matching lines. `zone` may be null when
+  // only a country total is known.
+  "borders": [{ "zone": "_NO2", "to": "DE", "mw": -1400, "kind": "metered" }],   // kind: metered | scheduled
+  // Measured flows between this country's own zones, [a, b, MW from a to b]. Omit if not published.
+  "internal": [["_NO1", "_NO2", 300]],
+  "prices": { "_NO1": [[1796366700000, 98.4]] },          // day-ahead €/MWh, 50 h before t to 26 h after
+  "imbalances": { "_NO1": [[1796366700000, 97.0, 101.2]] }, // [start, € long, € short], 50 h before t; may be {}
+  "units": { "50WG000000008967": 1100 },                   // MW per station id, only where the publisher meters it
+  "unitsAt": null,
+  "notes": ["Zone demand is split by yesterday's metered shares (Elhub)."]   // what the panel should say about estimates
+}
+```
+
+Consistency the test must check:
+- For each zone with demand and gen: gen − charge − demand + (sum of borders into the zone) + (internal flows into
+  the zone) is within 5% of demand, or the gap is explained in `notes`.
+- The sum of border flows matches `national.netImport` within 5%.
+
+## `test/<cc>.mjs`
+
+It runs `respond(null)` and `respond(Date.now() - 30 * 3600e3)` without starting the web server, by importing
+`server/<cc>.mjs`. It prints, for each zone, demand, gen by fuel and the balance check. It also prints the border
+flows, the price count and the time lag, and loads `data/geo-<cc>.json` to print zone, unit and line counts.
+It exits 1 on any failed check.

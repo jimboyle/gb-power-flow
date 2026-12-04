@@ -40,7 +40,7 @@
       for (const [cls, field] of Object.entries(FIELD)) {
         const total = pos(R[field]); if (!total) continue;
         const all = list.filter(u => u[7] === cls), metered = all.filter(u => meas[u[0]] != null), mine = all.filter(u => meas[u[0]] == null).map(u => ({ u, w: u[6] * lf(u[4], u[8] != null) }));
-        const unit = (u, mw, raw, est) => { units.push({ u: u[0], v: raw, mw, z, x: u[1], y: u[2], lx: u[8] ?? undefined, ly: u[9] ?? undefined, land: u[10], fuel: u[4], name: u[5], cap: u[6], fr: 1, est, rte: est ? 0 : 1, hour: fr.unitsAt }); add(z, u[4], mw); };
+        const unit = (u, mw, raw, est) => { units.push({ u: u[0], v: raw, mw, z, x: u[1], y: u[2], lx: u[8] ?? undefined, ly: u[9] ?? undefined, land: u[10], fuel: u[4], name: u[5], cap: u[6], cty: 'fr', est, met: est ? 0 : 1, hour: fr.unitsAt }); add(z, u[4], mw); };
         // RTE's metered units first: their hourly output, scaled down only if together they exceed the region's 15-minute total
         const sumM = metered.reduce((s, u) => s + pos(meas[u[0]]), 0), k = sumM > total ? total / sumM : 1;
         for (const u of metered) if (meas[u[0]] > 0.05) unit(u, meas[u[0]] * k, meas[u[0]], 0);
@@ -59,19 +59,11 @@
       Z[z].charge += Math.abs(Math.min(0, R.pumping || 0)) + Math.abs(R.battCharge || 0);
       Z[z].demand = R.demand; Z[z].rte = R.exchange;
     }
-    // Borders. Britain's links are metered by Elexon; for the others RTE gives one scheduled exchange per border, which is
-    // nudged so that all borders add up to France's metered net import, and shared between regions by geo.frBorders.
-    const gb = ics.filter(c => c.farSys === 'fr'), gbIn = -gb.reduce((s, c) => s + c.mw, 0);   // + = into France
-    for (const c of gb) { if (!Z[c.far] || Z[c.far].nodata) continue; if (c.mw > 0) Z[c.far].charge += c.mw; else Z[c.far].ic -= c.mw; }
-    const sched = Object.fromEntries(['ES', 'IT', 'CH', 'DE_BE'].map(k => [k, (N.borders && N.borders[k]) ?? 0]));
-    const phys = N.exchange ?? null, sumS = Object.values(sched).reduce((a, b) => a + b, 0);
-    if (phys != null) { const diff = phys - gbIn - sumS, w = Object.values(sched).reduce((a, b) => a + Math.abs(b), 0);
-      for (const k in sched) sched[k] += w > 0 ? diff * Math.abs(sched[k]) / w : diff / 4; }
-    const borders = (geo.frBorders || []).map(b => ({ ...b, mw: sched[b.key] * b.share }));
-    for (const b of borders) { const q = Z[b.zone]; if (!q || q.nodata) continue;
-      if (b.mw > 0) { q.ic += b.mw; q.src['XFR_' + b.key] = (q.src['XFR_' + b.key] || 0) + b.mw; q.fuel.Imports = (q.fuel.Imports || 0) + b.mw; } else q.charge += -b.mw; }
+    // Borders are applied by Countries.resolve() with everyone else's: Britain's links metered by Elexon, and RTE's one
+    // scheduled exchange per other border (Belgium and Germany as one), nudged there to France's metered net import.
+    const items = ['ES', 'IT', 'CH', 'DE_BE'].filter(k => N.borders && N.borders[k] != null).map(k => ({ zone: null, to: k, mw: N.borders[k], kind: 'scheduled' }));
     let demand = 0;
-    for (const z of ZONES) { const q = Z[z]; if (q.nodata) continue; q.net = q.gen + q.embW + q.embS + q.ic - q.charge - q.demand; demand += q.demand; }
+    for (const z of ZONES) if (!Z[z].nodata) demand += Z[z].demand;
     // National supply by fuel, from RTE's national figures where there are any
     const nat = {};
     const put = (f, v) => { if (v > 0) nat[f] = (nat[f] || 0) + v; };
@@ -79,8 +71,8 @@
     else for (const z of ZONES) for (const [f, v] of Object.entries(Z[z].fuel)) if (f !== 'Imports') put(f, v);
     const missing = Object.keys(REG).filter(c => !(fr.regions && fr.regions[c] && fr.regions[c].demand != null)).map(c => REG[c]);
     const late = Object.keys(REG).filter(c => fr.regions && fr.regions[c] && fr.regions[c].t).map(c => [REG[c], fr.regions[c].t]);   // regions reporting late: their latest figures
-    return { zones: Z, units, nat, demand: N.demand ?? demand, icNet: phys ?? gbIn + sumS, gbIn, borders, sched, co2: N.co2 ?? null, t: fr.t, missing, late,
-      metered: units.filter(u => u.rte).length, unitsAt: fr.unitsAt || null };
+    return { cc: 'fr', zones: Z, units, nat, demand: N.demand ?? demand, netImport: N.exchange ?? null, items, co2: N.co2 ?? null, t: fr.t, missing, late,
+      metered: units.filter(u => u.met).length, unitsAt: fr.unitsAt || null, source: 'RTE', notes: [] };
   }
 
   // ---------- loading (browser): one request to the local server, which fetches and caches RTE and Nord Pool

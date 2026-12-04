@@ -4,7 +4,8 @@ import http from 'node:http';
 import https from 'node:https';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { readdirSync } from 'node:fs';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url)), PORT = Number(process.env.PORT) || 5190;
 const FILES = { '/': ['index.html', 'text/html; charset=utf-8'], '/index.html': ['index.html', 'text/html; charset=utf-8'],
@@ -228,6 +229,11 @@ async function franceResponse(t) {
 }
 let frLast = null;
 
+// Countries added under docs/COUNTRY.md: one module each in server/, loaded on first use
+const COUNTRIES = (() => { try { return readdirSync(path.join(ROOT, 'server')).map(f => /^([a-z]{2})\.mjs$/.exec(f)?.[1]).filter(Boolean); } catch { return []; } })();
+const modules = new Map();
+const country = cc => { if (!modules.has(cc)) modules.set(cc, import(pathToFileURL(path.join(ROOT, 'server', cc + '.mjs')).href)); return modules.get(cc); };
+
 http.createServer(async (req, res) => {
   const send = (code, body, type) => { res.writeHead(code, { 'Content-Type': type, 'Cache-Control': 'no-store' }); res.end(body); };
   try {
@@ -237,14 +243,16 @@ http.createServer(async (req, res) => {
       if (!/^\d{4}-\d\d-\d\d$/.test(date) || Number.isNaN(t) || t > Date.now() + 864e5 || t < Date.now() - 8 * 864e5) return send(400, '{"error":"date out of range"}', 'application/json');
       return send(200, JSON.stringify(await eirgrid(date)), 'application/json');
     }
-    if (url.pathname === '/api/fr') {
+    const api = /^\/api\/([a-z]{2})$/.exec(url.pathname);   // /api/fr, and /api/<cc> for each server/<cc>.mjs (docs/COUNTRY.md)
+    if (api && (api[1] === 'fr' || COUNTRIES.includes(api[1]))) {
       const s = url.searchParams.get('t'), t = s == null || s === '' ? null : +s;
       if (t !== null && (!Number.isFinite(t) || t > Date.now() + 36e5 || t < Date.now() - 8 * 864e5)) return send(400, '{"error":"t out of range"}', 'application/json');
-      try { return send(200, JSON.stringify(await franceResponse(t)), 'application/json'); }
+      try { return send(200, JSON.stringify(api[1] === 'fr' ? await franceResponse(t) : await (await country(api[1])).respond(t)), 'application/json'); }
       catch (e) { const code = e.code === 502 ? 502 : 500; return send(code, JSON.stringify({ error: e.message }), 'application/json'); }
     }
     const f = FILES[url.pathname];
     if (!f) return send(404, 'Not found', 'text/plain');
     send(200, await readFile(path.join(ROOT, f[0])), f[1]);
   } catch (e) { console.error(e); if (!res.headersSent) send(500, '{"error":"server error"}', 'application/json'); }
-}).listen(PORT, '127.0.0.1', () => { console.log(`Map on http://localhost:${PORT}`); refresh(today()); franceResponse(null).catch(e => console.warn('France:', e.message)); });
+}).listen(PORT, '127.0.0.1', () => { console.log(`Map on http://localhost:${PORT}`); refresh(today()); franceResponse(null).catch(e => console.warn('France:', e.message));
+  for (const cc of COUNTRIES) country(cc).then(m => m.respond(null)).catch(e => console.warn(`${cc}:`, e.message)); });

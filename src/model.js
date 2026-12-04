@@ -2,6 +2,7 @@
 (function (root) {
   const IE = typeof module !== 'undefined' ? require('./ireland.js') : root.IEGrid;
   const FR = typeof module !== 'undefined' ? require('./france.js') : root.FRGrid;
+  const CT = typeof module !== 'undefined' ? require('./countries.js') : root.Countries;
   const ZONES = ['_P','_N','_F','_G','_M','_D','_E','_B','_A','_K','_L','_H','_C','_J'];
   // Indicative inter-zone transfer paths. Weight ~ rough transfer capability (GW), used as susceptance.
   const LINKS = [
@@ -98,7 +99,7 @@
     if (unlocated > 0) { const tot = ZONES.reduce((s,z)=>s+Z[z].gen,0); for (const z of ZONES) { const add = unlocated*scale*Z[z].gen/tot; Z[z].gen += add; addSrc(Z[z], z, 'Other', add); } }
     const ics = geo.ics.map(c => ({ ...c, mw: fi[c.key] || 0 }));
     // a link whose far end is on the map, with data for that half-hour: its imports are traced through to their source below
-    const farLive = c => !!c.far && (c.farSys === 'fr' ? !!d.fr : !!d.ie);
+    const farLive = c => !!c.far && (c.farSys === 'ie' ? !!d.ie : c.farSys === 'fr' ? !!d.fr : !!(d.cty && d.cty[c.farSys]));
     for (const c of ics) { if (c.mw > 0) { Z[c.zone].ic += c.mw; if (!farLive(c)) addSrc(Z[c.zone], c.key, 'Imports', c.mw); } else Z[c.zone].charge += -c.mw; }
     for (const z of ZONES) {
       Z[z].embW = d.emb.wind * EW[z]; Z[z].embS = d.emb.solar * ES[z];
@@ -121,16 +122,36 @@
       const f = dcFlow(IE.ZONES, IE.LINKS, Z); ie.flows = f.flows; flows.push(...f.flows.map(x => ({ ...x, ie: 1 })));
       ie.northSouth = f.flows.filter(x => x.a === '_NI').reduce((s, x) => s + x.mw, 0);
     } else for (const z of IE.ZONES) Z[z] = IE.emptyZone(true);
-    let fr = null;
-    if (d.fr) {
-      fr = FR.compute(geo, d.fr, ics);
-      Object.assign(Z, fr.zones); units.push(...fr.units);
-      const live = FR.ZONES.filter(z => !Z[z].nodata), links = FR.LINKS.filter(l => live.includes(l[0]) && live.includes(l[1]));
-      if (live.length > 1) { const f = dcFlow(live, links, Z); fr.flows = f.flows; flows.push(...f.flows.map(x => ({ ...x, fr: 1 }))); } else fr.flows = [];
-    } else for (const z of FR.ALL) Z[z] = FR.emptyZone(true);
-    // Proportional-sharing flow tracing, across both systems and the links between them
+    // France and the countries under docs/COUNTRY.md: each country's own balances first, then every border at once
+    const C = {}, GC = geo.cty || {};
+    if (d.fr) { C.fr = FR.compute(geo, d.fr, ics); C.fr.links = FR.LINKS; }
+    for (const [cc, data] of Object.entries(d.cty || {})) if (data && GC[cc]) { C[cc] = CT.compute(cc, GC[cc], data); C[cc].links = GC[cc].links || []; }
+    for (const cc in C) { Object.assign(Z, C[cc].zones); units.push(...C[cc].units); }
+    if (!C.fr) for (const z of FR.ALL) Z[z] = FR.emptyZone(true);   // no data this half-hour: drawn, but empty
+    for (const cc in GC) if (!C[cc]) for (const z in GC[cc].zones) Z[z] = CT.emptyZone(true);
+    const zoneCty = {}; for (const z of FR.ALL) zoneCty[z] = 'fr'; for (const cc in GC) for (const z in GC[cc].zones) zoneCty[z] = cc;
+    // Britain's links that end in one of these countries (Elexon meters them)
+    for (const c of ics) if (c.far && c.farSys !== 'ie' && C[c.farSys] && !Z[c.far].nodata) { if (c.mw > 0) Z[c.far].charge += c.mw; else Z[c.far].ic -= c.mw; }
+    // every other border, from whichever side publishes the better figure; lines between two countries on the map are
+    // the ones listed by the country that comes first alphabetically
+    const onMap = cc => cc === 'fr' || !!GC[cc];
+    const lines = [...(geo.frLines || []), ...Object.entries(GC).flatMap(([cc, g]) => (g.lines || []).map(l => ({ ...l, cty: cc })))]
+      .filter(l => { const o = l.to.startsWith('_') ? zoneCty[l.to] : l.to.toLowerCase(); return !(o && onMap(o) && o < l.cty); });
+    const xflows = CT.resolve(C, lines, ics, zoneCty), xpipes = CT.apply(xflows, Z);
+    for (const cc in C) {
+      const res = C[cc], own = Object.keys(res.zones), live = own.filter(z => !Z[z].nodata);
+      for (const z of live) { const q = Z[z]; q.net = q.gen + q.embW + q.embS + q.ic - q.charge - q.demand; }
+      // flows between a country's own zones: measured where the publisher gives them, otherwise the DC approximation
+      const name = z => (GC[cc] && GC[cc].zones[z] ? GC[cc].zones[z].name : z);
+      if (res.internal) res.flows = res.internal.filter(([a, b]) => live.includes(a) && live.includes(b)).map(([a, b, mw]) => ({ a, b, mw, label: `${name(a)} – ${name(b)} (metered)`, measured: 1 }));
+      else { const links = res.links.filter(l => live.includes(l[0]) && live.includes(l[1])); res.flows = live.length > 1 && links.length ? dcFlow(live, links, Z).flows : []; }
+      flows.push(...res.flows.map(x => ({ ...x, cty: cc, ...(cc === 'fr' ? { fr: 1 } : {}) })));
+    }
+    const fr = C.fr || null;
+    // Proportional-sharing flow tracing, across every system and the links between them
     const pipes = flows.map(f => f.mw >= 0 ? [f.a, f.b, f.mw] : [f.b, f.a, -f.mw]);
     for (const c of ics) if (farLive(c) && c.mw && !Z[c.far].nodata) pipes.push(c.mw > 0 ? [c.far, c.zone, c.mw] : [c.zone, c.far, -c.mw]);
+    pipes.push(...xpipes);
     const all = Object.keys(Z), into = Object.fromEntries(all.map(z => [z, pipes.filter(p => p[1] === z)]));
     const trace = key => { let m = Object.fromEntries(all.map(z => [z, {}]));   // fixed point: converges fast, and copes with loops through the DC links
       for (let n = 0; n < 80; n++) for (const z of all) { const o = { ...Z[z][key] };
@@ -143,7 +164,7 @@
     const G = { WIND:'Wind', CCGT:'Gas', OCGT:'Gas', NUCLEAR:'Nuclear', BIOMASS:'Biomass', PS:'Hydro', NPSHYD:'Hydro', COAL:'Other', OIL:'Other', OTHER:'Other' };
     for (const k in fi) { if (k.startsWith('INT')) continue; const g = G[k] || 'Other'; nat[g] = (nat[g]||0) + fi[k]; }
     nat.Wind = (nat.Wind||0) + d.emb.wind; nat.Solar = (nat.Solar||0) + d.emb.solar;
-    return { ie, fr, demandSource: sd > 5000 ? 'live' : 'static', zones: Z, flows, ics, units, theta, mix, fmix, nat, demand, icNet, genTotal, scale, unlocated };
+    return { ie, fr, cty: C, xflows, lines, demandSource: sd > 5000 ? 'live' : 'static', zones: Z, flows, ics, units, theta, mix, fmix, nat, demand, icNet, genTotal, scale, unlocated };
   }
   const api = { ZONES, LINKS, compute, fuelGroup };
   if (typeof module !== 'undefined') module.exports = api; else root.GBFlow = api;

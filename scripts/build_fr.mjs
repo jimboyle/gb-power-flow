@@ -125,14 +125,17 @@ async function main() {
   for (const c of geo.ics) { const f = FAR[c.key]; if (!f) continue; c.far = f[0]; c.farSys = 'fr'; [c.x2, c.y2] = ll(f[1], f[2]); }
   for (const c of geo.ics) if (c.far && !c.farSys) c.farSys = 'ie';
 
-  // ---- France's other borders. RTE publishes one commercial exchange figure per border (Belgium and Germany together);
-  // each is shared between the regions it enters by an indicative split of the lines' capacity.
-  // [border key, country label, zone, share, French substation lat/lon, a point beyond the border lat/lon]
-  const B = [['ES', 'Spain', '_FR76', 0.6, 42.75, 2.81, 42.0, 2.4], ['ES', 'Spain', '_FR75', 0.4, 43.34, -1.70, 43.15, -2.4],
-    ['IT', 'Italy', '_FR84', 0.85, 45.20, 6.65, 45.07, 7.68], ['IT', 'Italy', '_FR93', 0.15, 43.79, 7.48, 44.0, 8.2],
-    ['CH', 'Switzerland', '_FR84', 0.5, 46.14, 5.86, 46.35, 6.75], ['CH', 'Switzerland', '_FR44', 0.35, 47.65, 7.45, 47.55, 8.25], ['CH', 'Switzerland', '_FR27', 0.15, 47.45, 6.85, 47.10, 7.35],
-    ['DE_BE', 'Belgium', '_FR32', 0.3, 50.54, 3.08, 50.85, 3.95], ['DE_BE', 'Germany and Belgium', '_FR44', 0.7, 49.20, 6.35, 49.45, 7.35]];
-  geo.frBorders = B.map(([key, country, zone, share, la, lo, fa, fo]) => { const [x1, y1] = ll(la, lo), [x2, y2] = ll(fa, fo); return { key, country, zone, share, x1, y1, x2, y2 }; });
+  // ---- France's other borders, as lines (docs/COUNTRY.md): RTE publishes one scheduled exchange per border (Belgium and
+  // Germany as one figure); each is shared between the regions it enters by an indicative split of the lines' capacity.
+  // The Belgian lines are used only while Belgium is not on the map: once it is, Belgium lists that border (Elia meters it).
+  // [to, label, zone, share, French substation lat/lon, a point across the border lat/lon] (substation positions approximate)
+  const B = [['ES', 'Baixas – Santa Llogaia', '_FR76', 0.6, 42.75, 2.81, 42.0, 2.4], ['ES', 'Argia – Hernani', '_FR75', 0.4, 43.34, -1.70, 43.15, -2.4],
+    ['IT', 'Albertville / Villarodin – Piossasco', '_FR84', 0.85, 45.20, 6.65, 45.07, 7.68], ['IT', 'Menton – Camporosso', '_FR93', 0.15, 43.79, 7.48, 44.0, 8.2],
+    ['CH', 'Génissiat – Verbois', '_FR84', 0.5, 46.14, 5.86, 46.35, 6.75], ['CH', 'Sierentz – Laufenburg', '_FR44', 0.35, 47.65, 7.45, 47.55, 8.25], ['CH', 'Mambelin – Bassecourt', '_FR27', 0.15, 47.45, 6.85, 47.10, 7.35],
+    ['DE', 'Vigy – Ensdorf, Muhlbach – Eichstetten', '_FR44', 1, 49.20, 6.35, 49.45, 7.35],
+    ['BE', 'Avelin / Mastaing – Avelgem', '_FR32', 0.55, 50.54, 3.08, 50.78, 3.44], ['BE', 'Lonny – Achêne, Moulaine – Aubange', '_FR44', 0.45, 49.80, 4.58, 50.27, 5.07]];
+  geo.frLines = B.map(([to, label, zone, share, la, lo, fa, fo]) => { const [x1, y1] = ll(la, lo), [x2, y2] = ll(fa, fo); return { cty: 'fr', zone, to, label, share, x1, y1, x2, y2 }; });
+  delete geo.frBorders;
 
   fs.writeFileSync(gf, JSON.stringify(geo));
   const mw = a => Math.round(a.reduce((s, u) => s + u[6], 0));

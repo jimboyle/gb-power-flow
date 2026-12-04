@@ -83,6 +83,23 @@ export function geoRings(geom, { tol = 1, minArea = 4, clip = null } = {}) {
   }
   return out;
 }
+// Merge neighbouring polygons (GeoJSON geometries in lon/lat from one topologically clean source, such as two Eurostat NUTS
+// regions) into one MultiPolygon: edges the polygons share are dropped and what is left is chained into rings.
+// Works because such sources use identical vertices along shared borders. Holes are kept as rings.
+export function dissolve(geoms) {
+  const key = p => p[0].toFixed(6) + ',' + p[1].toFixed(6), edges = new Map();
+  for (const g of geoms) for (const poly of g.type === 'Polygon' ? [g.coordinates] : g.coordinates) for (const ring of poly)
+    for (let i = 0; i + 1 < ring.length; i++) { const a = key(ring[i]), b = key(ring[i + 1]); if (a === b) continue;
+      if (edges.has(b + '|' + a)) edges.delete(b + '|' + a); else edges.set(a + '|' + b, [ring[i], ring[i + 1]]); }
+  const from = new Map(); for (const [k, e] of edges) { const a = k.split('|')[0]; (from.get(a) || from.set(a, []).get(a)).push(e); }
+  const rings = [];
+  for (const [start, list] of from) while (list.length) {
+    const e0 = list.pop(), ring = [e0[0], e0[1]]; let cur = key(e0[1]);
+    while (cur !== start) { const next = from.get(cur); if (!next || !next.length) break; const e = next.pop(); ring.push(e[1]); cur = key(e[1]); }
+    if (ring.length >= 4) rings.push(ring);
+  }
+  return { type: 'MultiPolygon', coordinates: rings.map(r => [r]) };
+}
 // A point well inside a set of rings: the centroid of the largest ring, pulled inside if it falls out
 export function labelPoint(rings) {
   const big = rings.reduce((a, b) => (area(b) > area(a) ? b : a));
