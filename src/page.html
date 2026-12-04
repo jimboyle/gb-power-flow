@@ -353,7 +353,7 @@ const isCty=z=>isFR(z)||!!(GEO.zones[z]&&GEO.zones[z].cty);   // France and the 
 const CTYS=['fr',...Object.keys(GEO.cty||{})];
 { const n=Object.values(GEO.zones).filter(z=>!z.island).length; document.getElementById('sub').textContent=`Live, indicative: ${n} zones in ${3+Object.keys(GEO.cty||{}).length} countries, from each country's own grid operator`; }
 const CN={gb:'Britain',ie:'Ireland',fr:'France',...Object.fromEntries(Object.entries(GEO.cty||{}).map(([c,g])=>[c,g.name]))};
-const ADJ={gb:'British',ie:'Irish',fr:'French',be:'Belgian',dk:'Danish',no:'Norwegian'};
+const ADJ={gb:'British',ie:'Irish',fr:'French',be:'Belgian',dk:'Danish',no:'Norwegian',at:'Austrian',de:'German',se:'Swedish',pl:'Polish',cz:'Czech',es:'Spanish',pt:'Portuguese',fi:'Finnish',ee:'Estonian',lv:'Latvian',lt:'Lithuanian',hu:'Hungarian',ro:'Romanian',hr:'Croatian',si:'Slovenian',lu:'Luxembourg',nl:'Dutch',sk:'Slovak',it:'Italian',gr:'Greek',bg:'Bulgarian',mt:'Maltese',cy:'Cypriot'};
 const cname=code=>Countries.NAMES[String(code).toUpperCase()]||code;   // two-letter code -> country name
 const ZN=Object.fromEntries(Object.entries(GEO.zones).map(([k,v])=>[k,v.name]));
 const IC_SHORT={INTFR:'IFA',INTIFA2:'IFA2',INTELEC:'ElecLink',INTNED:'BritNed',INTNEM:'Nemo',INTNSL:'North Sea Link',INTVKL:'Viking',INTIRL:'Moyle',INTEW:'East–West',INTGRNL:'Greenlink'};   // far ends of these three are on the Irish map
