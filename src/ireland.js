@@ -56,7 +56,7 @@
       for (const [c, f, kind] of [['wind', 'Wind', 'embW'], ['solar', 'Solar', 'embS'], ['conv', 'Other', 'gen']])
         if (rest[c] > 0) { spread(j, f, rest[c], kind); natBy[j][f] = (natBy[j][f] || 0) + rest[c]; }
     }
-    for (const c of ics) { if (!c.far) continue; if (c.mw > 0) Z[c.far].charge += c.mw; else Z[c.far].ic -= c.mw; }
+    for (const c of ics) { if (c.farSys !== 'ie') continue; if (c.mw > 0) Z[c.far].charge += c.mw; else Z[c.far].ic -= c.mw; }
     const tot = () => ZONES.reduce((s, z) => s + Z[z].gen + Z[z].embW + Z[z].embS + Z[z].ic - Z[z].charge, 0);
     // no metered totals: make up the small unscheduled generation to the load forecast, as wind (most of it is)
     if (ie.eg?.ROI?.gen == null && ie.eg?.NI?.gen == null && ie.load) { const gap = ie.load.ROI + ie.load.NI - tot();
@@ -68,7 +68,7 @@
     for (const z of ZONES) { const q = Z[z]; q.demand = z === '_NI' ? dNI : (demand - dNI) * DS[z]; q.net = q.gen + q.embW + q.embS + q.ic - q.charge - q.demand; }
     for (const j in natBy) for (const f in natBy[j]) nat[f] = (nat[f] || 0) + natBy[j][f];
     return { zones: Z, units, nat, natBy, demand, demandNI: dNI, demandROI: demand - dNI, scheduled,
-      icNet: -ics.filter(c => c.far).reduce((s, c) => s + c.mw, 0), metered: eg.ROI?.gen != null && eg.NI?.gen != null,
+      icNet: -ics.filter(c => c.farSys === 'ie').reduce((s, c) => s + c.mw, 0), metered: eg.ROI?.gen != null && eg.NI?.gen != null,
       egMissing: ie.eg ? eg.missing || [] : null, egTime: eg.t || null, snsp: eg.snsp ?? null, co2: eg.co2 ?? null };
   }
 

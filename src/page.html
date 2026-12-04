@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Britain and Ireland Power Flow – live indicative map</title>
-<meta name="description" content="Live, indicative map of where electricity in Great Britain and the island of Ireland is generated, where it is used, and how it flows between regions and across the interconnectors.">
+<title>Britain, Ireland and France Power Flow – live indicative map</title>
+<meta name="description" content="Live, indicative map of where electricity in Great Britain and the island of Ireland is generated in Great Britain, the island of Ireland and France, where it is used, and how it flows between regions and across borders.">
 <meta name="theme-color" content="#fcfcfb">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%232a78d6'/%3E%3Cpath d='M36 6 L16 36 H30 L26 58 L48 26 H34 Z' fill='%23ffffff'/%3E%3C/svg%3E">
 <style>
@@ -15,8 +15,8 @@
   --border:#dddbd5; --sea:#e9eef3; --land-abroad:#e2e0da; --zone-stroke:#ffffff;
   --div-neg:#2a78d6; --div-mid:#f0efec; --div-pos:#e34948;
   --flow:#2b2a28; --flow-ic:#9a6ee0; --money:#a87400; --plant-edge:rgba(0,0,0,.45); --carbon:#5b3a1f;
-  /* fuel palette: 7 categories, checked pairwise (OKLab ΔE ≥ ~14 normal vision); nuclear yellow, gas teal (flame), solar orange */
-  --f-wind:#2a78d6; --f-gas:#0fb5c0; --f-nuclear:#e8bf00; --f-solar:#e05a1f;
+  /* fuel palette: 8 categories, checked pairwise (OKLab ΔE ≥ ~14 normal vision); nuclear yellow, gas teal (flame), solar orange, hydro magenta */
+  --f-hydro:#c2378f; --f-wind:#2a78d6; --f-gas:#0fb5c0; --f-nuclear:#e8bf00; --f-solar:#e05a1f;
   --f-biomass:#178a3c; --f-imports:#9a6ee0; --f-other:#6f6e69;
 }
 @media (prefers-color-scheme: dark){
@@ -28,7 +28,7 @@
     --div-neg:#3987e5; --div-mid:#383835; --div-pos:#e66767;
     --flow:#f0efec; --flow-ic:#a99cf2; --plant-edge:rgba(0,0,0,.55); --carbon:#d2b08c; --money:#e0b44a;
     --f-wind:#3987e5; --f-gas:#2cc6d0; --f-nuclear:#f2d230; --f-solar:#e2682f;
-    --f-biomass:#22a34a; --f-imports:#a99cf2; --f-other:#8d8c84;
+    --f-biomass:#22a34a; --f-imports:#a99cf2; --f-other:#8d8c84; --f-hydro:#e06aae;
   }
 }
 :root[data-theme="dark"]{
@@ -39,7 +39,7 @@
   --div-neg:#3987e5; --div-mid:#383835; --div-pos:#e66767;
   --flow:#f0efec; --flow-ic:#a99cf2; --plant-edge:rgba(0,0,0,.55); --carbon:#d2b08c; --money:#e0b44a;
   --f-wind:#3987e5; --f-gas:#2cc6d0; --f-nuclear:#f2d230; --f-solar:#e2682f;
-  --f-biomass:#22a34a; --f-imports:#a99cf2; --f-other:#8d8c84;
+  --f-biomass:#22a34a; --f-imports:#a99cf2; --f-other:#8d8c84; --f-hydro:#e06aae;
 }
 *{box-sizing:border-box}
 body{margin:0;background:var(--surface-0);color:var(--text-primary);font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
@@ -101,6 +101,8 @@ main{display:grid;grid-template-columns:minmax(0,1fr) 380px;gap:0;min-height:cal
 .balrows .br{display:grid;grid-template-columns:1fr auto;gap:2px 10px;padding:3px 0;border-bottom:1px solid var(--border)}
 .balrows .br span:last-child{font-variant-numeric:tabular-nums;text-align:right;white-space:nowrap}
 .balrows .sub{color:var(--text-muted);font-size:11.5px}
+#map.far .zlabel,#map.far .flabel,#map.far .mlabel,#map.far .plabel{display:none}
+.clabel{display:none;font-size:calc(24px / var(--k,1));font-weight:650;letter-spacing:.02em;fill:var(--text-secondary);text-anchor:middle;paint-order:stroke;stroke:var(--surface-1);stroke-width:calc(5px / var(--k,1));stroke-linejoin:round;pointer-events:none}#map.far .clabel{display:block}
 .plabel{font-size:calc(13px / var(--k,1));fill:var(--text-primary);paint-order:stroke;stroke:var(--surface-1);stroke-width:calc(3px / var(--k,1));stroke-linejoin:round;pointer-events:none}
 #map{touch-action:pan-y;cursor:default}#map.zoomed{cursor:grab}#map.dragging{cursor:grabbing}
 .zoomctl{position:absolute;right:12px;top:12px;display:flex;flex-direction:column;border:1px solid var(--border);border-radius:8px;overflow:hidden;background:var(--surface-1)}
@@ -145,6 +147,7 @@ h3{font-size:12.5px;margin:12px 0 4px;color:var(--text-secondary);font-weight:60
 .leftcol{display:contents}.toggles,.legend{max-width:none;margin:8px 10px;border-radius:8px}.toggles{flex-direction:row;flex-wrap:wrap;gap:6px 14px}.toggles .mode{flex-basis:100%}#map{height:auto;min-height:0;aspect-ratio:1050/1305}}
 .tctl{display:inline-flex;gap:6px;align-items:center}
 .tctl button{min-width:34px}
+.ctytabs{display:flex;gap:0;margin:0 0 12px}.ctytabs button{border-radius:0;padding:4px 12px;font-size:13px}.ctytabs button:first-child{border-radius:6px 0 0 6px}.ctytabs button:last-child{border-radius:0 6px 6px 0}.ctytabs button+button{border-left:none}.ctytabs button.on{background:var(--text-primary);color:var(--surface-1);border-color:var(--text-primary)}
 .unitctl{display:inline-flex;margin-left:8px}.unitctl button{border-radius:0;min-width:0;padding-left:8px;padding-right:8px}.unitctl button:first-child{border-radius:6px 0 0 6px}.unitctl button:last-child{border-radius:0 6px 6px 0;border-left:none}.unitctl button.on{background:var(--text-primary);color:var(--surface-1);border-color:var(--text-primary)}
 @media (max-width:600px){.unitctl{margin-left:0}}
 #live.on{background:var(--text-primary);color:var(--surface-1);border-color:var(--text-primary)}
@@ -165,14 +168,14 @@ a{color:var(--div-neg)}
 </head>
 <body>
 <header>
-  <h1>Britain and Ireland's electricity – where it's made, where it flows</h1>
-  <span class="sub">Live, indicative: 14 British and 9 Irish zones, from Elexon, NESO, SEMO and EirGrid data</span>
+  <h1>Britain, Ireland and France: where electricity is made, where it flows</h1>
+  <span class="sub">Live, indicative: 14 British, 9 Irish and 12 French zones, from Elexon, NESO, SEMO, EirGrid and RTE data</span>
   <span class="status"><span class="tctl"><button id="prev" type="button" aria-label="Previous half-hour" title="Previous half-hour">◀</button><span id="stamp">Loading…</span><button id="next" type="button" aria-label="Next half-hour" title="Next half-hour" disabled>▶</button><button id="live" type="button" class="on" title="Back to live">Live</button></span><span class="unitctl" role="group" aria-label="Price units"><button type="button" data-u="kwh" title="Pence per kilowatt-hour, as on a household bill">p/kWh</button><button type="button" data-u="mwh" title="Pounds per megawatt-hour, as traded wholesale">£/MWh</button></span></span>
 </header>
 <main>
   <div id="mapwrap">
     <div id="land3d" hidden></div>
-    <svg id="map" role="img" aria-label="Map of Britain and Ireland showing estimated power flows between regions"></svg>
+    <svg id="map" role="img" aria-label="Map of Britain, Ireland and France showing estimated power flows between regions"></svg>
     <div class="zoomctl" role="group" aria-label="Map zoom"><button type="button" id="zin" aria-label="Zoom in" title="Zoom in (+)">+</button><button type="button" id="zout" aria-label="Zoom out" title="Zoom out (−)">−</button><button type="button" id="zreset" aria-label="Reset view" title="Reset view (0)" style="font-size:15px">⤢</button></div>
     <div class="leftcol">
     <div class="toggles">
@@ -201,9 +204,9 @@ a{color:var(--div-neg)}
       <div class="row lg-power"><svg width="34" height="10"><line x1="2" y1="5" x2="32" y2="5" stroke="var(--flow)" stroke-width="4" stroke-linecap="round"/></svg>inter-regional flow (width ∝ MW)</div>
       <div class="row hint lg-power" style="margin:-2px 0 0 40px">dot speed compares flows within one island</div>
       <div class="row lg-money" style="display:none"><svg width="34" height="10"><line x1="2" y1="5" x2="32" y2="5" stroke="var(--money)" stroke-width="4" stroke-linecap="round"/></svg>money paid for power (£; € within Ireland), flowing against it</div>
-      <div class="row lg-power"><svg width="34" height="10"><line x1="2" y1="5" x2="32" y2="5" stroke="var(--flow-ic)" stroke-width="4" stroke-linecap="round"/></svg>interconnector</div>
+      <div class="row lg-power"><svg width="34" height="10"><line x1="2" y1="5" x2="32" y2="5" stroke="var(--flow-ic)" stroke-width="4" stroke-linecap="round"/></svg>interconnector or border</div>
       <div class="row"><svg width="34" height="12"><circle cx="17" cy="6" r="5" fill="var(--f-wind)"/></svg>power station, area ∝ output</div>
-      <div class="row hint" style="margin:-2px 0 0 34px">Britain: metered. Ireland: scheduled.</div>
+      <div class="row hint" style="margin:-2px 0 0 34px">Britain: metered. Ireland: scheduled. France: estimated from each region's metered total.</div>
       <div class="row hint" style="margin:-2px 0 2px 34px">small wind and solar farms are counted in regional totals, not drawn</div>
       <div class="row"><svg width="34" height="10"><line x1="2" y1="5" x2="32" y2="5" stroke="var(--text-muted)" stroke-width="1.3" stroke-dasharray="4 3"/></svg>offshore wind cable to where it comes ashore (and is counted)</div>
       <div class="fkeys" id="fkeys"></div>
@@ -217,11 +220,20 @@ a{color:var(--div-neg)}
     <div id="tip"></div>
   </div>
   <aside>
+    <div class="ctytabs" role="group" aria-label="Country shown in this panel"><button type="button" data-c="gb" class="on" aria-pressed="true">Britain</button><button type="button" data-c="ie" aria-pressed="false">Ireland</button><button type="button" data-c="fr" aria-pressed="false">France</button></div>
+    <section class="cty" data-c="gb">
     <div class="tiles" id="tiles"></div>
     <h2 id="natHead">Britain's supply right now</h2>
     <div class="stack" id="natstack"></div>
     <div class="keys" id="natkeys"></div>
-    <h2 id="ieHead">Ireland's supply right now</h2>
+    <h2>The price of electricity in Britain</h2>
+    <div class="tiles" id="ptiles" style="margin-bottom:4px"></div>
+    <div class="pchart" id="pchart" title="Click to jump to that half-hour"></div>
+    <div class="pkeys"><span><i style="border-color:var(--text-primary)"></i>Wholesale (market index)</span><span><i style="border-color:var(--f-imports);border-top-style:dashed"></i>Imbalance price</span></div>
+    <div id="balpanel"></div>
+    </section>
+    <section class="cty" data-c="ie" hidden>
+    <h2 id="ieHead" style="margin-top:0">Ireland's supply right now</h2>
     <div class="tiles" id="ietiles" style="margin-bottom:8px"></div>
     <div class="stack" id="iestack"></div>
     <div class="keys" id="iekeys"></div>
@@ -231,11 +243,19 @@ a{color:var(--div-neg)}
     <div class="pchart" id="iepchart" title="Click to jump to that half-hour"></div>
     <div class="pkeys"><span><i style="border-color:var(--text-primary)"></i>Day-ahead</span><span><i style="border-color:var(--f-imports);border-top-style:dashed"></i>Imbalance price</span></div>
     <p class="hint" id="iepnote" style="margin:-2px 0 0"></p>
-    <h2>The price of electricity in Britain</h2>
-    <div class="tiles" id="ptiles" style="margin-bottom:4px"></div>
-    <div class="pchart" id="pchart" title="Click to jump to that half-hour"></div>
-    <div class="pkeys"><span><i style="border-color:var(--text-primary)"></i>Wholesale (market index)</span><span><i style="border-color:var(--f-imports);border-top-style:dashed"></i>Imbalance price</span></div>
-    <div id="balpanel"></div>
+    </section>
+    <section class="cty" data-c="fr" hidden>
+    <h2 id="frHead" style="margin-top:0">France's supply right now</h2>
+    <div class="tiles" id="frtiles" style="margin-bottom:8px"></div>
+    <div class="stack" id="frstack"></div>
+    <div class="keys" id="frkeys"></div>
+    <p class="hint" id="frnote" style="margin:6px 0 0"></p>
+    <h2>The price of electricity in France</h2>
+    <div class="tiles" id="frptiles" style="margin-bottom:4px"></div>
+    <div class="pchart" id="frpchart" title="Click to jump to that half-hour"></div>
+    <div class="pkeys"><span><i style="border-color:var(--text-primary)"></i>Day-ahead</span></div>
+    <p class="hint" id="frpnote" style="margin:-2px 0 0"></p>
+    </section>
     <div id="moneypanel"></div>
     <div id="zonepanel"><h2>Pick a region</h2><p class="hint">Click a region on the map to see an estimate of where its electricity is coming from.</p></div>
     <h2>Flows across the main boundaries</h2>
@@ -252,6 +272,7 @@ a{color:var(--div-neg)}
       <p><b>Prices.</b> Britain has one national wholesale price, not regional ones. The market index price is the volume-weighted price of short-term trading on the power exchange for each half-hour; the imbalance (cash-out) price is what suppliers and generators pay or receive for being out of balance. Most electricity is sold through private contracts whose prices are not published.</p>
       <p><b>Balancing payments.</b> Every unit in the Balancing Mechanism publishes the prices at which it will increase output (offers) or reduce it (bids), and the system operator's instructions are public. Elexon's indicative cashflows give what each unit was paid, or paid back, for those instructions in each half-hour. Wind farms usually have negative bid prices (they lose subsidy when switched off), so they are paid to reduce output; a unit with a positive bid price pays it back when turned down, because it had already sold that power in the market and no longer has to make it (for gas plant the bid roughly reflects the fuel saved; a wind farm saves no fuel but still returns the value of power it sold). Cashflows are published about half an hour after the period, so live view shows the latest published half-hour.</p>
       <p><b>Ireland.</b> The island of Ireland has its own grid, run by EirGrid (Republic) and SONI (Northern Ireland), joined to Britain only by the Moyle, East–West and Greenlink cables, whose metered flows come from Elexon. Station outputs are SEMO's 15-minute operational schedule (its plan for each unit, not a meter reading), scaled to EirGrid's metered generation, wind and solar for each jurisdiction where available; generation that is not scheduled is spread across regions. Units that could not be located are counted but not drawn. Demand is everything generated plus net imports less storage charging, split north and south by metered or forecast demand, and within the Republic 78% by 2022 census population and 22% by an assumed spread of data centres (mostly Dublin). Flows between the nine zones (Northern Ireland and the Republic's eight regions) use the same DC approximation over 16 indicative paths, and supply is traced through the cables in both directions. Prices are the all-island Single Electricity Market's day-ahead and imbalance prices, in euro; the money view for Ireland is wholesale only, with no support-scheme or balancing payments. Data: <a href="https://www.sem-o.com/" target="_blank" rel="noopener">SEMO</a> and <a href="https://www.semopx.com/" target="_blank" rel="noopener">SEMOpx</a> market reports, <a href="https://www.smartgriddashboard.com/" target="_blank" rel="noopener">EirGrid Smart Grid Dashboard</a>; Irish station locations © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a> (ODbL); Irish region boundaries © EuroGeographics, from Eurostat GISCO.</p>
+      <p><b>France.</b> France's grid is run by RTE. Each of its twelve mainland regions has measured demand, output by fuel and net exchange every 15 minutes (RTE's éCO2mix real-time figures, published on <a href="https://odre.opendatasoft.com/" target="_blank" rel="noopener">ODRÉ</a>); Corsica is not in those figures. RTE publishes no live output for each station, so the map <i>estimates</i> it: a region's measured output for a fuel is shared between its stations of 10 MW or more by installed capacity, weighted by how hard that kind of plant is running nationally (so coal gets nothing when France burns none, and offshore wind its own load factor). Outages are not yet known to the map, so a reactor that is shut down still shows its share. Stations come from the national register of production installations (RTE and the distribution operators), placed at the centre of their commune (geo.api.gouv.fr); offshore wind farms are drawn at sea. Britain's three links to France are metered by Elexon; RTE gives one scheduled exchange for each other border (Belgium and Germany together), adjusted so all borders add up to France's metered net import and shared between the regions they enter in fixed, indicative proportions. Flows between regions use the same DC approximation over 23 indicative paths. Day-ahead prices for France come from Nord Pool (in this preview only: publishing them needs Nord Pool's licence). Region boundaries © EuroGeographics, from Eurostat GISCO.</p>
       <p><b>Check against NESO.</b> NESO publishes forecast day-ahead flows across major boundaries (before constraint actions). Scotland→England (B6/SCOTEX) is the most useful comparison: when the model shows less than that forecast, the gap is mostly curtailed Scottish wind.</p>
       <p>Data: <a href="https://bmrs.elexon.co.uk/" target="_blank" rel="noopener">Elexon Insights (BMRS)</a> – FUELINST, PN, BOALF; <a href="https://www.neso.energy/data-portal" target="_blank" rel="noopener">NESO data portal</a> – embedded wind &amp; solar forecast, DNO licence-area boundaries. Town populations for the landscape view: <a href="https://www.geonames.org/" target="_blank" rel="noopener">GeoNames</a> (CC BY 4.0). Great Britain map built by Tim Daw, 2026; Ireland added in this copy. <a href="https://github.com/TimDaw37/gb-power-flow" target="_blank" rel="noopener">Source code on GitHub</a> (MIT licence).</p>
     </details>
@@ -267,7 +288,9 @@ const ELX='https://data.elexon.co.uk/bmrs/api/v1';
 const NESO_EMB='https://api.neso.energy/api/3/action/datastore_search?resource_id=db6c038f-98af-4570-ab60-24d71ebd0ae5&limit=8';
 const NESO_DA='https://api.neso.energy/api/3/action/datastore_search_sql?sql=';
 const svg=document.getElementById('map'), tip=document.getElementById('tip');
-const V=GEO.view; const VB=[-225,-5,1050,1305];
+// Map frame: km on a Lambert azimuthal equal-area projection centred on 52°N 2°E (scripts/eu_proj.mjs), y down.
+// VB is the home view (Britain and Ireland, as before); EXT the whole map, which zooming out reaches.
+const VB=[-880,-1014,1050,1305], EXT=GEO.extent, ZOUT=2.6, FAR=0.6;   // below FAR the map shows countries, not regions
 svg.setAttribute('viewBox',VB.join(' '));
 // ---------- zoom & pan (viewBox based; marks keep their on-screen size)
 // BASE is the unzoomed view: Britain and Ireland fitted to the map area and centred in it, nudged clear of the
@@ -278,20 +301,19 @@ function computeBase(){ const r=svg.getBoundingClientRect(); if(!r.width||!r.hei
   const ox=Math.max(lp,(r.width-cw)/2), oy=(r.height-ch)/2;
   BASE={x:VB[0]-ox/s, y:VB[1]-oy/s, w:r.width/s, h:r.height/s}; }
 function applyView(){
-  VIEW.w=Math.max(BASE.w/10,Math.min(BASE.w,VIEW.w)); VIEW.h=BASE.h*VIEW.w/BASE.w;
-  if(VIEW.w>=BASE.w-0.5){ Object.assign(VIEW,BASE); }
-  else { // keep the centre of the view over GB and its seas
-    const cx=Math.max(VB[0],Math.min(VB[0]+VB[2],VIEW.x+VIEW.w/2)), cy=Math.max(VB[1],Math.min(VB[1]+VB[3],VIEW.y+VIEW.h/2));
+  VIEW.w=Math.max(BASE.w/10,Math.min(BASE.w*ZOUT,VIEW.w)); VIEW.h=BASE.h*VIEW.w/BASE.w;
+  { // keep the centre of the view over the map
+    const cx=Math.max(EXT[0],Math.min(EXT[2],VIEW.x+VIEW.w/2)), cy=Math.max(EXT[1],Math.min(EXT[3],VIEW.y+VIEW.h/2));
     VIEW.x=cx-VIEW.w/2; VIEW.y=cy-VIEW.h/2; }
   svg.setAttribute('viewBox',`${VIEW.x} ${VIEW.y} ${VIEW.w} ${VIEW.h}`);
-  K=BASE.w/VIEW.w; svg.style.setProperty('--k',K); svg.classList.toggle('zoomed',K>1.01);
-  svg.style.touchAction=K>1.01?'none':'pan-y';
+  K=BASE.w/VIEW.w; const moved=Math.abs(K-1)>0.01||Math.abs(VIEW.x-BASE.x)>1||Math.abs(VIEW.y-BASE.y)>1; svg.style.setProperty('--k',K); svg.classList.toggle('zoomed',moved); svg.classList.toggle('far',K<FAR);
+  svg.style.touchAction=moved?'none':'pan-y';
   cancelAnimationFrame(rafId); rafId=requestAnimationFrame(()=>{ if(R){ drawLayers(); drawBal(); } });
 }
 function svgPt(cx,cy){ const pt=svg.createSVGPoint(); pt.x=cx; pt.y=cy; return pt.matrixTransform(svg.getScreenCTM().inverse()); }
 function unitsPerPx(){ const r=svg.getBoundingClientRect(); return Math.max(VIEW.w/r.width,VIEW.h/r.height); }
 function zoomAt(f,cx,cy){ const r=svg.getBoundingClientRect(); if(cx==null){ cx=r.left+r.width/2; cy=r.top+r.height/2; }
-  const p=svgPt(cx,cy), nw=Math.max(BASE.w/10,Math.min(BASE.w,VIEW.w/f)), s=nw/VIEW.w;
+  const p=svgPt(cx,cy), nw=Math.max(BASE.w/10,Math.min(BASE.w*ZOUT,VIEW.w/f)), s=nw/VIEW.w;
   VIEW.x=p.x-(p.x-VIEW.x)*s; VIEW.y=p.y-(p.y-VIEW.y)*s; VIEW.w=nw; applyView(); }
 svg.addEventListener('wheel',e=>{ e.preventDefault(); hideTip(); zoomAt(Math.exp(-e.deltaY*(e.deltaMode===1?0.05:0.0018)),e.clientX,e.clientY); },{passive:false});
 svg.addEventListener('dblclick',e=>{ e.preventDefault(); zoomAt(e.shiftKey?0.5:2,e.clientX,e.clientY); });
@@ -302,7 +324,7 @@ svg.addEventListener('pointerdown',e=>{ ptrs.set(e.pointerId,{x:e.clientX,y:e.cl
   else if(ptrs.size===2){ drag=null; pinch=mid(); } });
 svg.addEventListener('pointermove',e=>{ if(!ptrs.has(e.pointerId))return; ptrs.set(e.pointerId,{x:e.clientX,y:e.clientY});
   if(pinch&&ptrs.size===2){ const m=mid(); if(pinch.d>0&&m.d>0) zoomAt(m.d/pinch.d,m.x,m.y); const u=unitsPerPx(); VIEW.x-=(m.x-pinch.x)*u; VIEW.y-=(m.y-pinch.y)*u; applyView(); pinch=m; suppressClick=true; return; }
-  if(drag&&K>1.01){ const dx=e.clientX-drag.x, dy=e.clientY-drag.y;
+  if(drag&&svg.classList.contains('zoomed')){ const dx=e.clientX-drag.x, dy=e.clientY-drag.y;
     if(!drag.moved&&Math.hypot(dx,dy)>4){ drag.moved=true; svg.classList.add('dragging'); try{ svg.setPointerCapture(e.pointerId); }catch(_){} hideTip(); }
     if(drag.moved){ const u=unitsPerPx(); VIEW.x=drag.vx-dx*u; VIEW.y=drag.vy-dy*u; applyView(); } } });
 const endPtr=e=>{ if(drag&&drag.moved) suppressClick=true; ptrs.delete(e.pointerId); if(ptrs.size<2) pinch=null; if(!ptrs.size){ drag=null; svg.classList.remove('dragging'); } };
@@ -314,18 +336,22 @@ document.getElementById('zreset').onclick=()=>{ Object.assign(VIEW,BASE); applyV
 document.addEventListener('keydown',e=>{ if(e.target.closest('input,textarea'))return; if(e.key==='+'||e.key==='=')zoomAt(1.6); if(e.key==='-'||e.key==='_')zoomAt(1/1.6); if(e.key==='0')document.getElementById('zreset').click(); });
 svg.setAttribute('preserveAspectRatio','xMidYMid meet');
 function refit(){ const k=K, cx=VIEW.x+VIEW.w/2, cy=VIEW.y+VIEW.h/2; computeBase();
-  if(k<=1.01) Object.assign(VIEW,BASE); else { VIEW.w=BASE.w/k; VIEW.h=BASE.h/k; VIEW.x=cx-VIEW.w/2; VIEW.y=cy-VIEW.h/2; }
+  if(Math.abs(k-1)<=0.01&&!svg.classList.contains('zoomed')) Object.assign(VIEW,BASE); else { VIEW.w=BASE.w/k; VIEW.h=BASE.h/k; VIEW.x=cx-VIEW.w/2; VIEW.y=cy-VIEW.h/2; }
   applyView(); }
 setTimeout(()=>{ refit(); new ResizeObserver(()=>{ refit(); box3d.style.height=svg.getBoundingClientRect().height+'px'; }).observe(svg); },0);   // after all declarations below have run
-const FUELS=[['Wind','--f-wind'],['Gas','--f-gas'],['Nuclear','--f-nuclear'],['Solar','--f-solar'],['Biomass','--f-biomass'],['Imports','--f-imports'],['Other','--f-other']];
-const fuelKey=f=>(f==='Hydro'||f==='Storage'||f==='Oil')?'Other':f;   // hydro, pumped storage and batteries are small: grouped as Other
+const FUELS=[['Wind','--f-wind'],['Hydro','--f-hydro'],['Gas','--f-gas'],['Nuclear','--f-nuclear'],['Solar','--f-solar'],['Biomass','--f-biomass'],['Imports','--f-imports'],['Other','--f-other']];
+const fuelKey=f=>(f==='Storage'||f==='Oil'||f==='Coal')?'Other':f;   // batteries, oil and coal are small here: grouped as Other
 const fuelName=f=>f==='Storage'?'Storage':f==='Hydro'?'Hydro / pumped storage':f;
 const FCOL=Object.fromEntries(FUELS.map(([k,v])=>[k,`var(${v})`]));
 // node positions (km, view coords); tuned by hand for legibility
-const NODE={_P:[262,430],_N:[290,612],_F:[430,690],_G:[352,752],_M:[470,800],_D:[300,868],_E:[385,955],_B:[478,905],_A:[600,965],_K:[272,1010],_L:[262,1135],_H:[430,1080],_C:[532,1045],_J:[605,1110],
-  _NI:[97,696],_IBO:[8,722],_IWE:[-62,790],_IMW:[-40,902],_ISW:[-93,973],_ISE:[50,938],_IDU:[126,822],_IME:[80,868],_IMI:[22,832]};
-const isIE=z=>!!(GEO.zones[z]&&GEO.zones[z].ie);
+const NODE={_P:[-381,-581],_N:[-363,-398],_F:[-228,-312],_G:[-309,-254],_M:[-194,-200],_D:[-367,-141],_E:[-287,-50],_B:[-192,-95],_A:[-73,-28],_K:[-403,-1],_L:[-420,123],_H:[-249,78],_C:[-145,48],_J:[-76,117],
+  _NI:[-560,-324],_IBO:[-650,-303],_IWE:[-724,-239],_IMW:[-708,-126],_ISW:[-765,-58],_ISE:[-621,-85],_IDU:[-538,-197],_IME:[-587,-153],_IMI:[-643,-192]};
+for(const [z,v] of Object.entries(GEO.zones)) if(v.fr&&!v.island) NODE[z]=[v.cx,v.cy];   // French regions: at a point inside each
+const isIE=z=>!!(GEO.zones[z]&&GEO.zones[z].ie), isFR=z=>!!(GEO.zones[z]&&GEO.zones[z].fr);
+const ctyOf=z=>isIE(z)?'ie':isFR(z)?'fr':'gb';
+const XB=Object.fromEntries((GEO.frBorders||[]).map(b=>[b.key,b.key==='DE_BE'?'Belgium and Germany':b.country]));   // France's other borders
 const ZN=Object.fromEntries(Object.entries(GEO.zones).map(([k,v])=>[k,v.name]));
+const EF_X={ES:150,IT:300,CH:40,DE_BE:330};   // indicative g/kWh of power arriving over France's other borders
 const IC_SHORT={INTFR:'IFA',INTIFA2:'IFA2',INTELEC:'ElecLink',INTNED:'BritNed',INTNEM:'Nemo',INTNSL:'North Sea Link',INTVKL:'Viking',INTIRL:'Moyle',INTEW:'East–West',INTGRNL:'Greenlink'};   // far ends of these three are on the Irish map
 const el=(n,a={},p)=>{const e=document.createElementNS(SVGNS,n);for(const k in a)e.setAttribute(k,a[k]);if(p)p.appendChild(e);return e};
 const fmt=mw=>Math.abs(mw)>=1000?(mw/1000).toFixed(1)+' GW':Math.round(mw)+' MW';
@@ -334,18 +360,21 @@ const css=v=>getComputedStyle(document.documentElement).getPropertyValue(v).trim
 
 // ---------- static layers
 const gLand=el('g',{},svg), gGB=el('g',{class:'L-coast L-gb'},svg), gRelief=el('g',{class:'L-relief'},svg), gZones=el('g',{},svg), gCoast=el('g',{class:'L-coast'},svg), gCable=el('g',{class:'L-cable'},svg), gPlants=el('g',{class:'L-plants'},svg), gIC=el('g',{class:'L-ic'},svg), gFlow=el('g',{class:'L-flow'},svg), gBal=el('g',{class:'L-bal'},svg), gLab=el('g',{class:'L-lab'},svg);
-for(const l of GEO.land){ el('path',{d:l.d,class:l.name==='United Kingdom'?'ukbase':'abroad'},gLand); if(l.name!=='United Kingdom') el('path',{d:l.d,class:'abroad'},gCoast); }
-{ const ds=Object.values(GEO.zones).map(v=>v.d); for(const d of ds) el('path',{d,class:'gbedge'},gGB); for(const d of ds) el('path',{d,class:'gbfill'},gGB); }  // coastline for the landscape view: strokes under fills, so only the outer edge shows
+const HOME=new Set(['United Kingdom','Ireland']);   // the countries under the landscape view: never painted over as 'abroad'
+for(const l of GEO.land){ el('path',{d:l.d,class:HOME.has(l.name)?'ukbase':'abroad'},gLand); if(!HOME.has(l.name)) el('path',{d:l.d,class:'abroad'},gCoast); }
+{ const ds=Object.values(GEO.zones).filter(v=>!v.fr).map(v=>v.d); for(const d of ds) el('path',{d,class:'gbedge'},gGB); for(const d of ds) el('path',{d,class:'gbfill'},gGB); }  // coastline for the landscape view: strokes under fills, so only the outer edge shows
 const zonePaths={};
 for(const [z,v] of Object.entries(GEO.zones)){
   const p=el('path',{d:v.d,class:'zone','data-z':z,tabindex:0,role:'button','aria-label':v.name},gZones);
+  if(v.island){ p.addEventListener('mousemove',e=>showTip(e,`<b>${v.name}</b><div class="hint">Corsica's grid runs separately from the mainland, and RTE's regional real-time figures leave it out.</div>`)); p.addEventListener('mouseleave',hideTip); zonePaths[z]=p; continue; }
   p.addEventListener('click',()=>select(z,false,true)); p.addEventListener('keydown',e=>{ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); select(z,false,true); } });
   p.addEventListener('mousemove',e=>showTip(e,zoneTip(z))); p.addEventListener('mouseleave',hideTip);
   zonePaths[z]=p;
 }
-const SHORTLAB={_D:'Merseyside & N Wales',_N:'South Scotland',_P:'North Scotland',_IWE:'West',_ISW:'South-West',_ISE:'South-East',_IMI:'Midlands'};
+const SHORTLAB={_FR93:'Provence-Alpes-Côte d’Azur',_FR27:'Bourgogne-Franche-Comté',_D:'Merseyside & N Wales',_N:'South Scotland',_P:'North Scotland',_IWE:'West',_ISW:'South-West',_ISE:'South-East',_IMI:'Midlands'};
 const LOFF={_P:[-75,-30],_N:[75,-28],_F:[70,-12],_G:[-98,8],_M:[80,30],_D:[-115,22],_E:[-80,52],_B:[88,6],_A:[45,-30],_K:[-60,-30],_L:[-30,48],_H:[25,58],_C:[-10,-24],_J:[48,42],
   _NI:[-42,-30],_IBO:[-30,-24],_IWE:[-34,-22],_IMW:[-48,-16],_ISW:[-8,38],_ISE:[-12,-20],_IDU:[24,-20],_IME:[38,18],_IMI:[-8,-18]};
+for(const [n,x,y] of [['Great Britain',-250,-230],['Ireland',-660,-200],['France',30,600]]){ const t=el('text',{x,y,class:'clabel'},gLab); t.textContent=n; }
 for(const [z,[x,y]] of Object.entries(NODE)){ const o=LOFF[z]||[0,-14]; const t=el('text',{x:x+o[0],y:y+o[1],class:'zlabel'},gLab); t.textContent=SHORTLAB[z]||ZN[z]; }
 
 // ---------- tooltip
@@ -357,7 +386,7 @@ const row=(a,b)=>`<div class="r"><span>${a}</span><span>${b}</span></div>`;
 
 let R=null, selected=null, daRef=null;
 function zoneTip(z){ if(!R)return `<b>${ZN[z]}</b>`; const q=R.zones[z];
-  if(q.nodata) return `<b>${ZN[z]}</b><div class="hint">No Irish data for this half-hour</div>`;
+  if(q.nodata) return `<b>${ZN[z]}</b><div class="hint">No ${isFR(z)?'French':'Irish'} data for this half-hour</div>`;
   return `<b>${ZN[z]}</b>`+row('Generation',fmt(q.gen+q.embW+q.embS))+row('Imports landing here',fmt(q.ic))+row('Demand (est.)',fmt(q.demand))+(q.charge>1?row('Storage charging / exports',fmt(q.charge)):'')+row('Net to grid',fmtS(q.net))+row('Carbon intensity',Math.round(zoneCI(z))+' g/kWh')+(M&&M.Z[z]?row('Money, net for the half-hour',(M.Z[z].net>=0?'+':'')+cash(M.Z[z].net,M.Z[z].sym)):''); }
 
 // ---------- data
@@ -385,12 +414,14 @@ async function fetchPeriod(target){ // target: settlement-period start (ms) or n
   const sd=last.settlementDate, sp=last.settlementPeriod;
   const spStart=Math.floor(Date.parse(last.startTime)/1800000)*1800000;
   const t=target==null?Math.min(now,spStart+1800000-60000):spStart+15*60000;
+  const frP=FRGrid.load(t,target==null).catch(e=>{ console.warn('France',e); return null; });
   const [pn,boa,emb,ie]=await Promise.all([
     j(`${ELX}/balancing/physical/all?dataset=PN&settlementDate=${sd}&settlementPeriod=${sp}`),
     j(`${ELX}/balancing/acceptances/all?settlementDate=${sd}&settlementPeriod=${sp}`),
     embFor(sd,sp,target==null),
     IEGrid.load(t).catch(e=>{ console.warn('Ireland',e); return null; })]);
-  const r=GBFlow.compute(GEO,{fuelinst:fi,pn:pn.data,boa:boa.data,emb,ie,t});
+  const fr=await frP;
+  const r=GBFlow.compute(GEO,{fuelinst:fi,pn:pn.data,boa:boa.data,emb,ie,fr,t});
   Object.assign(r,{time:new Date(target==null?Date.parse(last.startTime):spStart),sp,sd,spStart,embMissing:!!emb.missing,live:target==null});
   r.daRef=null;
   return r;
@@ -564,7 +595,7 @@ async function load(){
   if(my!==loadSeq) return;            // a newer request has superseded this one
   R=r; daRef=r.daRef; BAL=(BAL&&r.live&&BAL.t>=r.spStart-5*1800000)||(BAL&&BAL.t===r.spStart)?BAL:null; draw(); drawBal(); pricePanel(); loadExtras(my);
   loadDaRef(r).then(()=>{ if(my===loadSeq&&R===r){ daRef=r.daRef||null; panel(); } });
-  stamp.innerHTML=r.live?`<b>Live</b> · ${fmtT(r.time)} UK time<span class="long"> · updates every 5 min</span>`+(r.embMissing?' · <span class="err">no embedded estimate</span>':'')+(r.ie?'':' · <span class="err">no Irish data</span>'):`${fmtT(r.time,true)} UK time · period ${r.sp}`+(r.embMissing?' · <span class="err">no embedded estimate</span>':'');
+  stamp.innerHTML=r.live?`<b>Live</b> · ${fmtT(r.time)} UK time<span class="long"> · updates every 5 min</span>`+(r.embMissing?' · <span class="err">no embedded estimate</span>':'')+(r.ie?'':' · <span class="err">no Irish data</span>')+(r.fr?'':' · <span class="err">no French data</span>'):`${fmtT(r.time,true)} UK time · period ${r.sp}`+(r.embMissing?' · <span class="err">no embedded estimate</span>':'');
   document.getElementById('next').disabled=offset===0; document.getElementById('live').classList.toggle('on',offset===0);
 }
 function step(){ clearTimeout(stepTimer); const s=document.getElementById('stamp'); if(liveStart) s.textContent=offset===0?'Loading…':`Loading ${fmtT(new Date(liveStart-offset*1800000),true)}…`; document.getElementById('next').disabled=offset===0; stepTimer=setTimeout(run,250); }
@@ -587,7 +618,7 @@ function divColor(r){ // r in [-1,1]
   return c<0?mixVar('--div-mid','--div-neg',k):mixVar('--div-mid','--div-pos',k);
 }
 function curve(a,b,bend=0.12){ const [x1,y1]=a,[x2,y2]=b; const mx=(x1+x2)/2,my=(y1+y2)/2, dx=x2-x1, dy=y2-y1, L=Math.hypot(dx,dy)||1; return {d:`M${x1},${y1} Q${mx-dy*bend},${my+dx*bend} ${x2},${y2}`, mx:mx-dy*bend/2, my:my+dx*bend/2, nx:-dy/L*Math.sign(bend||1), ny:dx/L*Math.sign(bend||1)}; }
-function clipToView([x1,y1],[x2,y2]){ const xmin=BASE.x+8,xmax=BASE.x+BASE.w-8,ymin=BASE.y+8,ymax=BASE.y+BASE.h-8; let t=1;
+function clipToView([x1,y1],[x2,y2]){ const xmin=VIEW.x+8/K,xmax=VIEW.x+VIEW.w-8/K,ymin=VIEW.y+8/K,ymax=VIEW.y+VIEW.h-8/K; let t=1;
   if(x2>xmax)t=Math.min(t,(xmax-x1)/(x2-x1)); if(x2<xmin)t=Math.min(t,(xmin-x1)/(x2-x1)); if(y2<ymin)t=Math.min(t,(ymin-y1)/(y2-y1)); if(y2>ymax)t=Math.min(t,(ymax-y1)/(y2-y1));
   return [x1+(x2-x1)*t,y1+(y2-y1)*t]; }
 let K=1;
@@ -598,10 +629,11 @@ function arrowHead(g,path,mw,cls){ // chevron at the middle of a path, pointing 
   el('path',{d:`M${-s},${-s} L${s*0.6},0 L${-s},${s}`,transform:`translate(${p.x},${p.y}) rotate(${ang})`,fill:'none',stroke:cls==='ic'?'var(--flow-ic)':cls==='money'?'var(--money)':'var(--flow)','stroke-width':2.4/K,'stroke-linecap':'round','stroke-linejoin':'round'},g);
 }
 // Approximate emission factors (gCO2/kWh), after NESO Carbon Intensity API methodology
-const EF={Wind:0,Solar:0,Nuclear:0,Hydro:0,Storage:0,Biomass:120,Gas:394,Oil:935,Other:300};
+const EF={Wind:0,Solar:0,Nuclear:0,Hydro:0,Storage:0,Biomass:120,Gas:394,Oil:935,Coal:937,Other:300};
 const EF_IC={INTFR:53,INTIFA2:53,INTELEC:53,INTNED:474,INTNEM:179,INTNSL:0,INTVKL:250,INTIRL:458,INTEW:458,INTGRNL:458};
-function zoneCI(z){ let ci=0; for(const [f,v] of Object.entries(R.fmix[z])) if(f!=='Imports') ci+=v*(EF[f]??300); for(const [k,v] of Object.entries(R.mix[z])) if(k.startsWith('INT')) ci+=v*(EF_IC[k]??300); return ci; }
-function natCI(){ let e=0,tot=0; for(const [f,v] of Object.entries(R.nat)){ e+=v*(EF[f]??300); tot+=v; } for(const c of R.ics) if(c.mw>0){ e+=c.mw*(c.far&&R.ie?zoneCI(c.far):(EF_IC[c.key]??300)); tot+=c.mw; } return e/tot; }
+function zoneCI(z){ let ci=0; for(const [f,v] of Object.entries(R.fmix[z])) if(f!=='Imports') ci+=v*(EF[f]??300); for(const [k,v] of Object.entries(R.mix[z])) if(k.startsWith('INT')) ci+=v*(EF_IC[k]??300); else if(k.startsWith('XFR_')) ci+=v*(EF_X[k.slice(4)]??300); return ci; }
+const farLive=c=>!!c.far&&!!(c.farSys==='fr'?R.fr:R.ie)&&!R.zones[c.far].nodata;   // the far end is on the map, with data
+function natCI(){ let e=0,tot=0; for(const [f,v] of Object.entries(R.nat)){ e+=v*(EF[f]??300); tot+=v; } for(const c of R.ics) if(c.mw>0){ e+=c.mw*(farLive(c)?zoneCI(c.far):(EF_IC[c.key]??300)); tot+=c.mw; } return e/tot; }
 let mode='balance';
 const seq=(t,col)=>mixVar('--div-mid',col.replace(/^var\((.*)\)$/,'$1'),Math.max(0,Math.min(1,t)));
 function colourZones(){
@@ -641,11 +673,16 @@ function money(){
   if(R.ie&&Pi!=null){ ie={P:Pi, kind:da!=null?'day-ahead':'imbalance', t:da!=null?R.spStart:ip.imb.t};
     for(const z of IEGrid.ZONES){ const q=R.zones[z], out=R.ics.filter(c=>c.far===z&&c.mw>0).reduce((a,c)=>a+c.mw,0), stor=Math.max(0,q.charge-out);
       const u=(q.demand+stor)*h*Pi, sell=(q.gen+q.embW+q.embS)*h*Pi; Z[z]={use:u, sell, cfd:0, cfdN:0, cfdShare:0, bal:0, balShare:0, wholesale:sell-u, net:sell-u, ie:true, sym:'€'}; } }
-  return {P, pt:pr.t, Z, imp, exp, cfdTot, balTot, use, ie};
+  // France: wholesale only, in euro, at the French day-ahead price for the half-hour
+  let fr=null; const Pf=R.fr?FRGrid.priceAt(R.spStart):null;
+  if(R.fr&&Pf!=null){ fr={P:Pf, kind:'day-ahead', t:R.spStart};
+    for(const z of FRGrid.ZONES){ const q=R.zones[z]; if(q.nodata) continue; const out=R.ics.filter(c=>c.far===z&&c.mw>0).reduce((a,c)=>a+c.mw,0)+R.fr.borders.filter(b=>b.zone===z&&b.mw<0).reduce((a,b)=>a-b.mw,0), stor=Math.max(0,q.charge-out);
+      const u=(q.demand+stor)*h*Pf, sell=(q.gen+q.embW+q.embS)*h*Pf; Z[z]={use:u, sell, cfd:0, cfdN:0, cfdShare:0, bal:0, balShare:0, wholesale:sell-u, net:sell-u, ie:true, fr:true, sym:'€'}; } }
+  return {P, pt:pr.t, Z, imp, exp, cfdTot, balTot, use, ie, fr};
 }
 let M=null; window.__gbpf={money:()=>money(),ZN:()=>ZN};  // for checking figures from the console
 function moneyRows(q){ const r=(a,v,sub)=>`<tr><td>${a}${sub?`<div class="hint">${sub}</div>`:''}</td><td class="num">${v>=0?'+':''}${cash(v,q.sym)}</td></tr>`;
-  if(q.ie) return `<table class="mtab">${r('Paid for electricity used',-q.use)}${r('Received for electricity generated',q.sell)}<tr class="tot"><td>Net ${q.net>=0?'received':'paid out'}</td><td class="num">${q.net>=0?'+':''}${cash(q.net,q.sym)}</td></tr></table><p class="hint">Wholesale only, at the Single Electricity Market ${M.ie.kind} price.</p>`;
+  if(q.ie) return `<table class="mtab">${r('Paid for electricity used',-q.use)}${r('Received for electricity generated',q.sell)}<tr class="tot"><td>Net ${q.net>=0?'received':'paid out'}</td><td class="num">${q.net>=0?'+':''}${cash(q.net,q.sym)}</td></tr></table><p class="hint">Wholesale only, at the ${q.fr?'French day-ahead price':'Single Electricity Market '+M.ie.kind+' price'}.</p>`;
   return `<table class="mtab">${r('Paid for electricity used',-q.use)}${r('Received for electricity generated',q.sell)}
     ${q.cfd?r('CfD difference payments',q.cfd,q.cfd<0?'generators paying back: price above strike':`to ${q.cfdN} contract unit${q.cfdN>1?'s':''}`):''}${r('Share of the CfD levy',-q.cfdShare,q.cfdShare<0?'refunded: CfD generators are paying back':'paid by its consumers')}
     ${BAL?r('Balancing payments to units here',q.bal)+r('Share of balancing costs',-q.balShare):''}
@@ -653,13 +690,14 @@ function moneyRows(q){ const r=(a,v,sub)=>`<tr><td>${a}${sub?`<div class="hint">
 function moneyPanel(){
   const mp=document.getElementById('moneypanel'); M=money();
   if(!M){ mp.innerHTML=''; return; }
-  const ranked=ie=>Object.entries(M.Z).filter(([,q])=>!!q.ie===ie).sort((a,b)=>b[1].net-a[1].net), top=ranked(false);
+  const ranked=(ie,fr)=>Object.entries(M.Z).filter(([,q])=>!!q.ie===ie&&!!q.fr===!!fr).sort((a,b)=>b[1].net-a[1].net), top=ranked(false);
   const line=([z,q])=>`<div class="br"><span>${ZN[z]}</span><span>${q.net>=0?'+':''}${cash(q.net,q.sym)}</span></div>`;
   mp.innerHTML=`<h3>Money for the half-hour ${fmtT(new Date(R.spStart))}–${fmtT(new Date(R.spStart+1800000))}</h3>
     <p class="hint" style="margin:2px 0 6px">Who pays whom, at ${pu(M.P)}${puLab()} (market index${M.pt!==R.spStart?', '+fmtT(new Date(M.pt)):''}). Electricity used: <b>${gbp(M.use)}</b>. CfD difference payments: <b>${gbp(M.cfdTot)}</b>${M.cfdTot<0?' (returned by generators)':''}. Balancing: <b>${BAL?gbp(M.balTot):'not yet published'}</b>. ${M.imp>=M.exp?`Net paid abroad for imports: <b>${gbp(M.imp-M.exp)}</b>`:`Net received from abroad for exports: <b>${gbp(M.exp-M.imp)}</b>`}.</p>
     <div class="balrows">${top.map(line).join('')}</div>
     <p class="hint" style="margin-top:6px">An accounting picture: regions that export are paid for what they sell. CfD amounts are estimates from current strike prices (LCCC, ${CFD._asof}) against the half-hour price; about 1.3 GW of small distribution-connected CfD capacity is not counted. Choose <b>Money in / out</b> on the map to see it.</p>`+
-    (M.ie?`<h3>Ireland, same half-hour</h3><p class="hint" style="margin:2px 0 6px">Wholesale only, at ${pe(M.ie.P)}${puLab()} (SEM ${M.ie.kind} price${M.ie.t!==R.spStart?', '+fmtT(new Date(M.ie.t)):''}).</p><div class="balrows">${ranked(true).map(line).join('')}</div>`:'');
+    (M.ie?`<h3>Ireland, same half-hour</h3><p class="hint" style="margin:2px 0 6px">Wholesale only, at ${pe(M.ie.P)}${puLab()} (SEM ${M.ie.kind} price${M.ie.t!==R.spStart?', '+fmtT(new Date(M.ie.t)):''}).</p><div class="balrows">${ranked(true).map(line).join('')}</div>`:'')+
+    (M.fr?`<h3>France, same half-hour</h3><p class="hint" style="margin:2px 0 6px">Wholesale only, at ${pe(M.fr.P)}${puLab()} (French day-ahead price).</p><div class="balrows">${ranked(true,true).map(line).join('')}</div>`:'');
 }
 // ---------- landscape view: surplus as hills, shortfall as valleys (indicative)
 // Each unit's output is placed at its location, imports at their landing point, small local generation evenly over its
@@ -668,7 +706,7 @@ function moneyPanel(){
 const LS={cell:3, sigma:35, spike:7, h0:0.04, hmax:3, grid:null, pop:null, popP:null, url:null, view:'flows'};
 function lsGrid(){ if(LS.grid) return LS.grid;
   const c=LS.cell, W=Math.ceil(VB[2]/c), H=Math.ceil(VB[3]/c), cv=document.createElement('canvas'); cv.width=W; cv.height=H;
-  const ctx=cv.getContext('2d',{willReadFrequently:true}), zone=new Int8Array(W*H).fill(-1), keys=Object.keys(GEO.zones), cnt=new Float64Array(keys.length);
+  const ctx=cv.getContext('2d',{willReadFrequently:true}), zone=new Int8Array(W*H).fill(-1), keys=Object.keys(GEO.zones).filter(z=>!GEO.zones[z].fr), cnt=new Float64Array(keys.length);
   keys.forEach((z,zi)=>{ ctx.setTransform(1,0,0,1,0,0); ctx.clearRect(0,0,W,H); ctx.setTransform(1/c,0,0,1/c,-VB[0]/c,-VB[1]/c);
     ctx.fill(new Path2D(GEO.zones[z].d)); const a=ctx.getImageData(0,0,W,H).data;
     for(let i=0;i<W*H;i++) if(a[i*4+3]>127&&zone[i]<0){ zone[i]=zi; cnt[zi]++; } });
@@ -683,10 +721,10 @@ function blur(f,W,H,sig){ const r=Math.ceil(sig*4), k=new Float64Array(2*r+1); l
 function lsField(){ const G=lsGrid(), {W,H,zone,keys,cnt,zi}=G, f=new Float64Array(W*H), sp=new Float64Array(W*H), N=keys.length;
   const even=new Float64Array(N);                                  // MW to spread evenly over each region's land
   const put=(x,y,mw,z)=>{ const i=lsCell(G,x,y); if(i>=0) f[i]+=mw; else if(z&&zi[z]!=null) even[zi[z]]+=mw; };
-  for(const u of R.units){ if(!u.mw||(u.ie&&u.x==null)) continue;
+  for(const u of R.units){ if(!u.mw||(u.ie&&u.x==null)||u.fr) continue;
     if(u.lx!=null){ put(u.lx,u.ly,u.mw,u.z); const i=lsCell(G,u.x,u.y); if(i>=0&&u.mw>0) sp[i]+=u.mw; }   // offshore: counted where it comes ashore, drawn as a spike at sea
     else if(u.x!=null) put(u.x,u.y,u.mw,u.z); else if(zi[u.z]!=null) even[zi[u.z]]+=u.mw; }
-  for(const c of R.ics){ put(c.x1,c.y1,c.mw,c.zone); if(c.far&&R.ie) put(c.x2,c.y2,-c.mw,c.far); }
+  for(const c of R.ics){ put(c.x1,c.y1,c.mw,c.zone); if(c.farSys==='ie'&&R.ie) put(c.x2,c.y2,-c.mw,c.far); }
   const popZ=new Float64Array(N), popI=[];
   for(const [x,y,p] of LS.pop){ const i=lsCell(G,x,y); if(i<0||zone[i]<0) continue; popZ[zone[i]]+=p; popI.push(i,p); }
   for(const z of keys){ const q=R.zones[z], k=zi[z]; even[k]+=q.embW+q.embS-0.2*q.demand-(popZ[k]?0:0.8*q.demand);
@@ -733,18 +771,18 @@ function loadThree(){ if(t3Load) return t3Load;
   return (t3Load=Promise.race([Promise.all([import('three'),import('three/addons/controls/OrbitControls.js')]),lim(20000)]).catch(e=>{ t3Load=null; throw e; })); }
 function texture3d(v,ct){ const {W,H}=LS.grid, k=1.2, TW=Math.round(VB[2]*k), TH=Math.round(VB[3]*k), cv=document.createElement('canvas'); cv.width=TW; cv.height=TH;
   const x=cv.getContext('2d'); x.fillStyle=css('--sea'); x.fillRect(0,0,TW,TH); x.setTransform(k,0,0,k,-VB[0]*k,-VB[1]*k);
-  x.fillStyle=css('--land-abroad'); for(const l of GEO.land) if(l.name!=='United Kingdom') x.fill(new Path2D(l.d));
-  x.fillStyle=css('--surface-1'); for(const z in GEO.zones) x.fill(new Path2D(GEO.zones[z].d));
+  x.fillStyle=css('--land-abroad'); for(const l of GEO.land) if(!HOME.has(l.name)) x.fill(new Path2D(l.d));
+  x.fillStyle=css('--surface-1'); for(const z in GEO.zones) if(!GEO.zones[z].fr) x.fill(new Path2D(GEO.zones[z].d));
   x.imageSmoothingQuality='high'; x.drawImage(lsRender(v,true),VB[0],VB[1],W*LS.cell,H*LS.cell);
   x.lineWidth=0.6/k*1.2; x.strokeStyle='rgba(40,30,20,.35)'; for(const [lv,d] of Object.entries(ct)) if(d&&+lv!==0) x.stroke(new Path2D(d));
   x.lineWidth=1.6/k*1.2; x.strokeStyle='rgba(20,20,20,.8)'; if(ct[0]) x.stroke(new Path2D(ct[0]));
   x.lineWidth=1.1/k*1.2; x.strokeStyle=css('--text-muted'); x.setLineDash([4,3]); const seen=new Set();
   for(const u of R.units){ if(u.lx==null||!(u.mw>5)) continue; const key=u.x+','+u.y; if(seen.has(key)) continue; seen.add(key); x.beginPath(); x.moveTo(u.x,u.y); x.lineTo(u.lx,u.ly); x.stroke(); }
   x.setLineDash([]);
-  x.lineWidth=1/k*1.2; x.strokeStyle='rgba(25,25,25,.45)'; for(const l of GEO.land) if(l.name!=='United Kingdom') x.stroke(new Path2D(l.d));
+  x.lineWidth=1/k*1.2; x.strokeStyle='rgba(25,25,25,.45)'; for(const l of GEO.land) if(!HOME.has(l.name)) x.stroke(new Path2D(l.d));
   // GB coastline from the region shapes: stroke them all, then cut away everything inside, leaving only the outer edge
   const e=document.createElement('canvas'); e.width=TW; e.height=TH; const y=e.getContext('2d'); y.setTransform(k,0,0,k,-VB[0]*k,-VB[1]*k);
-  y.lineWidth=2.4/k*1.2; y.strokeStyle='rgba(20,20,20,.8)'; const zp=Object.values(GEO.zones).map(z=>new Path2D(z.d)); for(const q of zp) y.stroke(q);
+  y.lineWidth=2.4/k*1.2; y.strokeStyle='rgba(20,20,20,.8)'; const zp=Object.values(GEO.zones).filter(z=>!z.fr).map(z=>new Path2D(z.d)); for(const q of zp) y.stroke(q);
   y.globalCompositeOperation='destination-out'; for(const q of zp) y.fill(q);
   x.setTransform(1,0,0,1,0,0); x.drawImage(e,0,0);
   return cv; }
@@ -759,10 +797,10 @@ async function draw3d(v,ct){ const my=lsSeq;
     tex.colorSpace=THREE.SRGBColorSpace; tex.anisotropy=4;
     const mat=new THREE.MeshLambertMaterial({map:tex}), mesh=new THREE.Mesh(geo,mat); mesh.rotation.x=-Math.PI/2; scene.add(mesh);
     // centre on GB rather than the whole map box
-    const cx=VB[0]+W*LS.cell/2, cy=VB[1]+H*LS.cell/2; mesh.position.set(cx-450,0,cy-640);
+    const cx=VB[0]+W*LS.cell/2, cy=VB[1]+H*LS.cell/2; mesh.position.set(cx+205,0,cy+361);   // origin near Manchester
     scene.add(new THREE.HemisphereLight(0xffffff,0x8a8a80,1.6)); const sun=new THREE.DirectionalLight(0xffffff,1.6); sun.position.set(-600,700,-500); scene.add(sun);
     const fit=()=>{ const q=box3d.getBoundingClientRect(), asp=q.width/q.height, d=Math.max(1000,980/asp*1.25)/(2*Math.tan(17.5*Math.PI/180)), tl=38*Math.PI/180;
-      cam.position.set(-180,d*Math.cos(tl),95+d*Math.sin(tl)); ctl.target.set(-180,0,95); ctl.update(); };   // both islands, tilted 52° from overhead, looking north
+      cam.position.set(-185,d*Math.cos(tl),85+d*Math.sin(tl)); ctl.target.set(-185,0,85); ctl.update(); };   // both islands, tilted 52° from overhead, looking north
     const ctl=new OC(cam,ren.domElement); ctl.maxPolarAngle=Math.PI*0.47; ctl.minDistance=120; ctl.maxDistance=2600; ctl.enablePan=true; ctl.screenSpacePanning=false;
     const render=()=>ren.render(scene,cam); ctl.addEventListener('change',render); fit();
     new ResizeObserver(()=>{ const q=box3d.getBoundingClientRect(); if(!q.width) return; ren.setSize(q.width,q.height,false); cam.aspect=q.width/q.height; cam.updateProjectionMatrix(); render(); }).observe(box3d);
@@ -785,7 +823,7 @@ function setView(vw){ LS.view=vw; svg.classList.toggle('land',vw==='land'); docu
   hideTip(); setDim(LS.dim); if(vw==='land') drawLandscape(); try{ history.replaceState(null,'',vw==='land'?(LS.dim==='3d'?'#landscape3d':'#landscape'):location.pathname+location.search); }catch(e){} }
 document.querySelectorAll('.viewctl:not(.dimctl) button').forEach(b=>b.onclick=()=>setView(b.dataset.v));
 function draw(){ M=money(); colourZones(); drawLayers(); panel(); moneyPanel(); drawLandscape(); }
-const labelMin=f=>!f.ie?400:K>=1.8?150:500;   // the Irish regions are close together: fewer labels until zoomed in
+const labelMin=f=>!f.ie?(f.fr&&K<0.8?900:400):K>=1.8?150:500;   // the Irish regions are close together: fewer labels until zoomed in
 // seconds per dot step. Irish regional flows are far smaller than British ones, so they have their own scale (speed in proportion to MW)
 const flowSecs=f=>f.ie?Math.min(6,Math.max(0.5,500/Math.abs(f.mw))):Math.max(0.4,6-Math.abs(f.mw)/450);
 function drawLayers(){
@@ -795,11 +833,12 @@ function drawLayers(){
   // one circle per site and fuel: units sharing a location (e.g. Whitelee 1 and 2) are summed, not drawn on top of each other
   const sites=new Map(); PR.clear();
   for(const u of R.units){ if(u.x==null)continue; const k=u.x+','+u.y+','+fuelKey(u.fuel); const st=sites.get(k)||{x:u.x,y:u.y,lx:u.lx,ly:u.ly,land:u.land,fuel:u.fuel,z:u.z,name:u.name,mw:0,units:[]}; st.mw+=u.mw; st.units.push(u); sites.set(k,st); }
-  for(const st of sites.values()){ if(st.mw<=5)continue; const r=Math.max(1.6,Math.sqrt(st.mw)/Math.sqrt(2000)*maxR)/Math.sqrt(K);
+  for(const st of sites.values()){ if(st.mw<=(K<FAR?150:5))continue;   /* zoomed out to Europe: only the larger stations */ const r=Math.max(1.6,Math.sqrt(st.mw)/Math.sqrt(2000)*maxR)/Math.sqrt(K);
     // offshore: dashed export cable from the array to where it comes ashore (and is counted)
     if(st.lx!=null) el('line',{x1:st.x,y1:st.y,x2:st.lx,y2:st.ly,class:'cable','stroke-width':1.3/K,'stroke-dasharray':`${4/K} ${3/K}`},gCable);
     const c=el('circle',{cx:st.x,cy:st.y,r,class:'plant',fill:FCOL[fuelKey(st.fuel)]},gPlants); PR.set(st.x+','+st.y,r);
-    const nm=[...new Set(st.units.map(u=>u.name))].join(' + '), tipHtml=()=>`<b>${nm}</b>`+row(fuelName(st.fuel),fmt(st.mw))+(st.units.length>1?st.units.map(u=>row('Unit '+u.u,fmt(u.mw))).join(''):row('Unit',st.units[0].u))+(st.land?row('Comes ashore',st.land)+row('Counted in',ZN[st.z]):row('Region',ZN[st.z]));
+    const est=st.units[0].est, cap=est?st.units.reduce((s,u)=>s+u.cap,0):0;
+    const nm=[...new Set(st.units.map(u=>u.name))].join(' + '), tipHtml=()=>`<b>${nm}</b>`+row(fuelName(st.fuel)+(est?' (estimated)':''),fmt(st.mw))+(est?row('Capacity',fmt(cap))+(st.units.length>1?row('Units',st.units.length):''):st.units.length>1?st.units.map(u=>row('Unit '+u.u,fmt(u.mw))).join(''):row('Unit',st.units[0].u))+(st.land?row('Comes ashore',st.land)+row('Counted in',ZN[st.z]):row('Region',ZN[st.z]))+(est?`<div class="hint" style="margin-top:4px">RTE's metered output for this fuel in ${ZN[st.z]}, shared between its stations by capacity. Outages are not known, so a unit that is off still gets a share.</div>`:'');
     c.addEventListener('mousemove',e=>showTip(e,tipHtml())); c.addEventListener('click',e=>showTip(e,tipHtml())); c.addEventListener('mouseleave',hideTip); }
   // biggest first so small circles stay on top
   [...gPlants.children].sort((a,b)=>b.getAttribute('r')-a.getAttribute('r')).forEach(c=>gPlants.appendChild(c));
@@ -824,7 +863,7 @@ function drawLayers(){
       arrowHead(g,el('path',{d:cv.d,fill:'none'},g),c.mw,'ic'); }
     else el('path',{d:cv.d,class:'flow icflow','stroke-width':1.5/K,'stroke-dasharray':`${3/K} ${5/K}`,opacity:.5},g);
     const hit=el('path',{d:cv.d,class:'hit','stroke-width':18/K},g);
-    hit.addEventListener('mousemove',e=>showTip(e,`<b>${c.name}</b> (${c.country})`+row(c.mw>=0?'Import to GB':'Export from GB',fmt(Math.abs(c.mw)))+row('Lands in',ZN[c.zone])+(c.far?row('Irish end',ZN[c.far]):'')));
+    hit.addEventListener('mousemove',e=>showTip(e,`<b>${c.name}</b> (${c.country})`+row(c.mw>=0?'Import to GB':'Export from GB',fmt(Math.abs(c.mw)))+row('Lands in',ZN[c.zone])+(c.far?row(c.farSys==='fr'?'French end':'Irish end',ZN[c.far]):'')));
     hit.addEventListener('mouseleave',hideTip);
     if(c.far){ const t=el('text',{x:cv.mx,y:cv.my-9/K,class:'iclabel','text-anchor':'middle'},gIC); t.textContent=`${c.name} ${Math.abs(c.mw)<1?'idle':fmt(Math.abs(c.mw))}`; continue; }   // both ends are on the map: label the cable
     (byC[c.country] ||= {mw:0,pts:[],land:[]}); byC[c.country].mw+=c.mw; byC[c.country].pts.push(far); byC[c.country].land.push(land);
@@ -833,6 +872,18 @@ function drawLayers(){
     const anchor=lx>ax?'start':'end'; const t=el('text',{x:Math.max(BASE.x+6,Math.min(BASE.x+BASE.w-6,lx+(lx>ax?8:-8)/K)),y:Math.min(BASE.y+BASE.h-10,ly+(ly>ay?22:-8)/K),class:'iclabel','text-anchor':ly>BASE.y+BASE.h-40?'middle':anchor},gIC);
     t.textContent=o.mw>=0?`${name} → ${fmt(o.mw)}`:`${name} ← ${fmt(-o.mw)}`;
     if(anchor==='start'){ const w=t.getComputedTextLength(), x0=+t.getAttribute('x'), xr=BASE.x+BASE.w-6; if(x0+w>xr){ t.setAttribute('x',xr-w); t.setAttribute('y',+t.getAttribute('y')-16/K); } } }
+  // France's other borders: one line per region the border enters
+  if(R.fr){ const byB={};
+    for(const b of R.fr.borders){ const land=[b.x1,b.y1], far=[b.x2,b.y2], a=b.mw>=0?far:land, e=b.mw>=0?land:far, cv=curve(a,e,0.05), g=el('g',{},gIC);
+      if(Math.abs(b.mw)>=1){ el('path',{d:cv.d,class:'flow icflow','stroke-width':width(b.mw)},g);
+        const an=el('path',{d:cv.d,class:'flowanim','stroke-width':Math.max(1.2/K,width(b.mw)*0.45)},g); an.style.animationDuration=Math.max(0.5,6-Math.abs(b.mw)/250)*K+'s';
+        arrowHead(g,el('path',{d:cv.d,fill:'none'},g),b.mw,'ic'); }
+      else el('path',{d:cv.d,class:'flow icflow','stroke-width':1.5/K,'stroke-dasharray':`${3/K} ${5/K}`,opacity:.5},g);
+      const hit=el('path',{d:cv.d,class:'hit','stroke-width':18/K},g);
+      hit.addEventListener('mousemove',e=>showTip(e,`<b>${XB[b.key]} – France</b>`+row(b.mw>=0?'Into France':'Out of France',fmt(Math.abs(b.mw)))+row('Region',ZN[b.zone])+`<div class="hint" style="margin-top:4px">RTE's scheduled exchange for the whole border, adjusted to France's metered net import and shared between regions in fixed proportions.</div>`));
+      hit.addEventListener('mouseleave',hideTip);
+      const o=(byB[b.key] ||= {mw:0,x:0,y:0,share:0}); o.mw+=b.mw; if(b.share>o.share){ o.share=b.share; o.x=b.x2; o.y=b.y2; } }   // label at the end of the border's main line
+    for(const [k,o] of Object.entries(byB)){ const t=el('text',{x:o.x,y:o.y+16/K,class:'iclabel','text-anchor':'middle'},gIC); t.textContent=o.mw>=0?`${XB[k]} → ${fmt(o.mw)}`:`${XB[k]} ← ${fmt(-o.mw)}`; } }
   // inter-zonal flows
   for(const f of R.flows){ if(Math.abs(f.mw)<20)continue; const a=NODE[f.mw>=0?f.a:f.b], b=NODE[f.mw>=0?f.b:f.a];
     const cv=curve(a,b,0.1); const g=el('g',{},gFlow);
@@ -865,7 +916,7 @@ function drawMoney(){ // £ runs against the power: from the region using it to 
     t.textContent=o.gb<0?`${name}: paid ${gbp(-o.gb)}`:`${name}: pays ${gbp(o.gb)}`;
     if(anchor==='start'){ const w=t.getComputedTextLength(), x0=+t.getAttribute('x'), xr=BASE.x+BASE.w-6; if(x0+w>xr){ t.setAttribute('x',xr-w); t.setAttribute('y',+t.getAttribute('y')-16/K); } } }
   for(const f of R.flows){ if(Math.abs(f.mw)<20)continue; const powerFrom=f.mw>=0?f.a:f.b, powerTo=f.mw>=0?f.b:f.a;
-    const fp=f.ie?(M.ie?M.ie.P:null):P; if(fp==null) continue; const sym=f.ie?'€':'£';
+    const fp=f.fr?(M.fr?M.fr.P:null):f.ie?(M.ie?M.ie.P:null):P; if(fp==null) continue; const sym=f.ie||f.fr?'€':'£';
     const payer=fp>=0?powerTo:powerFrom, payee=fp>=0?powerFrom:powerTo, gb=Math.abs(f.mw)*h*Math.abs(fp), cv=curve(NODE[payer],NODE[payee],0.1), g=el('g',{},gFlow);
     el('path',{d:cv.d,class:'flow money','stroke-width':width(f.mw)},g);
     const an=el('path',{d:cv.d,class:'flowanim','stroke-width':Math.max(1.2/K,width(f.mw)*0.45)},g); an.style.animationDuration=flowSecs(f)*K+'s';
@@ -894,12 +945,12 @@ function panel(){
   document.getElementById('natHead').textContent=R.live?"Britain's supply right now":`Britain's supply at ${fmtT(R.time,true)}`;
   // boundary table
   const table=(title,list)=>list.length?`<table><thead><tr><th>${title}</th><th class="num">Flow</th></tr></thead><tbody>${list.slice().sort((a,b)=>Math.abs(b.mw)-Math.abs(a.mw)).slice(0,8).map(f=>{const from=f.mw>=0?f.a:f.b,to=f.mw>=0?f.b:f.a;return `<tr><td>${ZN[from]} → ${ZN[to]}<div class="hint">${f.label}</div></td><td class="num">${fmt(Math.abs(f.mw))}</td></tr>`}).join('')}</tbody></table>`:'';
-  document.getElementById('flowtable').innerHTML=table('Largest estimated flows, Britain',R.flows.filter(f=>!f.ie))+table('Largest estimated flows, Ireland',R.flows.filter(f=>f.ie));
-  irelandPanel();
+  document.getElementById('flowtable').innerHTML=table('Largest estimated flows, Britain',R.flows.filter(f=>!f.ie&&!f.fr))+table('Largest estimated flows, Ireland',R.flows.filter(f=>f.ie))+table('Largest estimated flows, France',R.flows.filter(f=>f.fr));
+  irelandPanel(); francePanel();
   if(selected) zonePanel(selected);
 }
 const pe=v=>UNIT==='kwh'?(v/10).toFixed(1)+'c':'€'+Math.round(v);   // SEM prices, held in €/MWh
-function ieCI(){ let e=0,tot=0; for(const [f,v] of Object.entries(R.ie.nat)){ e+=v*(EF[f]??300); tot+=v; } for(const c of R.ics) if(c.far&&c.mw<0){ e+=-c.mw*zoneCI(c.zone); tot+=-c.mw; } return tot?e/tot:0; }
+function ieCI(){ let e=0,tot=0; for(const [f,v] of Object.entries(R.ie.nat)){ e+=v*(EF[f]??300); tot+=v; } for(const c of R.ics) if(c.farSys==='ie'&&c.mw<0){ e+=-c.mw*zoneCI(c.zone); tot+=-c.mw; } return tot?e/tot:0; }
 const tileHtml=(k,v,n)=>`<div class="tile"><div class="k">${k}</div><div class="v">${v}</div><div class="n">${n}</div></div>`;
 function iePricePanel(){
   if(!R) return;
@@ -923,7 +974,7 @@ function irelandPanel(){
   const I=R.ie, set=(id,html)=>{ document.getElementById(id).innerHTML=html; };
   document.getElementById('ieHead').textContent=R.live?"Ireland's supply right now":`Ireland's supply at ${fmtT(R.time,true)}`;
   if(!I){ set('ietiles',''); set('iestack',''); set('iekeys',''); set('ienote','<span class="err">No Irish data for this half-hour: SEMO did not answer.</span>'); return; }
-  const links=R.ics.filter(c=>c.far);
+  const links=R.ics.filter(c=>c.farSys==='ie');
   set('ietiles',
     tileHtml('Demand (est.)',`${(I.demand/1000).toFixed(1)} GW`,`Republic ${(I.demandROI/1000).toFixed(1)} · North ${(I.demandNI/1000).toFixed(1)} GW`)+
     tileHtml('From Britain',fmtS(I.icNet),links.map(c=>`${c.name} ${Math.abs(c.mw)<1?'idle':fmt(Math.abs(c.mw))+(c.mw<0?' in':' out')}`).join('<br>'))+
@@ -936,26 +987,63 @@ function irelandPanel(){
     :I.egMissing?`EirGrid has no figure yet for: ${gaps}. SEMO's schedule fills the gap.`
     :`EirGrid's metered totals are unavailable (they need <code>node server.mjs</code>): showing SEMO's schedule, topped up to its load forecast.`)+(I.snsp!=null?` Wind, solar and imports without synchronous machines (SNSP): ${Math.round(I.snsp)}%.`:''));
 }
+// France: supply, borders and prices, from RTE (via the local server) with station outputs estimated
+function frCI(){ let e=0,tot=0; for(const [f,v] of Object.entries(R.fr.nat)){ e+=v*(EF[f]??300); tot+=v; } for(const c of R.ics) if(c.farSys==='fr'&&c.mw<0){ e+=-c.mw*zoneCI(c.zone); tot+=-c.mw; } for(const b of R.fr.borders) if(b.mw>0){ e+=b.mw*(EF_X[b.key]??300); tot+=b.mw; } return tot?e/tot:0; }
+function frPricePanel(){
+  const tiles=document.getElementById('frptiles'), box=document.getElementById('frpchart'), note=document.getElementById('frpnote');
+  const now=FRGrid.priceAt(R.spStart), per=v=>`${v}<span style="font-size:13px;font-weight:500"> ${puLab()}</span>`, alt=eur=>UNIT==='kwh'?'€'+Math.round(eur)+'/MWh':(eur/10).toFixed(1)+'c/kWh';
+  tiles.innerHTML=tileHtml('Day-ahead price',per(now!=null?pe(now):'–'),now!=null?`${fmtT(new Date(R.spStart))} · ${alt(now)}`:'not available')+tileHtml('Imbalance price',per('–'),'needs an RTE or ENTSO-E key');
+  const end=liveStart||R.spStart, rows=[]; for(let t=end-48*3600000;t<=end+86400000;t+=1800000) rows.push({t,da:FRGrid.priceAt(t)});
+  while(rows.length&&rows[rows.length-1].da==null) rows.pop();
+  if(!rows.some(o=>o.da!=null)){ box.innerHTML='<p class="hint">French price data unavailable.</p>'; note.textContent=''; return; }
+  priceChart(box,rows,{label:'Day-ahead prices in France over the last two days and the day ahead, in euro', tick:v=>UNIT==='kwh'?v/10+'c':'€'+v, dot:'da',
+    series:[{key:'da',colour:'var(--text-primary)',width:2}], text:o=>`${o.da!=null?pe(o.da):'–'}`});
+  note.textContent='Day-ahead results are known a day in advance, so the line runs past now. Source: Nord Pool (preview only).';
+}
+function francePanel(){
+  if(!R) return; const set=(id,html)=>{ document.getElementById(id).innerHTML=html; }, F=R.fr;
+  document.getElementById('frHead').textContent=R.live?"France's supply right now":`France's supply at ${fmtT(R.time,true)}`;
+  if(!F){ set('frtiles',''); set('frstack',''); set('frkeys',''); set('frnote','<span class="err">No French data for this half-hour: RTE did not answer (it needs <code>node server.mjs</code>).</span>'); set('frptiles',''); set('frpchart',''); return; }
+  const gb=R.ics.filter(c=>c.farSys==='fr'), fromGB=-gb.reduce((s,c)=>s+c.mw,0);
+  const lines=[`Britain ${Math.abs(fromGB)<1?'idle':fmt(Math.abs(fromGB))+(fromGB>0?' in':' out')}`, ...Object.entries(F.sched).map(([k,v])=>`${XB[k]} ${Math.abs(v)<1?'idle':fmt(Math.abs(v))+(v>0?' in':' out')}`)];
+  set('frtiles',
+    tileHtml('Demand',`${(F.demand/1000).toFixed(1)} GW`,'metered, RTE')+
+    tileHtml('Net imports',fmtS(F.icNet),lines.join('<br>'))+
+    tileHtml('Nuclear',`${((F.nat.Nuclear||0)/1000).toFixed(1)} GW`,`of 63 GW installed`)+
+    tileHtml('Carbon intensity',`${Math.round(F.co2??frCI())} g`,F.co2!=null?`CO₂ per kWh, RTE's figure · this map's estimate ${Math.round(frCI())} g`:'CO₂ per kWh, estimated'));
+  const nat={}; for(const [k,v] of Object.entries(F.nat)) nat[fuelKey(k)]=(nat[fuelKey(k)]||0)+v; const imp=Math.max(0,F.icNet); if(imp>0) nat.Imports=imp;
+  stack('fr',FUELS,nat);
+  const late=F.late.map(([z,t])=>`${ZN[z]} ${fmtT(new Date(t))}`), miss=F.missing.map(z=>ZN[z]);
+  set('frnote',`Totals: RTE éCO2mix, ${fmtT(new Date(F.t))}${late.length?` (late, so earlier figures: ${late.join(', ')})`:''}${miss.length?`; no figures for ${miss.join(', ')}`:''}. Stations: RTE's regional output for each fuel, shared by capacity, so estimated.`);
+  frPricePanel();
+}
+function showCountry(c){ document.querySelectorAll('aside .cty').forEach(s=>s.hidden=s.dataset.c!==c); document.querySelectorAll('.ctytabs button').forEach(b=>{ b.classList.toggle('on',b.dataset.c===c); b.setAttribute('aria-pressed',b.dataset.c===c); }); }
+function flyTo(c){ const v=GEO.views&&GEO.views[c];   // Britain and Ireland: the home view; others: fit the country, same shape as the home view
+  if(!v){ Object.assign(VIEW,BASE); applyView(); return; }
+  const w=Math.max((v[2]-v[0])*1.15,(v[3]-v[1])*1.1*BASE.w/BASE.h), cx=(v[0]+v[2])/2-w*0.08, cy=(v[1]+v[3])/2;   // a little room on the left for the legend
+  VIEW.w=w; VIEW.h=w*BASE.h/BASE.w; VIEW.x=cx-VIEW.w/2; VIEW.y=cy-VIEW.h/2; applyView(); }
+document.querySelectorAll('.ctytabs button').forEach(b=>b.onclick=()=>{ showCountry(b.dataset.c); flyTo(b.dataset.c); });
 const SLUG={_A:'eastern',_B:'east-midlands',_C:'london',_D:'merseyside-n-wales',_E:'west-midlands',_F:'north-east',_G:'north-west',_H:'southern',_J:'south-east',_K:'south-wales',_L:'south-west',_M:'yorkshire',_N:'south-scotland',_P:'north-scotland',_NI:'northern-ireland',_IBO:'border',_IWE:'ie-west',_IMW:'mid-west',_ISW:'ie-south-west',_ISE:'ie-south-east',_IDU:'dublin',_IME:'mid-east',_IMI:'ie-midlands'};
-function select(z,noHash,user){ selected=z; if(user&&innerWidth<900) setTimeout(()=>document.getElementById('zonepanel').scrollIntoView({behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth',block:'start'}),50); for(const [k,p] of Object.entries(zonePaths)) p.classList.toggle('sel',k===z); if(!noHash){ try{ history.replaceState(null,'','#'+SLUG[z]); }catch(e){} } if(R){ zonePanel(z); colourZones(); } }
-function zoneBal(z){ if(!BAL||isIE(z)) return ''; const us=BAL.units.filter(u=>u.z===z); if(!us.length) return `<p class="ci">No balancing payments here in ${balPeriod()}.</p>`; const s=balSummary(us);
+for(const [z,v] of Object.entries(GEO.zones)) if(v.fr&&v.slug&&!v.island) SLUG[z]=v.slug;
+function select(z,noHash,user){ if(GEO.zones[z]&&GEO.zones[z].island) return; selected=z; showCountry(ctyOf(z)); if(user&&innerWidth<900) setTimeout(()=>document.getElementById('zonepanel').scrollIntoView({behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth',block:'start'}),50); for(const [k,p] of Object.entries(zonePaths)) p.classList.toggle('sel',k===z); if(!noHash){ try{ history.replaceState(null,'','#'+SLUG[z]); }catch(e){} } if(R){ zonePanel(z); colourZones(); } }
+function zoneBal(z){ if(!BAL||isIE(z)||isFR(z)) return ''; const us=BAL.units.filter(u=>u.z===z); if(!us.length) return `<p class="ci">No balancing payments here in ${balPeriod()}.</p>`; const s=balSummary(us);
   const parts=[]; if(s.up) parts.push(`<b>${gbp(s.up)}</b> paid to make ${mwh(s.vUp)} more`); if(s.downPaid) parts.push(`<b>${gbp(s.downPaid)}</b> paid to make ${mwh(s.vDownPaid)} less`); if(s.downBack) parts.push(`<b>${gbp(s.downBack)}</b> paid back for making ${mwh(s.vDownBack)} less`);
   return `<p class="ci">Balancing payments here, ${balPeriod()} (totals for the half-hour): ${parts.join('; ')}.</p>`; }
 function zonePanel(z){
   const q=R.zones[z], mix=R.mix[z], fm=R.fmix[z];
-  if(q.nodata){ document.getElementById('zonepanel').innerHTML=`<h2>${ZN[z]}</h2><p class="hint">No Irish data for this half-hour.</p>`; return; }
-  const label=k=>k.startsWith('_')?(k===z?`${ZN[k]} (local)`:ZN[k]):`${IC_SHORT[k]} (${GEO.ics.find(c=>c.key===k).country})`;
+  if(q.nodata){ document.getElementById('zonepanel').innerHTML=`<h2>${ZN[z]}</h2><p class="hint">No ${isFR(z)?'French':'Irish'} data for this half-hour.</p>`; return; }
+  const label=k=>k.startsWith('_')?(k===z?`${ZN[k]} (local)`:ZN[k]):k.startsWith('XFR_')?`${XB[k.slice(4)]} (into France)`:`${IC_SHORT[k]} (${GEO.ics.find(c=>c.key===k).country})`;
   const items=Object.entries(mix).filter(([,v])=>v>0.005).sort((a,b)=>b[1]-a[1]);
   const top=items.slice(0,9), rest=items.slice(9).reduce((s,[,v])=>s+v,0);
   if(rest>0.005) top.push(['other',rest]);
   const mx=top[0]?top[0][1]:1;
-  const bars=top.map(([k,v])=>`<div class="b"><span class="lab">${k==='other'?'Elsewhere':label(k)}</span><span class="trk" style="background:none"><div class="fill" style="width:${100*v/mx}%;${k.startsWith('INT')?'background:var(--f-imports)':''}"></div></span><span class="val">${(100*v).toFixed(0)}%</span></div>`).join('');
+  const bars=top.map(([k,v])=>`<div class="b"><span class="lab">${k==='other'?'Elsewhere':label(k)}</span><span class="trk" style="background:none"><div class="fill" style="width:${100*v/mx}%;${k.startsWith('INT')||k.startsWith('XFR_')?'background:var(--f-imports)':''}"></div></span><span class="val">${(100*v).toFixed(0)}%</span></div>`).join('');
   const fuels={}; for(const [k,v] of Object.entries(fm)) fuels[fuelKey(k)]=(fuels[fuelKey(k)]||0)+v;
   document.getElementById('zonepanel').innerHTML=`<h2>${ZN[z]}</h2>
     <div class="tiles" style="margin-bottom:6px">
-      <div class="tile"><div class="k">Generation</div><div class="v">${fmt(q.gen+q.embW+q.embS)}</div><div class="n">${q.ic>0?`+ ${fmt(q.ic)} landing from ${isIE(z)?'Britain':'abroad'}`:'within the region'}</div></div>
+      <div class="tile"><div class="k">Generation${isFR(z)?' (metered)':''}</div><div class="v">${fmt(q.gen+q.embW+q.embS)}</div><div class="n">${q.ic>0?`+ ${fmt(q.ic)} landing from ${isIE(z)?'Britain':'abroad'}`:'within the region'}</div></div>
       <div class="tile"><div class="k">Demand (est.)</div><div class="v">${fmt(q.demand)}</div><div class="n">${q.net>=0?'exporting':'importing'} ${fmt(Math.abs(q.net))}</div></div></div>
-    <p class="ci">Carbon intensity of its supply: <b>${Math.round(zoneCI(z))} g CO₂/kWh</b> (${isIE(z)?'all-island, same method, '+Math.round(ieCI()):'GB '+Math.round(natCI())})</p>
+    <p class="ci">Carbon intensity of its supply: <b>${Math.round(zoneCI(z))} g CO₂/kWh</b> (${isIE(z)?'all-island, same method, '+Math.round(ieCI()):isFR(z)?'France, same method, '+Math.round(frCI()):'GB '+Math.round(natCI())})</p>
     ${zoneBal(z)}
     ${M&&M.Z[z]?`<h3>Money for the half-hour</h3>${moneyRows(M.Z[z])}`:''}
     <h3>Where its electricity comes from (traced)</h3><div class="bars">${bars}</div>
@@ -971,9 +1059,9 @@ document.getElementById('live').onclick=()=>{ offset=0; clearTimeout(stepTimer);
 document.querySelectorAll('input[name=mode]').forEach(r=>r.onchange=e=>{ const was=mode; mode=e.target.value; if(!R) return; colourZones(); if(was==='money'||mode==='money'){ hideTip(); drawLayers(); } updateLegendMoney(); });
 function updateLegendMoney(){ document.querySelectorAll('.lg-power').forEach(n=>n.style.display=mode==='money'?'none':''); document.querySelectorAll('.lg-money').forEach(n=>n.style.display=mode==='money'?'':'none'); }
 document.addEventListener('keydown',e=>{ if(e.target.closest('input,textarea'))return; if(e.key==='ArrowLeft')document.getElementById('prev').click(); if(e.key==='ArrowRight'&&offset>0)document.getElementById('next').click(); });
-document.getElementById('fkeys').innerHTML=FUELS.filter(f=>f[0]!=='Imports').map(([k])=>`<span><i class="sw" style="background:${FCOL[k]}"></i>${k==='Other'?'Other (hydro, storage, oil)':k}</span>`).join('');
+document.getElementById('fkeys').innerHTML=FUELS.filter(f=>f[0]!=='Imports').map(([k])=>`<span><i class="sw" style="background:${FCOL[k]}"></i>${k==='Other'?'Other (storage, oil, coal)':k}</span>`).join('');
 document.getElementById('tPlants').onchange=e=>{ svg.classList.toggle('hide-plants',!e.target.checked); drawBal(); };
-function setUnit(u){ UNIT=u; try{ localStorage.setItem('gbpf-unit',u); }catch(e){} document.querySelectorAll('.unitctl button').forEach(b=>{ b.classList.toggle('on',b.dataset.u===u); b.setAttribute('aria-pressed',b.dataset.u===u); }); if(R){ irelandPanel(); if(PRICES){ pricePanel(); moneyPanel(); } } }
+function setUnit(u){ UNIT=u; try{ localStorage.setItem('gbpf-unit',u); }catch(e){} document.querySelectorAll('.unitctl button').forEach(b=>{ b.classList.toggle('on',b.dataset.u===u); b.setAttribute('aria-pressed',b.dataset.u===u); }); if(R){ irelandPanel(); francePanel(); if(PRICES){ pricePanel(); moneyPanel(); } } }
 document.querySelectorAll('.unitctl button').forEach(b=>b.onclick=()=>setUnit(b.dataset.u)); setUnit(UNIT);
 document.getElementById('tBal').onchange=e=>svg.classList.toggle('hide-bal',!e.target.checked);
 // the moving dots follow the system's reduced-motion setting until the visitor chooses for themselves
