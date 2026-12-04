@@ -5,9 +5,11 @@
   const pos = v => (v > 0 ? v : 0);
   const NAMES = { AT: 'Austria', BE: 'Belgium', CH: 'Switzerland', CZ: 'Czechia', DE: 'Germany', DK: 'Denmark', EE: 'Estonia', ES: 'Spain', FI: 'Finland',
     FR: 'France', GB: 'Great Britain', IE: 'Ireland', IT: 'Italy', LT: 'Lithuania', LU: 'Luxembourg', LV: 'Latvia', NL: 'Netherlands', NO: 'Norway',
-    PL: 'Poland', PT: 'Portugal', RU: 'Russia', SE: 'Sweden' };
+    PL: 'Poland', PT: 'Portugal', RU: 'Russia', SE: 'Sweden', HU: 'Hungary', SI: 'Slovenia', SK: 'Slovakia', UA: 'Ukraine', BY: 'Belarus',
+    RS: 'Serbia', BA: 'Bosnia and Herzegovina', ME: 'Montenegro', MK: 'North Macedonia', AL: 'Albania', MD: 'Moldova', GR: 'Greece', BG: 'Bulgaria',
+    RO: 'Romania', HR: 'Croatia', TR: 'Türkiye', MT: 'Malta', CY: 'Cyprus', MA: 'Morocco', AD: 'Andorra' };
   // Indicative carbon intensity of power arriving from countries not modelled on the map, g/kWh (annual averages, rounded)
-  const EF_ABROAD = { AT: 100, BE: 150, CH: 40, CZ: 450, DE: 380, DK: 150, ES: 150, FI: 80, FR: 50, IT: 300, LT: 200, LU: 300, NL: 330, NO: 30, PL: 650, RU: 400, SE: 30 };
+  const EF_ABROAD = { AT: 100, BE: 150, CH: 40, CZ: 450, DE: 380, DK: 150, ES: 150, FI: 80, FR: 50, IT: 300, LT: 200, LU: 300, NL: 330, NO: 30, PL: 650, RU: 400, SE: 30, HU: 200, SI: 250, SK: 120, UA: 300, BY: 400, RS: 600, BA: 600, ME: 400, MK: 500, AL: 30, MD: 450, GR: 350, BG: 400, RO: 250, HR: 200, TR: 450, MA: 600, AD: 100 };
 
   // One country under the contract: g = its geo file, d = its /api/<cc> reply. Borders are applied later, by resolve().
   function compute(cc, g, d) {

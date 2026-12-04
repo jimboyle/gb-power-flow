@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>North-west Europe Power Flow – live indicative map</title>
+<title>Europe Power Flow – live indicative map</title>
 <meta name="description" content="Live, indicative map of where electricity in Great Britain and the island of Ireland is generated in Great Britain, Ireland, France, Belgium, Denmark and Norway, where it is used, and how it flows between regions and across borders.">
 <meta name="theme-color" content="#fcfcfb">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%232a78d6'/%3E%3Cpath d='M36 6 L16 36 H30 L26 58 L48 26 H34 Z' fill='%23ffffff'/%3E%3C/svg%3E">
@@ -168,8 +168,8 @@ a{color:var(--div-neg)}
 </head>
 <body>
 <header>
-  <h1>North-west Europe's electricity – where it's made, where it flows</h1>
-  <span class="sub">Live, indicative: 43 zones in six countries, from each country's grid operator: Elexon, NESO, SEMO, EirGrid, RTE, Elia, Energinet and Statnett</span>
+  <h1>Europe's electricity – where it's made, where it flows</h1>
+  <span class="sub" id="sub">Live, indicative, from each country's own grid operator</span>
   <span class="status"><span class="tctl"><button id="prev" type="button" aria-label="Previous half-hour" title="Previous half-hour">◀</button><span id="stamp">Loading…</span><button id="next" type="button" aria-label="Next half-hour" title="Next half-hour" disabled>▶</button><button id="live" type="button" class="on" title="Back to live">Live</button></span><span class="unitctl" role="group" aria-label="Price units"><button type="button" data-u="kwh" title="Pence per kilowatt-hour, as on a household bill">p/kWh</button><button type="button" data-u="mwh" title="Pounds per megawatt-hour, as traded wholesale">£/MWh</button></span></span>
 </header>
 <main>
@@ -1741,9 +1741,11 @@ a{color:var(--div-neg)}
   const pos = v => (v > 0 ? v : 0);
   const NAMES = { AT: 'Austria', BE: 'Belgium', CH: 'Switzerland', CZ: 'Czechia', DE: 'Germany', DK: 'Denmark', EE: 'Estonia', ES: 'Spain', FI: 'Finland',
     FR: 'France', GB: 'Great Britain', IE: 'Ireland', IT: 'Italy', LT: 'Lithuania', LU: 'Luxembourg', LV: 'Latvia', NL: 'Netherlands', NO: 'Norway',
-    PL: 'Poland', PT: 'Portugal', RU: 'Russia', SE: 'Sweden' };
+    PL: 'Poland', PT: 'Portugal', RU: 'Russia', SE: 'Sweden', HU: 'Hungary', SI: 'Slovenia', SK: 'Slovakia', UA: 'Ukraine', BY: 'Belarus',
+    RS: 'Serbia', BA: 'Bosnia and Herzegovina', ME: 'Montenegro', MK: 'North Macedonia', AL: 'Albania', MD: 'Moldova', GR: 'Greece', BG: 'Bulgaria',
+    RO: 'Romania', HR: 'Croatia', TR: 'Türkiye', MT: 'Malta', CY: 'Cyprus', MA: 'Morocco', AD: 'Andorra' };
   // Indicative carbon intensity of power arriving from countries not modelled on the map, g/kWh (annual averages, rounded)
-  const EF_ABROAD = { AT: 100, BE: 150, CH: 40, CZ: 450, DE: 380, DK: 150, ES: 150, FI: 80, FR: 50, IT: 300, LT: 200, LU: 300, NL: 330, NO: 30, PL: 650, RU: 400, SE: 30 };
+  const EF_ABROAD = { AT: 100, BE: 150, CH: 40, CZ: 450, DE: 380, DK: 150, ES: 150, FI: 80, FR: 50, IT: 300, LT: 200, LU: 300, NL: 330, NO: 30, PL: 650, RU: 400, SE: 30, HU: 200, SI: 250, SK: 120, UA: 300, BY: 400, RS: 600, BA: 600, ME: 400, MK: 500, AL: 30, MD: 450, GR: 350, BG: 400, RO: 250, HR: 200, TR: 450, MA: 600, AD: 100 };
 
   // One country under the contract: g = its geo file, d = its /api/<cc> reply. Borders are applied later, by resolve().
   function compute(cc, g, d) {
@@ -2132,6 +2134,7 @@ const isIE=z=>!!(GEO.zones[z]&&GEO.zones[z].ie), isFR=z=>!!(GEO.zones[z]&&GEO.zo
 const ctyOf=z=>isIE(z)?'ie':isFR(z)?'fr':(GEO.zones[z]&&GEO.zones[z].cty)||'gb';
 const isCty=z=>isFR(z)||!!(GEO.zones[z]&&GEO.zones[z].cty);   // France and the countries added under docs/COUNTRY.md
 const CTYS=['fr',...Object.keys(GEO.cty||{})];
+{ const n=Object.values(GEO.zones).filter(z=>!z.island).length; document.getElementById('sub').textContent=`Live, indicative: ${n} zones in ${3+Object.keys(GEO.cty||{}).length} countries, from each country's own grid operator`; }
 const CN={gb:'Britain',ie:'Ireland',fr:'France',...Object.fromEntries(Object.entries(GEO.cty||{}).map(([c,g])=>[c,g.name]))};
 const ADJ={gb:'British',ie:'Irish',fr:'French',be:'Belgian',dk:'Danish',no:'Norwegian'};
 const cname=code=>Countries.NAMES[String(code).toUpperCase()]||code;   // two-letter code -> country name
@@ -2841,7 +2844,7 @@ function flyTo(c){ const v=(GEO.views&&GEO.views[c])||(GEO.cty&&GEO.cty[c]&&GEO.
     <h2 id="${cc}Head" style="margin-top:0">${CN[cc]}'s supply right now</h2><div class="tiles" id="${cc}tiles" style="margin-bottom:8px"></div><div class="stack" id="${cc}stack"></div><div class="keys" id="${cc}keys"></div><p class="hint" id="${cc}note" style="margin:6px 0 0"></p>
     <h2>The price of electricity in ${CN[cc]}</h2><div class="tiles" id="${cc}ptiles" style="margin-bottom:4px"></div><div class="pchart" id="${cc}pchart" title="Click to jump to that half-hour"></div>
     <div class="pkeys"><span><i style="border-color:var(--text-primary)"></i>Day-ahead</span><span><i style="border-color:var(--f-imports);border-top-style:dashed"></i>Imbalance price (short)</span></div><p class="hint" id="${cc}pnote" style="margin:-2px 0 0"></p></section>`); }
-  for(const cc of Object.keys(GEO.cty||{})) tabs.insertAdjacentHTML('beforeend',`<button type="button" data-c="${cc}" aria-pressed="false">${CN[cc]}</button>`); }
+  for(const cc of Object.keys(GEO.cty||{}).sort((a,b)=>CN[a].localeCompare(CN[b]))) tabs.insertAdjacentHTML('beforeend',`<button type="button" data-c="${cc}" aria-pressed="false">${CN[cc]}</button>`); }
 document.querySelectorAll('.ctytabs button').forEach(b=>b.onclick=()=>{ showCountry(b.dataset.c); flyTo(b.dataset.c); });
 const SLUG={_A:'eastern',_B:'east-midlands',_C:'london',_D:'merseyside-n-wales',_E:'west-midlands',_F:'north-east',_G:'north-west',_H:'southern',_J:'south-east',_K:'south-wales',_L:'south-west',_M:'yorkshire',_N:'south-scotland',_P:'north-scotland',_NI:'northern-ireland',_IBO:'border',_IWE:'ie-west',_IMW:'mid-west',_ISW:'ie-south-west',_ISE:'ie-south-east',_IDU:'dublin',_IME:'mid-east',_IMI:'ie-midlands'};
 for(const [z,v] of Object.entries(GEO.zones)) if((v.fr||v.cty)&&v.slug&&!v.island) SLUG[z]=v.slug;
