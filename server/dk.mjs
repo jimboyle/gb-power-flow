@@ -34,7 +34,7 @@ const SETS = {
   five: { name: 'ElectricityProdex5MinRealtime', time: 'Minutes5UTC', days: 9, ttl: 3.5 * MIN, query: '' },
   hourly: { name: 'GenerationProdTypeExchange', time: 'TimeUTC', days: 10, ttl: 10 * MIN, query: '' },
   co2: { name: 'PowerSystemRightNow', time: 'Minutes1UTC', days: 9, ttl: 3.5 * MIN, query: '&columns=Minutes1UTC,CO2Emission' },
-  dayAhead: { name: 'DayAheadPrices', time: 'TimeUTC', days: 11, ttl: 20 * MIN, query: `&columns=TimeUTC,PriceArea,DayAheadPriceEUR&filter=${encodeURIComponent('{"PriceArea":["DK1","DK2","NO2"]}')}` },
+  dayAhead: { name: 'DayAheadPrices', time: 'TimeUTC', days: 11, ttl: 20 * MIN, query: `&columns=TimeUTC,PriceArea,DayAheadPriceEUR&filter=${encodeURIComponent('{"PriceArea":["DK1","DK2","NO2","SE3","SE4"]}')}` },
   imbalance: { name: 'ImbalancePrice', time: 'TimeUTC', days: 11, ttl: 5 * MIN, query: '&columns=TimeUTC,PriceArea,ImbalancePriceEUR' },
 };
 const tables = {};

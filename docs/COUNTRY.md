@@ -35,10 +35,11 @@ Every newer country is three new files, and no edits to shared files:
   are `_` plus the ISO code in capitals (`_PL`, `_AT`, `_ES`). Neighbours use the same convention.
 - **Britain's links are never in `borders` or `netImport`.** Elexon meters every GB interconnector and the map applies
   them itself. Their flow still counts in your zone's production or demand. Say so in a note.
-- **Neighbours already on the map:** `be`, `dk`, `fr`, `ie`, `no`, and any listed in your brief. For a border with one of
-  them, the line belongs to whichever of the two codes comes first alphabetically. If that is you, list it, with `to`
-  set to the neighbour's zone key, or its country code if you don't know the zone (the map then joins it to the
-  neighbour's nearest zone). The neighbour's own line for that border is dropped automatically.
+- **List a line for every border you have, including borders with countries already on the map.** Where both
+  countries are on the map, the map keeps only the lines of the one whose code comes first alphabetically, and drops the
+  other's. Set `to` to the neighbour's zone key if you know it, or else its country code; for a country on the map, the
+  map joins a country code to that country's zone nearest the line's far end. Countries on the map, or being built
+  alongside you, are listed in your brief.
 - **Rate-limited sources** are shared by every module in one server process. Energinet allows about one call a
   minute per address, and `server/dk.mjs` already fetches its day-ahead table; ask your brief before calling it.
   Never call anything more often than its data changes.
@@ -72,8 +73,7 @@ Every newer country is three new files, and no edits to shared files:
   // Border lines, for drawing and for sharing a border's flow. One entry per physical crossing, or per group of lines.
   // `to` is the neighbour's zone key if that country is on the map (_DK1, _BE, _FR32 …), otherwise its two-letter
   // code (DE, NL, SE, FI, LT …). Lines to Great Britain are left out: Elexon meters those and the map already has them.
-  // A border between two countries on the map is listed only by the one whose code comes first alphabetically
-  // (be lists be–fr, dk lists dk–no).
+  // List every border. Where both countries are on the map, the map keeps the alphabetically first country's lines.
   // `share` splits a country-to-country flow between that pair's lines when the data does not say which line.
   "lines": [{ "zone": "_NO2", "to": "DE", "label": "NordLink", "share": 1, "x1": 0, "y1": 0, "x2": 0, "y2": 0 }]
 }
