@@ -29,6 +29,27 @@ Every newer country is three new files, and no edits to shared files:
 - Write plain comments for a reader who knows electricity but not this code. Name every source and its licence
   in a comment beside the code that uses it.
 
+## Lessons from the first countries
+
+- **Zone keys** are `_` plus the publisher's zone code for countries with price zones (`_SE1`, `_NO2`). Otherwise they
+  are `_` plus the ISO code in capitals (`_PL`, `_AT`, `_ES`). Neighbours use the same convention.
+- **Britain's links are never in `borders` or `netImport`.** Elexon meters every GB interconnector and the map applies
+  them itself. Their flow still counts in your zone's production or demand. Say so in a note.
+- **Neighbours already on the map:** `be`, `dk`, `fr`, `ie`, `no`, and any listed in your brief. For a border with one of
+  them, the line belongs to whichever of the two codes comes first alphabetically. If that is you, list it, with `to`
+  set to the neighbour's zone key, or its country code if you don't know the zone (the map then joins it to the
+  neighbour's nearest zone). The neighbour's own line for that border is dropped automatically.
+- **Rate-limited sources** are shared by every module in one server process. Energinet allows about one call a
+  minute per address, and `server/dk.mjs` already fetches its day-ahead table; ask your brief before calling it.
+  Never call anything more often than its data changes.
+- **Statnett's `Physicalflowmap/GetFlow?Ticks=…` is not history.** For past times it returns recent values that
+  change with each request. Do not use it for past `t`. If a source has no history, answer 502 for past times and
+  say so in your final message.
+- **Figures that do not add up** are reported in `notes`. The map closes each country's gap itself, showing a
+  shortfall as Other generation and a surplus as demand. Don't fudge the published figures to make them balance.
+- **Cold starts:** the first reply after a server restart must arrive within the page's 30 s timeout. Cache whatever
+  is slow, and refresh it behind the reply.
+
 ## `data/geo-<cc>.json`
 
 ```jsonc
@@ -81,7 +102,7 @@ with the last good live reply. `server.mjs`'s France code (`franceResponse`) is 
       "est": true                  // only when demand or gen is the server's own estimate, not a published figure
     }
   },
-  "national": { "demand": 15000, "gen": { "Hydro": 14000 }, "netImport": -1200, "co2": null },   // or null
+  "national": { "demand": 15000, "gen": { "Hydro": 14000 }, "netImport": -1200, "co2": null },   // or null. netImport: metered, over every border except Britain's links
   // Cross-border flows, as published. mw is positive INTO the own zone.
   // `to` is the neighbour's zone key when the data names the zone (_DK1), otherwise its country code (FR, DE) – also
   // for a country on the map; the map shares a country-level flow between the matching lines. `zone` may be null when
@@ -100,7 +121,7 @@ with the last good live reply. `server.mjs`'s France code (`franceResponse`) is 
 Consistency the test must check:
 - For each zone with demand and gen: gen − charge − demand + (sum of borders into the zone) + (internal flows into
   the zone) is within 5% of demand, or the gap is explained in `notes`.
-- The sum of border flows matches `national.netImport` within 5%.
+- The sum of border flows matches `national.netImport` within 5% (both leave out Britain's links).
 
 ## `test/<cc>.mjs`
 

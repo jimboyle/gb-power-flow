@@ -2008,7 +2008,12 @@ a{color:var(--div-neg)}
     // every other border, from whichever side publishes the better figure; lines between two countries on the map are
     // the ones listed by the country that comes first alphabetically
     const onMap = cc => cc === 'fr' || !!GC[cc];
+    // A line that names a country on the map rather than one of its zones (its builder could not know the zone keys) is
+    // joined to that country's zone whose label point is nearest the line's far end
+    const near = (cc, x, y) => { const zs = Object.keys(zoneCty).filter(z => zoneCty[z] === cc && geo.zones[z] && !geo.zones[z].island);
+      return zs.reduce((b, z) => { const d = (geo.zones[z].cx - x) ** 2 + (geo.zones[z].cy - y) ** 2; return !b || d < b[1] ? [z, d] : b; }, null)?.[0]; };
     const lines = [...(geo.frLines || []), ...Object.entries(GC).flatMap(([cc, g]) => (g.lines || []).map(l => ({ ...l, cty: cc })))]
+      .map(l => { if (l.to.startsWith('_')) return l; const o = l.to.toLowerCase(); const z = o !== l.cty && onMap(o) ? near(o, l.x2, l.y2) : null; return z ? { ...l, to: z } : l; })
       .filter(l => { const o = l.to.startsWith('_') ? zoneCty[l.to] : l.to.toLowerCase(); return !(o && onMap(o) && o < l.cty); });
     const xflows = CT.resolve(C, lines, ics, zoneCty), xpipes = CT.apply(xflows, Z);
     for (const cc in C) {
