@@ -8,14 +8,15 @@
 //   HUPX, the Hungarian Power Exchange: day-ahead prices, € per MWh, https://labs.hupx.hu/data/v1 (no key; no licence
 //   stated for it). It holds only recent weeks.
 //   No imbalance price was found in a keyless MAVIR export, so `imbalances` is empty.
-// MAVIR turns away clients that ask more than a few times in half a minute (HTTP 404 with an error page, or 429). Its
-// requests therefore go one at a time with a pause between them, and a finished day is fetched whole and kept, so that
-// moving through past times costs few requests.
+// MAVIR allows 60 exports an hour from one address (its HTTP 429 says so: "meghaladta az óránként megengedett mértéket
+// (60)"), and turns away quick bursts too. So requests go one at a time with a pause between them, at most LIMIT in any
+// hour; today's sheets are kept 10 minutes and a finished day is fetched whole and kept, so that moving through past
+// times costs few requests.
 import zlib from 'node:zlib';
 
 const MAVIR = 'https://www.mavir.hu/rtdwweb/webuser/chart/';
 const HUPX = 'https://labs.hupx.hu/data/v1/dam_aggregated_trading_data_15min';
-const QH = 900000, H = 3600000, GAP = 3000, RETRY = 9000, QUIET = 60000;
+const QH = 900000, H = 3600000, GAP = 8000, RETRY = 9000, QUIET = 300000;
 const UA = { 'User-Agent': 'power-flow map' };
 // chart 5229's physical-flow columns -> the map's neighbours. "UK" is MAVIR's code for Ukraine. Positive is into Hungary.
 const BORDERS = { 'HU-AT': 'AT', 'HU-SK': 'SK', 'HU-RO': 'RO', 'HU-RS': 'RS', 'HU-HR': 'HR', 'HU-SI': 'SI', 'HU-UK': 'UA' };
@@ -79,21 +80,27 @@ export function readSheet(buf) {
   return out;
 }
 
-// one MAVIR request at a time, GAP apart. A refusal is retried once; refused again, MAVIR is left alone for a minute, since
-// asking on only prolongs it.
+// one MAVIR request at a time, GAP apart, and no more than LIMIT in any hour (MAVIR's cap is 60; the margin leaves room
+// for anyone else on this address). A 429 means the hour's allowance is spent: MAVIR is left alone until the oldest
+// request of the hour is an hour old. Any other refusal is retried once, then left alone for five minutes.
+const LIMIT = 50, sent = [];
 let queue = Promise.resolve(), lastCall = 0, quietUntil = 0;
 function request(chart, from, to) {
   const url = `${MAVIR}${chart}/export?exportType=xlsx&fromTime=${from}&toTime=${to}&periodType=min&period=15`;
   const run = async () => {
     for (let i = 0; ; i++) {
       if (Date.now() < quietUntil) throw new Error(`MAVIR is refusing requests; chart ${chart} not asked`);
+      while (sent.length && Date.now() - sent[0] > H) sent.shift();
+      if (sent.length >= LIMIT) throw new Error(`MAVIR's hourly allowance is used up; chart ${chart} not asked`);
       await nap(Math.max(0, lastCall + GAP - Date.now()));
+      sent.push(Date.now());
       try {
         const r = await fetch(url, { headers: UA, signal: AbortSignal.timeout(15000) });
+        if (r.status === 429) { quietUntil = (sent[0] ?? Date.now()) + H; throw Object.assign(new Error('HTTP 429 (hourly limit)'), { final: true }); }
         if (!r.ok) throw new Error('HTTP ' + r.status);
         return readSheet(Buffer.from(await r.arrayBuffer()));
       } catch (e) {
-        if (i) { quietUntil = Date.now() + QUIET; throw new Error(`${e.message} from MAVIR chart ${chart}`); }
+        if (i || e.final) { if (!e.final) quietUntil = Date.now() + QUIET; throw new Error(`${e.message} from MAVIR chart ${chart}`); }
         await nap(RETRY);
       } finally { lastCall = Date.now(); }
     }
@@ -104,7 +111,7 @@ function request(chart, from, to) {
 }
 
 // A chart's rows covering the quarter-hours that end in (from, to]. Once a Budapest day is over, it is fetched whole (with
-// the three hours before it) and kept 6 hours; the current day is asked for as needed and kept 4 minutes.
+// the three hours before it) and kept 6 hours; the current day is asked for as needed and kept 10 minutes.
 const sheets = new Map();
 function mavir(chart, from, to, now) {
   const day = budapestDay(to - 1), start = midnight(day), next = midnight(budapestDay(start + 36 * H));
@@ -114,7 +121,7 @@ function mavir(chart, from, to, now) {
   const key = [chart, from, to].join();
   let e = sheets.get(key);
   if (!e) {
-    e = { at: now, ttl: over ? 6 * H : 4 * 60000, p: request(chart, from, to) };
+    e = { at: now, ttl: over ? 6 * H : 10 * 60000, p: request(chart, from, to) };
     e.p.catch(() => sheets.delete(key));
     sheets.set(key, e);
   }
