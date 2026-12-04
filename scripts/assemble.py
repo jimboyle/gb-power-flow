@@ -10,6 +10,13 @@ for f in sorted((R/'data').glob('geo-*.json')):
     g = json.loads(f.read_text(encoding='utf-8')); cc = g['cc']
     for z, v in g['zones'].items(): geo['zones'][z] = {**v, 'cty': cc}
     geo['cty'][cc] = {**g, 'zones': {z: {k: x for k, x in v.items() if k != 'd'} for z, v in g['zones'].items()}}   # outlines once, in GEO.zones
+# Britain's links whose far end is now on the map: that end moves to the converter station and joins its zone, so the
+# link's metered flow (Elexon) counts in both countries. [zone, country, x, y]: Nemo at Gezelle, Viking at Revsing,
+# North Sea Link at Kvilldal, projected with scripts/eu_proj.mjs
+GB_FAR = {'INTNEM': ['_BE', 'be', 81.7, 80.6], 'INTVKL': ['_DK1', 'dk', 451.5, -409.7], 'INTNSL': ['_NO2', 'no', 264.2, -844.1]}
+for c in geo['ics']:
+    f = GB_FAR.get(c['key'])
+    if f and f[1] in geo['cty']: c['far'], c['farSys'], c['x2'], c['y2'] = f
 p = p.replace('<script>/*GEO*/</script>', '<script>const GEO=' + json.dumps(geo, ensure_ascii=False, separators=(',', ':')) + ';</script>')
 p = p.replace('<script>/*CFD*/</script>', '<script>const CFD=' + (R/'data/cfd.json').read_text(encoding='utf-8') + ';</script>')
 p = p.replace('<script>/*MODEL*/</script>', '<script>' + (R/'src/ireland.js').read_text(encoding='utf-8') + '</script>' + chr(10) + '<script>' + (R/'src/france.js').read_text(encoding='utf-8') + '</script>' + chr(10) + '<script>' + (R/'src/countries.js').read_text(encoding='utf-8') + '</script>' + chr(10) + '<script>' + (R/'src/model.js').read_text(encoding='utf-8') + '</script>')

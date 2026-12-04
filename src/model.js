@@ -140,6 +140,16 @@
     const xflows = CT.resolve(C, lines, ics, zoneCty), xpipes = CT.apply(xflows, Z);
     for (const cc in C) {
       const res = C[cc], own = Object.keys(res.zones), live = own.filter(z => !Z[z].nodata);
+      // A country's published figures need not add up (Elia's total load, for one, counts local generation its by-fuel
+      // figures leave out). Close the gap as Britain's model does: a shortfall is generation not in the figures, counted as
+      // Other; a surplus is use not in them (losses, unmetered demand). Shared between zones by demand.
+      const gap = live.reduce((s, z) => { const q = Z[z]; return s + q.gen + q.embW + q.embS + q.ic - q.charge - q.demand; }, 0), dem = live.reduce((s, z) => s + Z[z].demand, 0);
+      if (dem > 0 && Math.abs(gap) > 1) {
+        for (const z of live) { const q = Z[z], k = q.demand / dem;
+          if (gap < 0) { q.gen += -gap * k; q.src[z] = (q.src[z] || 0) - gap * k; q.fuel.Other = (q.fuel.Other || 0) - gap * k; } else q.demand += gap * k; }
+        if (gap < 0) res.nat.Other = (res.nat.Other || 0) - gap;
+        if (Math.abs(gap) > 0.02 * dem && !(res.notes || []).some(n => /balance/i.test(n))) (res.notes ||= []).push(gap < 0 ? `The published figures leave ${Math.round(-gap)} MW of supply unexplained; the map counts it as other generation not in the figures.` : `Supply exceeds the published demand by ${Math.round(gap)} MW; the map counts it as demand not in the figures (losses, unmetered use).`);
+      }
       for (const z of live) { const q = Z[z]; q.net = q.gen + q.embW + q.embS + q.ic - q.charge - q.demand; }
       // flows between a country's own zones: measured where the publisher gives them, otherwise the DC approximation
       const name = z => (GC[cc] && GC[cc].zones[z] ? GC[cc].zones[z].name : z);

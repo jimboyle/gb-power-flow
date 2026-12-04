@@ -873,7 +873,7 @@ function drawLayers(){
       arrowHead(g,el('path',{d:cv.d,fill:'none'},g),c.mw,'ic'); }
     else el('path',{d:cv.d,class:'flow icflow','stroke-width':1.5/K,'stroke-dasharray':`${3/K} ${5/K}`,opacity:.5},g);
     const hit=el('path',{d:cv.d,class:'hit','stroke-width':18/K},g);
-    hit.addEventListener('mousemove',e=>showTip(e,`<b>${c.name}</b> (${c.country})`+row(c.mw>=0?'Import to GB':'Export from GB',fmt(Math.abs(c.mw)))+row('Lands in',ZN[c.zone])+(c.far?row(c.farSys==='fr'?'French end':'Irish end',ZN[c.far]):'')));
+    hit.addEventListener('mousemove',e=>showTip(e,`<b>${c.name}</b> (${c.country})`+row(c.mw>=0?'Import to GB':'Export from GB',fmt(Math.abs(c.mw)))+row('Lands in',ZN[c.zone])+(c.far?row(`${CN[c.farSys]||'Far'} end`,ZN[c.far]):'')));
     hit.addEventListener('mouseleave',hideTip);
     if(c.far){ const t=el('text',{x:cv.mx,y:cv.my-9/K,class:'iclabel','text-anchor':'middle'},gIC); t.textContent=`${c.name} ${Math.abs(c.mw)<1?'idle':fmt(Math.abs(c.mw))}`; continue; }   // both ends are on the map: label the cable
     (byC[c.country] ||= {mw:0,pts:[],land:[]}); byC[c.country].mw+=c.mw; byC[c.country].pts.push(far); byC[c.country].land.push(land);
@@ -1035,7 +1035,7 @@ function countryPanel(cc){
   document.getElementById(cc+'Head').textContent=R.live?`${name}'s supply right now`:`${name}'s supply at ${fmtT(R.time,true)}`;
   if(!F){ set(cc+'tiles',''); set(cc+'stack',''); set(cc+'keys',''); set(cc+'note',`<span class="err">No ${ADJ[cc]||name} data for this half-hour: the server did not answer (it needs <code>node server.mjs</code>).</span>`); set(cc+'ptiles',''); set(cc+'pchart',''); return; }
   const b=borderSummary(cc), lines=Object.entries(b).sort((x,y)=>Math.abs(y[1])-Math.abs(x[1])).map(([k,v])=>`${k} ${Math.abs(v)<1?'idle':fmt(Math.abs(v))+(v>0?' in':' out')}`);
-  const netIn=F.netImport??Object.values(b).reduce((s,v)=>s+v,0), tot=Object.values(F.nat).reduce((s,v)=>s+v,0)||1;
+  const netIn=Object.values(b).reduce((s,v)=>s+v,0), tot=Object.values(F.nat).reduce((s,v)=>s+v,0)||1;   // every border, Britain's links included
   const top=cc==='fr'?['Nuclear',F.nat.Nuclear||0]:Object.entries(F.nat).sort((x,y)=>y[1]-x[1])[0]||['–',0];
   set(cc+'tiles',
     tileHtml('Demand',`${(F.demand/1000).toFixed(1)} GW`,F.est?'estimated, see below':`metered, ${cc==='fr'?'RTE':F.source}`)+

@@ -82,8 +82,7 @@
       const N = C[cc].netImport; if (N == null) continue;
       const mine = chosen.filter(f => f.P === up(cc) || f.Q === up(cc)), sched = mine.filter(f => f.kind !== 'metered' && f.by === up(cc));
       if (!sched.length) continue;
-      const gbIn = -ics.filter(c => c.far && zoneCty[c.far] === cc).reduce((s, c) => s + c.mw, 0);
-      const known = mine.reduce((s, f) => s + into(f, cc), 0) + gbIn, diff = N - known, w = sched.reduce((s, f) => s + Math.abs(f.mw), 0);
+      const known = mine.reduce((s, f) => s + into(f, cc), 0), diff = N - known, w = sched.reduce((s, f) => s + Math.abs(f.mw), 0);   // N leaves out Britain's links
       for (const f of sched) { const d = w > 0 ? diff * Math.abs(f.mw) / w : diff / sched.length; f.mw += up(cc) === f.P ? d : -d; }
     }
     // 3. each figure shared between its pair's lines

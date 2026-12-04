@@ -71,7 +71,9 @@
     else for (const z of ZONES) for (const [f, v] of Object.entries(Z[z].fuel)) if (f !== 'Imports') put(f, v);
     const missing = Object.keys(REG).filter(c => !(fr.regions && fr.regions[c] && fr.regions[c].demand != null)).map(c => REG[c]);
     const late = Object.keys(REG).filter(c => fr.regions && fr.regions[c] && fr.regions[c].t).map(c => [REG[c], fr.regions[c].t]);   // regions reporting late: their latest figures
-    return { cc: 'fr', zones: Z, units, nat, demand: N.demand ?? demand, netImport: N.exchange ?? null, items, co2: N.co2 ?? null, t: fr.t, missing, late,
+    // net import over every border but Britain's (those are metered by Elexon and handled separately), as for every country
+    const gbIn = -ics.filter(c => c.farSys === 'fr').reduce((s, c) => s + (c.mw || 0), 0);
+    return { cc: 'fr', zones: Z, units, nat, demand: N.demand ?? demand, netImport: N.exchange != null ? N.exchange - gbIn : null, items, co2: N.co2 ?? null, t: fr.t, missing, late,
       metered: units.filter(u => u.met).length, unitsAt: fr.unitsAt || null, source: 'RTE', notes: [] };
   }
 
