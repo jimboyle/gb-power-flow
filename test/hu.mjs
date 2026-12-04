@@ -1,5 +1,7 @@
 // Checks Hungary's geo file and server figures against live MAVIR and HUPX data (docs/COUNTRY.md). No web server needed.
 //   node test/hu.mjs
+// It takes about three minutes and makes about seven MAVIR requests, of the 60 an hour MAVIR allows. It pauses between
+// the moments it checks, since MAVIR also turns away quick bursts.
 import fs from 'node:fs';
 import { respond } from '../server/hu.mjs';
 
@@ -8,6 +10,7 @@ const FUELS = ['Wind', 'Hydro', 'Gas', 'Nuclear', 'Solar', 'Biomass', 'Oil', 'Co
 const NEIGHBOURS = ['AT', 'SK', 'RO', 'RS', 'HR', 'SI', 'UA'];
 let failures = 0;
 const check = (ok, what) => { if (!ok) { failures++; console.log('  FAIL:', what); } };
+const pause = () => new Promise(r => setTimeout(r, 60000));
 const sum = o => Object.values(o).reduce((s, v) => s + v, 0);
 const stamp = ms => new Date(ms).toISOString().slice(0, 16) + 'Z';
 
@@ -73,9 +76,11 @@ check(a === b, 'two calls for the same moment share one fetch');
 a.catch(() => {}); b.catch(() => {});
 const live = await run('Live', null);
 if (live) check(Date.now() - live.t < 3 * H, 'live figures are recent');
+await pause();
 await run('30 hours ago', Date.now() - 30 * H);
+await pause();
 try { await respond(Date.parse('2010-06-01T12:00:00Z')); check(false, 'a time with no data should throw'); }
-catch (e) { console.log(`\nA time with no data: ${e.code} ${e.message}`); check(e.code === 502, 'no data gives 502'); }
+catch (e) { console.log(`\nA time with no data: ${e.code} ${e.message}`); check(e.code === 502 && e.message.startsWith('no MAVIR'), 'no data gives 502, and not because MAVIR refused'); }
 
 console.log(failures ? `\n${failures} check(s) FAILED` : '\nAll checks passed');
 process.exitCode = failures ? 1 : 0;

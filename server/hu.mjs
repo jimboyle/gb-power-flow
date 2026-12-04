@@ -167,7 +167,8 @@ async function build(asked, now) {
 
   // storage is published a day at a time, so it is only asked for before today
   let storage = null;
-  if (end <= midnight(budapestDay(now))) {
+  const dayOver = end <= midnight(budapestDay(now));
+  if (dayOver) {
     const s = await mavir(22361, from, to, now).then(x => x.get(end), e => { failed.push(e.message); return null; });
     if (s && num(s[CHARGE]) !== null && num(s[DISCHARGE]) !== null) storage = s;
   }
@@ -192,7 +193,7 @@ async function build(asked, now) {
     : 'MAVIR gives no figure for solar behind the meter at this time, so neither solar nor demand includes it.');
   notes.push('Storage output is MAVIR\'s power-plant total less its listed fuels: it publishes no storage column there.');
   notes.push(storage ? 'Storage charging is MAVIR\'s measured figure and is taken out of its load to give demand.'
-    : 'MAVIR publishes storage charging only after the day ends, so none is shown and demand includes it.');
+    : `${dayOver ? 'MAVIR gives no measured storage charging for this time' : 'MAVIR publishes storage charging only after the day ends'}, so none is shown and demand includes it.`);
   const gap = Math.round(Object.values(gen).reduce((s, v) => s + v, 0) - charge - demand + netImport);
   if (Math.abs(gap) > 0.05 * demand) notes.push(`These figures do not balance: supply less demand is ${gap} MW (${(100 * gap / demand).toFixed(1)}% of demand), the difference between MAVIR's load and border publications.`);
   if (!prices.length) notes.push('No day-ahead price from HUPX for this time (its open feed holds only recent weeks, or the request failed).');
