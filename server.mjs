@@ -1,6 +1,7 @@
 // node server.mjs   -> http://localhost:5190     (no dependencies; Node 18+)
 // Serves the page and relays EirGrid's dashboard feed, which sends no CORS headers, so a browser can't read it directly.
 import http from 'node:http';
+import https from 'node:https';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -63,16 +64,88 @@ async function eirgrid(date) {
   return { date, fetchedAt: v.at || null, ...v.data };
 }
 
-// --- France: RTE (ODRÉ open data) + Nord Pool day-ahead prices ---
+// --- France: everything from RTE. Regional and national figures from its open-data portal (ODRÉ); day-ahead prices from its
+// éCO2mix market feed; imbalance prices and hourly output per unit from its services portal.
 const REGIONS12 = ['11', '24', '27', '28', '32', '44', '52', '53', '75', '76', '84', '93'];
 const REG_FIELDS = { consommation: 'demand', nucleaire: 'nuclear', thermique: 'thermal', eolien: 'wind', solaire: 'solar', hydraulique: 'hydro', bioenergies: 'bio', pompage: 'pumping', stockage_batterie: 'battCharge', destockage_batterie: 'battDischarge', ech_physiques: 'exchange' };
 const NAT_FIELDS = { consommation: 'demand', nucleaire: 'nuclear', gaz: 'gas', fioul: 'oil', charbon: 'coal', eolien: 'wind', eolien_offshore: 'windOffshore', solaire: 'solar', hydraulique: 'hydro', pompage: 'pumping', bioenergies: 'bio', stockage_batterie: 'battCharge', destockage_batterie: 'battDischarge', ech_physiques: 'exchange', taux_co2: 'co2' };
 const NAT_BORDERS = { GB: 'ech_comm_angleterre', ES: 'ech_comm_espagne', IT: 'ech_comm_italie', CH: 'ech_comm_suisse', DE_BE: 'ech_comm_allemagne_belgique' };
 const ODR = 'https://odre.opendatasoft.com/api/explore/v2.1/catalog/datasets/';
-const NP_URL = d => `https://dataportal-api.nordpoolgroup.com/api/DayAheadPrices?date=${d}&market=DayAhead&deliveryArea=FR&currency=EUR`;
+const RTE_MARKET = 'https://eco2mix.rte-france.com/curves/getDonneesMarche', RTE_OPEN = 'https://www.services-rte.com/cms/open_data/v1';
+const RTE_UNITS_PAGE = 'https://www.services-rte.com/en/view-data-published-by-rte/generation-achieved-by-unit.html';
 const num = v => (typeof v == 'number' && Number.isFinite(v)) ? v : null;
 const iso = t => new Date(t).toISOString().slice(0, 19) + 'Z';
 const parisDay = ms => new Date(ms).toLocaleDateString('sv-SE', { timeZone: 'Europe/Paris' });
+const frDate = day => `${day.slice(8)}/${day.slice(5, 7)}/${day.slice(0, 4)}`;   // 2026-12-04 -> 04/12/2026, as RTE's feeds want
+const parisFmt = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Paris', hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
+const parisOffset = t => { const p = Object.fromEntries(parisFmt.formatToParts(new Date(t)).map(x => [x.type, x.value])); return Date.UTC(+p.year, p.month - 1, +p.day, +p.hour, +p.minute) - Math.floor(t / 60000) * 60000; };
+const parisMidnight = day => { const w = Date.parse(day + 'T00:00:00Z'); return w - parisOffset(w - parisOffset(w)); };
+// Plain https, not fetch: RTE's services portal answers 500 to the browser-style headers fetch adds (sec-fetch-mode and others)
+function rteGet(url, kind = 'json') {
+  return new Promise((resolve, reject) => {
+    const req = https.get(url, { headers: { 'User-Agent': 'Mozilla/5.0 (power-flow map)', Accept: kind === 'json' ? 'application/json' : '*/*' }, timeout: 20000 }, res => {
+      let body = ''; res.setEncoding('utf8'); res.on('data', d => body += d);
+      res.on('end', () => { if (res.statusCode !== 200) return reject(new Error('HTTP ' + res.statusCode));
+        try { resolve(kind === 'json' ? JSON.parse(body) : body); } catch (e) { reject(e); } });
+    });
+    req.on('timeout', () => req.destroy(new Error('timed out'))); req.on('error', reject);
+  });
+}
+// One cache for every per-day RTE request: kept for good once the day is two days past, 20 minutes otherwise, 5 minutes if it failed
+const rteDays = new Map();
+function perDay(key, day, fn) {
+  const e = rteDays.get(key);
+  if (e && (e.forever || Date.now() - e.at < e.ttl)) return e.p;
+  const p = fn().catch(() => null);
+  rteDays.set(key, { at: Date.now(), ttl: 5 * 60000, p, ...(e && e.last ? { last: e.last } : {}) });
+  p.then(v => { if (v) rteDays.set(key, { at: Date.now(), forever: day < parisDay(Date.now() - 2 * 864e5), ttl: 20 * 60000, p, last: v }); });
+  return p;
+}
+// Day-ahead prices: 15-minute periods from Paris midnight (96 a day; 92 or 100 when the clocks change)
+const dayAhead = day => perDay('da|' + day, day, async () => {
+  const x = await rteGet(`${RTE_MARKET}?dateDeb=${frDate(day)}&dateFin=${frDate(day)}&mode=NORM`, 'text');
+  const m = new RegExp(`<donneesMarche date='${day}'>[\\s\\S]*?perimetre='FR'[^>]*>([\\s\\S]*?)</type>`).exec(x); if (!m) return null;
+  const t0 = parisMidnight(day), out = [];
+  for (const v of m[1].matchAll(/periode='(\d+)'>([^<]*)</g)) if (v[2].trim() !== '') out.push([t0 + 900000 * +v[1], Number(v[2])]);
+  return out.length ? out : null;
+});
+// Imbalance prices (prix de règlement des écarts): for being long (positive) and short (negative), 15 minutes
+const imbalance = day => perDay('imb|' + day, day, async () => {
+  const next = parisDay(parisMidnight(day) + 30 * 36e5);
+  const j = await rteGet(`${RTE_OPEN}/imbalances/table?startDate=${frDate(day)}&endDate=${frDate(next)}`);
+  const out = (j.values || []).map(r => [Date.parse(r.date), num(Number(r.positiveImbalance)), num(Number(r.negativeImbalance))]).filter(r => parisDay(r[0]) === day && (r[1] != null || r[2] != null));
+  return out.length ? out : null;
+});
+// Hourly output per unit: the list of units comes from RTE's own page, one request per unit per day
+let rteList = null, rteListAt = 0;
+async function unitList() {
+  if (rteList && Date.now() - rteListAt < 864e5) return rteList;
+  try { const h = (await rteGet(RTE_UNITS_PAGE, 'text')).replace(/&#034;/g, '"');
+    const l = [...new Set([...h.matchAll(/"unit_eic_code":"([^"]+)"/g)].map(m => m[1]))]; if (l.length) { rteList = l; rteListAt = Date.now(); } } catch (e) { console.warn('RTE unit list:', e.message); }
+  return rteList || [];
+}
+const unitDay = (eic, day) => perDay(`u|${eic}|${day}`, day, async () => {
+  const j = await rteGet(`${RTE_OPEN}/actual_generation_by_group?date=${frDate(day)}&unit_eic_code=${eic}`);
+  return (j.values || []).map(r => [Date.parse(r.date), Number(r.group)]).filter(r => Number.isFinite(r[1]));
+});
+async function pool(items, n, fn) { const q = [...items]; await Promise.all(Array.from({ length: n }, async () => { for (let x; (x = q.shift()) !== undefined;) await fn(x); })); }
+// Each unit's output for the hour containing t (the latest hour at most two hours before it). The first request for a day waits
+// for the fetch (about 7 s for 171 units); later ones use what is cached and refresh it behind.
+async function unitsAt(t) {
+  const list = await unitList(), days = [...new Set([parisDay(t), parisDay(t - 3 * 36e5)])];
+  const keys = list.flatMap(e => days.map(d => [e, d]));
+  const fresh = keys.every(([e, d]) => rteDays.has(`u|${e}|${d}`));
+  const run = pool(keys, 6, ([e, d]) => unitDay(e, d));
+  if (!fresh) await Promise.race([run, sleep(15000)]);
+  const units = {}; let at = 0;
+  for (const e of list) {
+    let best = null;
+    for (const d of days) { const c = rteDays.get(`u|${e}|${d}`), rows = c && c.last; if (!rows) continue;
+      for (const r of rows) if (r[0] <= t && t - r[0] < 2 * 36e5 && (!best || r[0] > best[0])) best = r; }
+    if (best) { units[e] = best[1]; at = Math.max(at, best[0]); }
+  }
+  return { units, unitsAt: at || null };
+}
 
 async function odrFetch(url) {   // retry a failed ODRÉ request twice, 1.5s apart
   let why = 'no rows';
@@ -112,11 +185,15 @@ async function france(t) {
   const natRows = await odrFetch(natUrl);
   const nat = natRows[0] || null;
 
-  // prices: Paris dates from 2 days before to 1 day after the chosen quarter-hour
+  // prices: Paris dates from 2 days before to 1 day after the chosen quarter-hour; units: the hour containing it
   const startMs = chosenMs - 50 * 36e5, endMs = chosenMs + 26 * 36e5;
   const priceDates = []; for (let d = -2; d <= 1; d++) priceDates.push(parisDay(chosenMs + d * 864e5));
-  const priceEntries = await Promise.all(priceDates.map(d => npDate(d).then(x => x || [])));
-  const prices = priceEntries.flat().filter(([ms]) => ms >= startMs && ms <= endMs).sort((a, b) => a[0] - b[0]);
+  const [daRows, imbRows, u] = await Promise.all([
+    Promise.all(priceDates.map(d => dayAhead(d).then(x => x || []))),
+    Promise.all(priceDates.slice(0, 3).map(d => imbalance(d).then(x => x || []))),
+    unitsAt(chosenMs).catch(e => { console.warn('RTE units:', e.message); return { units: {}, unitsAt: null }; })]);
+  const inWin = r => r[0] >= startMs && r[0] <= endMs, byT = (a, b) => a[0] - b[0];
+  const prices = daRows.flat().filter(inWin).sort(byT), imbalances = imbRows.flat().filter(inWin).sort(byT);
 
   const regions = {};
   for (const row of chosenRows) {
@@ -134,27 +211,10 @@ async function france(t) {
     national.borders = {};
     for (const [dst, src] of Object.entries(NAT_BORDERS)) national.borders[dst] = num(nat[src]);
   }
-  return { t: chosenMs, regions, national, prices };
+  return { t: chosenMs, regions, national, prices, imbalances, units: u.units, unitsAt: u.unitsAt };
 }
 
-function npDate(date) {   // cache a Paris date: forever if older than yesterday, else 30 min; 10 min if empty/failed
-  const e = npDates.get(date);
-  if (e && (e.forever || Date.now() - e.at < e.ttl)) return e.p;
-  const p = npFetch(date).catch(() => null);
-  npDates.set(date, { at: Date.now(), forever: false, ttl: 10 * 60000, p });
-  p.then(rows => { if (rows) npDates.set(date, { at: Date.now(), forever: date < parisDay(Date.now() - 864e5), ttl: 30 * 60000, p }); });
-  return p;
-}
-async function npFetch(date) {
-  const r = await fetch(NP_URL(date), { headers: { 'User-Agent': 'Mozilla/5.0 (power-flow map)' }, signal: AbortSignal.timeout(20000) });
-  if (!r.ok) return null;
-  const entries = (await r.json())?.multiAreaEntries || [];
-  const out = [];
-  for (const e of entries) { const v = e.entryPerArea?.FR; if (v != null) out.push([Date.parse(e.deliveryStart), v]); }
-  return out.length ? out : null;
-}
-
-const frCache = new Map(), npDates = new Map();
+const frCache = new Map();
 async function franceResponse(t) {
   const key = t == null ? 'live' : String(Math.floor(t / 900000) * 900000);
   const e = frCache.get(key);

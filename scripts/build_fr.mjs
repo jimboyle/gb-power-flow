@@ -12,6 +12,12 @@ import { fileURLToPath } from 'node:url';
 import { ll, pathOf, geoRings, labelPoint } from './eu_proj.mjs';
 import { CRS, input } from './reproject_eu.mjs';
 
+async function inputText(name, url) {   // like input(), for pages that are not JSON
+  const f = path.join(ROOT, 'inputs', 'eu', name);
+  if (!fs.existsSync(f)) { fs.mkdirSync(path.dirname(f), { recursive: true }); const r = await fetch(url, { headers: { 'User-Agent': 'Mozilla/5.0 (power-flow map build)' } }); if (!r.ok) throw new Error(`${r.status} ${url}`); fs.writeFileSync(f, await r.text()); }
+  return fs.readFileSync(f, 'utf8');
+}
+
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const ODRE = 'https://odre.opendatasoft.com/api/explore/v2.1/catalog/datasets/registre-national-installation-production-stockage-electricite-agrege';
 const GISCO = 'https://gisco-services.ec.europa.eu/distribution/v2';
@@ -90,6 +96,23 @@ async function main() {
       ...(off && land ? [land[0], land[1], r.commune] : [])]);
   });
   geo.frUnits = out;
+
+  // ---- RTE's metered units (hourly output, published per unit): link each to a station in the register, by EIC code where the
+  // register lists the unit, otherwise by site name (the register often lists a plant once, RTE each of its units)
+  const page = await inputText('../fr/rte_units.html', 'https://www.services-rte.com/en/view-data-published-by-rte/generation-achieved-by-unit.html');
+  const rte = [...new Map([...page.replace(/&#034;/g, '"').matchAll(/\{"unit_eic_code":"([^"]+)","name":"([^"]+)","production_type":"([^"]+)"\}/g)].map(m => [m[1], { eic: m[1], name: m[2], type: m[3] }])).values()];
+  const rteClass = t => /Nuclear/.test(t) ? 'nuclear' : /Fossil|Other/.test(t) ? 'thermal' : /Hydro/.test(t) ? 'hydro' : /Wind/.test(t) ? 'wind' : /Biomass/.test(t) ? 'bio' : null;
+  const norm = x => (x || '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/\b(centrale|nucleaire|hydraulique|thermique|wind farm|ferme|eolienne|groupe|tranche|tac|tg|cc|cycle|combine)\b/g, '').replace(/[^a-z]/g, '');
+  const byId = new Map(out.map(u => [u[0], u])), regRows = new Map(units.map(r => [r.codeeicresourceobject, r]));
+  geo.frRte = {}; const unlinked = [];
+  for (const r of rte) {
+    if (byId.has(r.eic)) { geo.frRte[r.eic] = r.eic; continue; }
+    const key = norm(r.name.replace(/\s+(\d+|[IVX]+|[A-Z])$/, '').replace(/\s+(\d+|[IVX]+)$/, '')), cls = rteClass(r.type);
+    const cand = out.filter(u => u[7] === cls && (norm(u[5]) === key || norm(u[5]).startsWith(key) || key.startsWith(norm(u[5])) || norm(regRows.get(u[0])?.commune) === key));
+    if (cand.length) geo.frRte[r.eic] = cand.sort((a, b) => b[6] - a[6])[0][0]; else unlinked.push(r);
+  }
+  console.log(`RTE metered units: ${rte.length}, linked to stations ${Object.keys(geo.frRte).length}`);
+  for (const r of unlinked) console.log('  not linked:', r.name, r.type, r.eic);
 
   // ---- installed capacity of every size, by region and fuel class: the denominators for sharing out RTE's regional totals
   const caps = await input('../fr/captotals.json', `${ODRE}/records?select=coderegion,codefiliere,sum(puismaxinstallee)%20as%20kw&group_by=coderegion,codefiliere&where=${enc('regime="En service"')}&limit=300`);

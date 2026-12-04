@@ -31,20 +31,27 @@
       if (fuel === 'Wind' && N.wind != null && N.windOffshore != null) return off ? pos(N.windOffshore) / (capBy['Wind-off'] || 1) : pos(N.wind - N.windOffshore) / Math.max(1, (capBy.Wind || 1));
       return 1; };
     const byZone = {}; for (const u of geo.frUnits) (byZone[u[3]] ||= []).push(u);
+    // RTE's metered output for the hour, per unit, added up per station in the register (several units can share one entry)
+    const meas = {}; for (const [eic, mw] of Object.entries(fr.units || {})) { const id = geo.frRte && geo.frRte[eic]; if (id) meas[id] = (meas[id] || 0) + mw; }
     for (const [code, z] of Object.entries(REG)) {
       const R = fr.regions && fr.regions[code];
       if (!R || R.demand == null) { Z[z] = emptyZone(true); continue; }
       const cap = (geo.frCap && geo.frCap[z]) || {}, list = byZone[z] || [];
       for (const [cls, field] of Object.entries(FIELD)) {
         const total = pos(R[field]); if (!total) continue;
-        const mine = list.filter(u => u[7] === cls).map(u => ({ u, w: u[6] * lf(u[4], u[8] != null) }));
-        const drawnCap = mine.reduce((s, x) => s + x.u[6], 0), undrawnW = Math.max(0, (cap[cls] || 0) - drawnCap) * (cls === 'thermal' ? lf('Gas') : 1);
+        const all = list.filter(u => u[7] === cls), metered = all.filter(u => meas[u[0]] != null), mine = all.filter(u => meas[u[0]] == null).map(u => ({ u, w: u[6] * lf(u[4], u[8] != null) }));
+        const unit = (u, mw, raw, est) => { units.push({ u: u[0], v: raw, mw, z, x: u[1], y: u[2], lx: u[8] ?? undefined, ly: u[9] ?? undefined, land: u[10], fuel: u[4], name: u[5], cap: u[6], fr: 1, est, rte: est ? 0 : 1, hour: fr.unitsAt }); add(z, u[4], mw); };
+        // RTE's metered units first: their hourly output, scaled down only if together they exceed the region's 15-minute total
+        const sumM = metered.reduce((s, u) => s + pos(meas[u[0]]), 0), k = sumM > total ? total / sumM : 1;
+        for (const u of metered) if (meas[u[0]] > 0.05) unit(u, meas[u[0]] * k, meas[u[0]], 0);
+        // what is left is shared between the other stations by capacity, weighted by how hard their kind of plant runs nationally
+        const left = total - sumM * k;
+        const drawnCap = mine.reduce((s, x) => s + x.u[6], 0), undrawnW = Math.max(0, (cap[cls] || 0) - drawnCap - metered.reduce((s, u) => s + u[6], 0)) * (cls === 'thermal' ? lf('Gas') : 1);
         const W = mine.reduce((s, x) => s + x.w, 0) + undrawnW;
-        let given = 0;
+        let given = sumM * k;
         for (const { u, w } of mine) {
-          const mw = W > 0 ? total * w / W : total / mine.length; if (!(mw > 0.05)) continue; given += mw;
-          units.push({ u: u[0], v: mw, mw, z, x: u[1], y: u[2], lx: u[8] ?? undefined, ly: u[9] ?? undefined, land: u[10], fuel: u[4], name: u[5], cap: u[6], fr: 1, est: 1 });
-          add(z, u[4], mw);
+          const mw = W > 0 ? left * w / W : left / mine.length; if (!(mw > 0.05)) continue; given += mw;
+          unit(u, mw, mw, 1);
         }
         const rest = total - given;
         if (rest > 0.5) add(z, UNDRAWN[cls], rest, cls === 'wind' ? 'embW' : cls === 'solar' ? 'embS' : 'gen');
@@ -72,19 +79,23 @@
     else for (const z of ZONES) for (const [f, v] of Object.entries(Z[z].fuel)) if (f !== 'Imports') put(f, v);
     const missing = Object.keys(REG).filter(c => !(fr.regions && fr.regions[c] && fr.regions[c].demand != null)).map(c => REG[c]);
     const late = Object.keys(REG).filter(c => fr.regions && fr.regions[c] && fr.regions[c].t).map(c => [REG[c], fr.regions[c].t]);   // regions reporting late: their latest figures
-    return { zones: Z, units, nat, demand: N.demand ?? demand, icNet: phys ?? gbIn + sumS, gbIn, borders, sched, co2: N.co2 ?? null, t: fr.t, missing, late };
+    return { zones: Z, units, nat, demand: N.demand ?? demand, icNet: phys ?? gbIn + sumS, gbIn, borders, sched, co2: N.co2 ?? null, t: fr.t, missing, late,
+      metered: units.filter(u => u.rte).length, unitsAt: fr.unitsAt || null };
   }
 
   // ---------- loading (browser): one request to the local server, which fetches and caches RTE and Nord Pool
-  const DA = new Map();   // quarter-hour start (ms) -> €/MWh
+  // quarter-hour start (ms) -> €/MWh: day-ahead; imbalance for those short of their contracts, and for those long
+  const DA = new Map(), IMB = new Map(), IMBL = new Map();
   async function load(t, live) {
     const r = await fetch(live ? 'api/fr' : `api/fr?t=${Math.round(t)}`, { signal: AbortSignal.timeout ? AbortSignal.timeout(30000) : undefined });
     if (!r.ok) throw new Error(r.status + ' api/fr');
     const d = await r.json();
     for (const [s, p] of d.prices || []) DA.set(s, p);
+    for (const [s, long, short] of d.imbalances || []) { if (short != null) IMB.set(s, short); if (long != null) IMBL.set(s, long); }
     return d;
   }
-  const priceAt = t => { const v = [DA.get(t), DA.get(t + 900000)].filter(x => x != null); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; };   // half-hour from two quarters
-  const api = { REG, ZONES, ALL, LINKS, compute, emptyZone, load, DA, priceAt };
+  const halfHour = (m, t) => { const v = [m.get(t), m.get(t + 900000)].filter(x => x != null); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; };   // from two quarters
+  const priceAt = t => halfHour(DA, t), imbAt = t => halfHour(IMB, t), imbLongAt = t => halfHour(IMBL, t);
+  const api = { REG, ZONES, ALL, LINKS, compute, emptyZone, load, DA, IMB, priceAt, imbAt, imbLongAt };
   if (typeof module !== 'undefined') module.exports = api; else root.FRGrid = api;
 })(this);
