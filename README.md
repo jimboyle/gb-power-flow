@@ -56,6 +56,7 @@ The rest of this file describes the original British map.
 
 - Animated flows between the 14 DNO areas, and across each interconnector.
 - Regions can be coloured by export/import balance, by the carbon intensity of their supply, or by their share of the selected region's supply.
+- Moving dots: a switch beside the map. It starts off when the device asks for reduced motion (for example Windows with animation effects off), and the choice is remembered in the browser.
 - Zoom and pan: mouse wheel, double-click, drag, pinch on touch screens, the + / − / ⤢ buttons, or the + − 0 keys. Lines, dots and text keep their on-screen size, and stations are named once zoomed in.
 - Prices: wholesale market index and imbalance (cash-out) price for the half-hour, with a 48-hour chart (click it to jump to that time).
 - Price units: switch between p/kWh (as on a household bill; the default) and £/MWh (as traded) from the header. The choice is remembered in the browser.

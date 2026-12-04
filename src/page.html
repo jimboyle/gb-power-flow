@@ -86,6 +86,7 @@ main{display:grid;grid-template-columns:minmax(0,1fr) 380px;gap:0;min-height:cal
 .hide-labels .flabel{display:none}
 .hide-plants .plabel{display:none}
 .hide-bal .balmark{display:none}
+.hide-dots .flowanim{display:none}
 .balmark{cursor:default}
 .balmark path{fill:var(--text-primary);stroke:var(--surface-1);stroke-linejoin:round}
 .balleader{stroke:var(--text-primary);opacity:.7}
@@ -110,11 +111,14 @@ main{display:grid;grid-template-columns:minmax(0,1fr) 380px;gap:0;min-height:cal
 #tip b{font-weight:600}
 #tip .r{display:flex;justify-content:space-between;gap:14px;color:var(--text-secondary)}
 #tip .r span:last-child{color:var(--text-primary);font-variant-numeric:tabular-nums}
-.legend{position:absolute;left:12px;bottom:12px;background:var(--surface-1);background:color-mix(in srgb,var(--surface-1) 92%,transparent);border:1px solid var(--border);border-radius:8px;padding:9px 11px;font-size:12px;color:var(--text-secondary);max-width:250px}
+/* controls and legend share the left edge: the legend takes what height is left and scrolls, so it never covers a control */
+.leftcol{position:absolute;left:12px;top:12px;bottom:12px;display:flex;flex-direction:column;align-items:flex-start;gap:8px;pointer-events:none}
+.leftcol>*{pointer-events:auto}
+.legend{margin-top:auto;min-height:0;overflow-y:auto;scrollbar-width:thin;background:var(--surface-1);background:color-mix(in srgb,var(--surface-1) 92%,transparent);border:1px solid var(--border);border-radius:8px;padding:9px 11px;font-size:12px;color:var(--text-secondary);max-width:250px}
 .legend .ramp{height:10px;border-radius:3px;background:linear-gradient(90deg,var(--div-neg),var(--div-mid),var(--div-pos));margin:4px 0 2px}
 .legend .ends{display:flex;justify-content:space-between;font-size:11px}
 .legend .row{display:flex;align-items:center;gap:6px;margin-top:6px}
-.toggles{position:absolute;left:12px;top:12px;display:flex;flex-direction:column;gap:6px;background:var(--surface-1);background:color-mix(in srgb,var(--surface-1) 92%,transparent);border:1px solid var(--border);border-radius:8px;padding:8px 10px;font-size:12.5px}
+.toggles{flex:none;display:flex;flex-direction:column;gap:6px;background:var(--surface-1);background:color-mix(in srgb,var(--surface-1) 92%,transparent);border:1px solid var(--border);border-radius:8px;padding:8px 10px;font-size:12.5px}
 .toggles label{display:flex;gap:6px;align-items:center;cursor:pointer;color:var(--text-secondary)}
 aside{background:var(--surface-1);border-left:1px solid var(--border);padding:16px 18px;overflow:auto;max-height:calc(100vh - 54px)}
 @media (max-width:900px){aside{max-height:none;border-left:0;border-top:1px solid var(--border)}}
@@ -138,8 +142,7 @@ h3{font-size:12.5px;margin:12px 0 4px;color:var(--text-secondary);font-weight:60
 .hint{color:var(--text-muted);font-size:12.5px}
 @media (max-width:600px){header{padding:10px 12px;gap:4px 10px}h1{font-size:16px}header .sub{display:none}.status{margin-left:0;width:100%}.long{display:none}#stamp{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1;min-width:0}.tctl{width:100%}
 .viewctl{flex-basis:100%}.landnote{max-width:none}
-.toggles,.legend{position:static;max-width:none;margin:8px 10px;border-radius:8px}.toggles{flex-direction:row;flex-wrap:wrap;gap:6px 14px}.toggles .mode{flex-basis:100%}#map{height:auto;min-height:0;aspect-ratio:1050/1305}}
-@media (prefers-reduced-motion: reduce){.flowanim{display:none}}
+.leftcol{display:contents}.toggles,.legend{max-width:none;margin:8px 10px;border-radius:8px}.toggles{flex-direction:row;flex-wrap:wrap;gap:6px 14px}.toggles .mode{flex-basis:100%}#map{height:auto;min-height:0;aspect-ratio:1050/1305}}
 .tctl{display:inline-flex;gap:6px;align-items:center}
 .tctl button{min-width:34px}
 .unitctl{display:inline-flex;margin-left:8px}.unitctl button{border-radius:0;min-width:0;padding-left:8px;padding-right:8px}.unitctl button:first-child{border-radius:6px 0 0 6px}.unitctl button:last-child{border-radius:0 6px 6px 0;border-left:none}.unitctl button.on{background:var(--text-primary);color:var(--surface-1);border-color:var(--text-primary)}
@@ -171,12 +174,14 @@ a{color:var(--div-neg)}
     <div id="land3d" hidden></div>
     <svg id="map" role="img" aria-label="Map of Britain and Ireland showing estimated power flows between regions"></svg>
     <div class="zoomctl" role="group" aria-label="Map zoom"><button type="button" id="zin" aria-label="Zoom in" title="Zoom in (+)">+</button><button type="button" id="zout" aria-label="Zoom out" title="Zoom out (−)">−</button><button type="button" id="zreset" aria-label="Reset view" title="Reset view (0)" style="font-size:15px">⤢</button></div>
+    <div class="leftcol">
     <div class="toggles">
       <div class="viewctl" role="group" aria-label="Map view"><button type="button" data-v="flows" class="on" aria-pressed="true">Flows</button><button type="button" data-v="land" aria-pressed="false" title="Surplus as hills, shortfall as valleys">Landscape</button></div>
       <div class="flowopts">
       <label><input type="checkbox" id="tPlants" checked> Power stations</label>
       <label><input type="checkbox" id="tLabels" checked> Flow values</label>
       <label><input type="checkbox" id="tBal" checked> £ payments</label>
+      <label title="Starts off if your device asks for reduced motion"><input type="checkbox" id="tDots" checked> Moving dots</label>
       <div class="mode"><b>Colour regions by</b>
         <label><input type="radio" name="mode" value="balance" checked> Export / import</label>
         <label><input type="radio" name="mode" value="carbon"> Carbon intensity</label>
@@ -207,6 +212,7 @@ a{color:var(--div-neg)}
       <div class="row"><svg width="34" height="20" viewBox="-10 -10 20 20"><g transform="rotate(90)"><path d="M0,-9 L8.1,-1.8 L2.4,-1.8 L2.4,9 L-2.4,9 L-2.4,-1.8 L-8.1,-1.8 Z" fill="var(--text-primary)"/></g></svg>on an interconnector: paid abroad (pointing out) or received (pointing in)</div>
       <div class="row" style="padding-left:40px">size = total £ paid in one half-hour (Britain only)</div>
       </div>
+    </div>
     </div>
     <div id="tip"></div>
   </div>
@@ -970,6 +976,12 @@ document.getElementById('tPlants').onchange=e=>{ svg.classList.toggle('hide-plan
 function setUnit(u){ UNIT=u; try{ localStorage.setItem('gbpf-unit',u); }catch(e){} document.querySelectorAll('.unitctl button').forEach(b=>{ b.classList.toggle('on',b.dataset.u===u); b.setAttribute('aria-pressed',b.dataset.u===u); }); if(R){ irelandPanel(); if(PRICES){ pricePanel(); moneyPanel(); } } }
 document.querySelectorAll('.unitctl button').forEach(b=>b.onclick=()=>setUnit(b.dataset.u)); setUnit(UNIT);
 document.getElementById('tBal').onchange=e=>svg.classList.toggle('hide-bal',!e.target.checked);
+// the moving dots follow the system's reduced-motion setting until the visitor chooses for themselves
+const calm=matchMedia('(prefers-reduced-motion: reduce)'), tDots=document.getElementById('tDots');
+let DOTS=null; try{ DOTS=localStorage.getItem('gbpf-dots'); }catch(e){}
+function showDots(){ const on=DOTS==null?!calm.matches:DOTS==='on'; tDots.checked=on; svg.classList.toggle('hide-dots',!on); }
+tDots.onchange=e=>{ DOTS=e.target.checked?'on':'off'; try{ localStorage.setItem('gbpf-dots',DOTS); }catch(err){} showDots(); };
+calm.addEventListener('change',showDots); showDots();
 document.getElementById('tLabels').onchange=e=>svg.classList.toggle('hide-labels',!e.target.checked);
 svg.addEventListener('click',e=>{ if(!e.target.closest('.plant,.balmark')) hideTip(); });
 const fromHash=Object.keys(SLUG).find(k=>SLUG[k]===location.hash.slice(1));
