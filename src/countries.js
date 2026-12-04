@@ -72,7 +72,9 @@
     const chosen = [];
     for (const [key, list] of pairs) {
       if (!list.length) continue;
-      const score = f => (f.kind === 'metered' ? 4 : 0) + (f.p || f.q ? 2 : 0) + (f.by === f.P ? 1 : 0);
+      // zone detail only counts on a side that has more than one zone (Germany's four control areas, Norway's five zones)
+      const many = C2 => Object.values(zoneCty).filter(c => up(c) === C2).length > 1;
+      const score = f => (f.kind === 'metered' ? 4 : 0) + ((f.p && many(f.P)) || (f.q && many(f.Q)) ? 2 : 0) + (f.by === f.P ? 1 : 0);
       const best = Math.max(...list.map(score)), pick = list.filter(f => score(f) === best && f.by === list.find(g => score(g) === best).by);
       chosen.push(...pick);
     }
@@ -89,11 +91,13 @@
     const out = [];
     for (const f of chosen) {
       // orient every line of this pair as P-side zone -> Q-side (zone, or country if Q is not on the map)
-      const ls = lines.map(l => { const L = up(l.cty), T = ctyOf(l.to);
+      const all = lines.map(l => { const L = up(l.cty), T = ctyOf(l.to);
         if (L === f.P && T === f.Q) return { line: l, pz: l.zone, qz: l.to.startsWith('_') ? l.to : null };
         if (L === f.Q && T === f.P) return { line: l, pz: l.to.startsWith('_') ? l.to : null, qz: l.zone };
-        return null; }).filter(Boolean)
-        .filter(o => (!f.p || !o.pz || o.pz === f.p) && (!f.q || !o.qz || o.qz === f.q));
+        return null; }).filter(Boolean);
+      let ls = all.filter(o => (!f.p || !o.pz || o.pz === f.p) && (!f.q || !o.qz || o.qz === f.q));
+      // the figure names a zone no line of this border reaches: draw it on the border's lines, but book it to that zone
+      if (!ls.length) ls = all.map(o => ({ ...o, pz: f.p || o.pz, qz: f.q || o.qz }));
       const S = ls.reduce((s, o) => s + (o.line.share ?? 1), 0);
       for (const o of ls) out.push({ line: o.line, a: o.pz, A: f.P, b: o.qz, B: f.Q, mw: f.mw * (o.line.share ?? 1) / (S || 1), kind: f.kind });
     }
