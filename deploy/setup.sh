@@ -49,9 +49,14 @@ case $NODE in /root/*|/home/*) stop "node is installed under a home folder ($NOD
 [ $had_caddy = yes ] || DEBIAN_FRONTEND=noninteractive apt-get install -y -qq caddy
 
 # ---- the app
-install -d -m 755 "$APP" "$APP/data"
+install -d -m 755 "$APP" "$APP/data" "$APP/server"
 for f in index.html server.mjs LICENSE preview.png data/pop.json; do
   install -m 644 "$SRC/$f" "$APP/$f"
+done
+# one module per country (server/<cc>.mjs), and the station tables some of them read at run time (data/geo-<cc>.json)
+rm -f "$APP"/server/*.mjs "$APP"/data/geo-*.json
+for f in "$SRC"/server/*.mjs "$SRC"/data/geo-*.json; do
+  if [ -f "$f" ]; then install -m 644 "$f" "$APP/${f#"$SRC"/}"; fi
 done
 
 cat > "$UNIT" <<EOF

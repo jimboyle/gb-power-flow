@@ -19,7 +19,7 @@ The page (`index.html`) is still self-contained and fetches Elexon, NESO and SEM
 `deploy/setup.sh` installs the map on a Debian or Ubuntu server with systemd and Caddy (HTTPS). From this folder on your computer, with the domain already pointing at the server:
 
 ```
-tar -czf power-flow.tgz index.html server.mjs server LICENSE preview.png data/pop.json deploy
+tar -czf power-flow.tgz index.html server.mjs server LICENSE preview.png data/pop.json data/geo-*.json deploy
 scp power-flow.tgz root@SERVER:/tmp/
 ssh root@SERVER "rm -rf /tmp/pf && mkdir /tmp/pf && tar -xzf /tmp/power-flow.tgz -C /tmp/pf && bash /tmp/pf/deploy/setup.sh example.com"
 ```
@@ -36,7 +36,7 @@ resolved once per pair in `src/countries.js` (metered beats scheduled); Britain'
 
 Rebuild order: `build_geo.py`, `build_ie.py`, `node scripts/reproject_eu.mjs`, `node scripts/build_fr.mjs`,
 `node scripts/build_<cc>.mjs` for each country, then `python3 scripts/assemble.py`. Each country's `node test/<cc>.mjs`
-checks its server module against live data. To deploy, add `server` to the tar list below.
+checks its server module against live data. The deploy commands above ship every country module and its data.
 
 Known limits: Norway has no history (Statnett publishes zone flows only as a snapshot), Belgium's published figures do not
 balance (the gap is shown as Other), Energinet allows about one call a minute (Denmark's module also fetches Norway's NO2
