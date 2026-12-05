@@ -30,12 +30,12 @@ for (const to of ['_EE', '_LT', 'RU']) {
 }
 
 // ---------- server
-function show(label, asked, d, ms) {
+function show(label, asked, d, ms, isLive) {
   const z = d.zones._LV;
-  console.log(`\n${label}: asked ${stamp(asked)}, flows at ${stamp(d.t)} (${Math.round((asked - d.t) / 60000)} min before), national figures from ${stamp(z.t ?? d.t)} (${Math.round((asked - (z.t ?? d.t)) / 60000)} min before), took ${ms} ms`);
+  console.log(`\n${label}: asked ${stamp(asked)}, figures from ${stamp(d.t)} (${Math.round((asked - d.t) / 60000)} min before), took ${ms} ms`);
   console.log('  source:', d.source);
   check(d.t % QH === 0 && d.t <= asked && asked - d.t <= 3 * H + QH, 'time within three hours before the one asked');
-  check(asked - (z.t ?? d.t) <= 3 * H + QH, 'national figures within three hours');
+  check(d.source.startsWith('AST;') && !d.source.includes('Statnett'), 'figures are credited to AST');
   console.log(`  _LV: demand ${z.demand} MW, charge ${z.charge} MW`);
   console.log('    gen:', Object.entries(z.gen).map(([f, v]) => `${f} ${v}`).join(', '), `(total ${sum(z.gen)})`);
   check(z.demand > 200 && z.demand < 2000, 'demand is plausible');
@@ -46,23 +46,32 @@ function show(label, asked, d, ms) {
   const explained = d.notes.some(n => n.includes('do not balance'));
   console.log(`    balance: gen ${sum(z.gen)} - charge ${z.charge} - demand ${z.demand} + flows ${flows} = ${gap} MW (${pc.toFixed(1)}%)${Math.abs(pc) <= 5 ? ', within 5%' : explained ? ', explained in notes' : ''}`);
   check(Math.abs(pc) <= 5 || explained, 'balance within 5% or explained');
-  console.log('  borders (+ into Latvia):', d.borders.map(b => `${b.to} ${b.mw} ${b.kind}`).join(', '));
-  console.log(`  net import ${d.national.netImport} MW, sum of borders ${flows} MW`);
-  check(Math.abs(flows - d.national.netImport) <= Math.max(1, 0.05 * Math.abs(d.national.netImport)), 'borders add up to net import');
-  check(['_EE', '_LT'].every(c => d.borders.some(b => b.to === c)), 'borders to Estonia and Lithuania');
+  if (isLive) {
+    console.log('  borders (+ into Latvia):', d.borders.map(b => `${b.to} ${b.mw} ${b.kind}`).join(', '));
+    console.log(`  net import ${d.national.netImport} MW, sum of borders ${flows} MW`);
+    check(Math.abs(flows - d.national.netImport) <= Math.max(1, 0.05 * Math.abs(d.national.netImport)), 'borders add up to net import');
+    check(['_EE', '_LT'].every(c => d.borders.some(b => b.to === c)), 'borders to Estonia and Lithuania');
+    check(Math.abs(pc) <= 5, 'live balance within 5%');
+  } else {
+    // AST has no past flow per border, so the past is balanced with its net exchange instead
+    const net = sum(z.gen) - z.charge - z.demand + d.national.netImport;
+    console.log(`  borders: none published for the past. AST net import ${d.national.netImport} MW; gen - demand + net import = ${net} MW (${(100 * net / z.demand).toFixed(1)}%)`);
+    check(d.borders.length === 0, 'no borders for a past time');
+    check(Number.isFinite(d.national.netImport) && Math.abs(net) <= 0.05 * z.demand, 'balance with net import within 5%');
+  }
   for (const [name, rows, ahead] of [['day-ahead prices', d.prices._LV, 26 * H], ['imbalance prices', d.imbalances._LV, 0]]) {
     if (!rows) { check(false, `${name} present`); continue; }
     const now = rows.filter(r => r[0] <= d.t).at(-1);
-    console.log(`  ${name}: ${rows.length}, ${stamp(rows[0][0])} to ${stamp(rows.at(-1)[0])}; latest at the flows' time €${now?.[1]}/MWh (${stamp(now?.[0] ?? 0)})`);
+    console.log(`  ${name}: ${rows.length}, ${stamp(rows[0][0])} to ${stamp(rows.at(-1)[0])}; latest at the figures' time €${now?.[1]}/MWh (${stamp(now?.[0] ?? 0)})`);
     check(rows.every((r, i) => r[0] >= d.t - 50 * H && r[0] <= d.t + ahead && (!i || r[0] > rows[i - 1][0])), `${name} in order and in the window`);
-    check(now && d.t - now[0] <= 3 * H, `${name} reach within three hours of the flows' time`);
+    check(now && d.t - now[0] <= 3 * H, `${name} reach within three hours of the figures' time`);
   }
   for (const n of d.notes) console.log('  note:', n);
 }
 
-async function run(label, t) {
+async function run(label, t, isLive = t === null) {
   const asked = t ?? Date.now(), start = Date.now();
-  try { const d = await respond(t); show(label, t ?? Date.now(), d, Date.now() - start); return d; }
+  try { const d = await respond(t); show(label, t ?? Date.now(), d, Date.now() - start, isLive); return d; }
   catch (e) { check(false, `${label} (${stamp(asked)}): ${e.code} ${e.message}`); }
 }
 
@@ -71,9 +80,15 @@ check(a === b, 'two calls for the same moment share one fetch');
 a.catch(() => {}); b.catch(() => {});
 const live = await run('Live', null);
 if (live) check(Date.now() - live.t < H, 'live figures are recent');
-await run('Now, asked by time', Date.now());
-// The sources have no history, so a past time must be refused
-for (const [label, t] of [['30 hours ago', Date.now() - 30 * H], ['June 2010', Date.parse('2010-06-01T12:00:00Z')]]) {
+await run('Now, asked by time', Date.now(), true);
+const t30 = Date.now() - 30 * H, c = respond(t30), c2 = respond(t30);
+check(c === c2, 'two calls for the same past moment share one fetch');
+c.catch(() => {}); c2.catch(() => {});
+await run('30 hours ago', t30);
+await run('A week ago', Date.now() - 7 * 24 * H);
+await run('Recent past, 90 minutes ago', Date.now() - 1.5 * H);
+// before AST's series, and in the future: nothing to give
+for (const [label, t] of [['January 1990', Date.parse('1990-01-01T12:00:00Z')], ['Two days ahead', Date.now() + 48 * H]]) {
   try { await respond(t); check(false, `${label} should throw`); }
   catch (e) { console.log(`\n${label}: ${e.code} ${e.message}`); check(e.code === 502, `${label} gives 502`); }
 }
