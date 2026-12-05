@@ -1036,6 +1036,12 @@ function countryPanel(cc){
   document.getElementById(cc+'Head').textContent=R.live?`${name}'s supply right now`:`${name}'s supply at ${fmtT(R.time,true)}`;
   if(!F){ set(cc+'tiles',''); set(cc+'stack',''); set(cc+'keys',''); set(cc+'note',`<span class="err">No ${ADJ[cc]||name} data for this half-hour: the server did not answer (it needs <code>node server.mjs</code>).</span>`); set(cc+'ptiles',''); set(cc+'pchart',''); return; }
   const b=borderSummary(cc), lines=Object.entries(b).sort((x,y)=>Math.abs(y[1])-Math.abs(x[1])).map(([k,v])=>`${k} ${Math.abs(v)<1?'idle':fmt(Math.abs(v))+(v>0?' in':' out')}`);
+  // no zone with a balance (Slovakia, or the Netherlands outside today): borders and prices only, said plainly
+  if(Object.keys(F.zones).every(z=>R.zones[z].nodata)){
+    set(cc+'tiles',tileHtml('Demand','–','not published without a key')+tileHtml('Net imports',lines.length?fmtS(Object.values(b).reduce((s,v)=>s+v,0)):'–',lines.join('<br>')||'no metered border figures'));
+    set(cc+'stack',''); set(cc+'keys','');
+    set(cc+'note',`No ${ADJ[cc]||name} load or generation for this time. Borders come from the neighbours' meters. ${(F.notes||[]).join(' ')}`);
+    cPricePanel(cc); return; }
   const netIn=Object.values(b).reduce((s,v)=>s+v,0), tot=Object.values(F.nat).reduce((s,v)=>s+v,0)||1;   // every border, Britain's links included
   const top=cc==='fr'?['Nuclear',F.nat.Nuclear||0]:Object.entries(F.nat).sort((x,y)=>y[1]-x[1])[0]||['–',0];
   set(cc+'tiles',
