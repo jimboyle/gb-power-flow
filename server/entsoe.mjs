@@ -22,6 +22,7 @@
 //   load(eic, from, to)                         [[t, MW]]                            (6.1.A, A65 realised)
 //   generation(eic, from, to)                   Map t -> { gen: {fuel: MW}, charge }  (16.1.B&C, A75)
 //   flow(fromEic, toEic, from, to)              [[t, MW from -> to]]                 (12.1.G, A11 physical)
+//   imbalance(eic, from, to)                    [[t, € long, € short]]               (17.1.G, A85, zipped)
 //   units(eic, from, to)                        Map unit EIC -> { name, fuel, points: [[t, MW]] }  (16.1.A, A73)
 //   latest(points, t)                           the last [t, v] at or before t, or null
 // Times are milliseconds since the epoch; every point is the start of its period. A series ENTSO-E sends as curve type
@@ -29,6 +30,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import zlib from 'node:zlib';
 
 const API = 'https://web-api.tp.entsoe.eu/api';
 const MIN = 60000;
@@ -75,16 +77,16 @@ export const FUEL = {
   B18: 'Wind', B19: 'Wind', B20: 'Other', B25: 'Storage',
 };
 
-// ---- requests: at most 4 at once and PER_MIN a minute for the whole process (ENTSOE_PER_MIN overrides it, e.g. when
+// ---- requests: at most 16 at once (ENTSO-E answers in 10–20 s however few are sent, so waiting in line is what costs) and PER_MIN a minute for the whole process (ENTSOE_PER_MIN overrides it, e.g. when
 // several test processes share one token); the same request shares one fetch
-const PER_MIN = +process.env.ENTSOE_PER_MIN || 150;
+const PER_MIN = +process.env.ENTSOE_PER_MIN || 300;
 let active = 0, sent = [];
 const queue = [];
 async function slot() {
   for (;;) {
     const now = Date.now();
     sent = sent.filter(s => now - s < MIN);
-    if (active < 4 && sent.length < PER_MIN) { active++; sent.push(now); return; }
+    if (active < 16 && sent.length < PER_MIN) { active++; sent.push(now); return; }
     await new Promise(r => queue.push(r));
   }
 }
@@ -101,7 +103,8 @@ async function fetchXml(params) {
     await slot();
     try {
       const r = await fetch(url, { headers: { 'User-Agent': 'power-flow map' }, signal: AbortSignal.timeout(30000) });
-      const text = await r.text();
+      const buf = Buffer.from(await r.arrayBuffer());
+      const text = buf[0] === 0x50 && buf[1] === 0x4b ? unzipAll(buf) : buf.toString('utf8');   // some items come zipped
       if (r.status === 429) throw Object.assign(new Error('ENTSO-E rate limit'), { wait: true });
       if (/Acknowledgement_MarketDocument/.test(text)) {
         const why = /<text>([^<]*)/.exec(text)?.[1] || 'no reason given';
@@ -115,6 +118,22 @@ async function fetchXml(params) {
       await nap(e.wait ? 30000 : 2000);
     } finally { release(); }
   }
+}
+
+// A zip (imbalance prices and a few other items come as one): every entry's text, joined. Reads the central directory,
+// as server/hu.mjs does for spreadsheets.
+function unzipAll(buf) {
+  let e = buf.length - 22;
+  while (e >= 0 && buf.readUInt32LE(e) !== 0x06054b50) e--;
+  if (e < 0) throw new Error('ENTSO-E sent a broken zip');
+  const out = [];
+  for (let n = buf.readUInt16LE(e + 10), p = buf.readUInt32LE(e + 16); n; n--) {
+    const method = buf.readUInt16LE(p + 10), size = buf.readUInt32LE(p + 20), nl = buf.readUInt16LE(p + 28), local = buf.readUInt32LE(p + 42);
+    const at = local + 30 + buf.readUInt16LE(local + 26) + buf.readUInt16LE(local + 28), data = buf.subarray(at, at + size);
+    out.push((method ? zlib.inflateRawSync(data) : data).toString('utf8'));
+    p += 46 + nl + buf.readUInt16LE(p + 30) + buf.readUInt16LE(p + 32);
+  }
+  return out.join(' ');
 }
 
 // ---- parsing (no packages: the documents are regular enough for a tag reader)
@@ -140,8 +159,9 @@ function parse(xml) {
       const step = RES[res] || (res === 'P1Y' ? end - start : null);   // yearly data (installed capacity, A68): one point
       if (!step || !Number.isFinite(start)) continue;
       s.step = step;
+      s.category ||= tag(p, 'imbalance_Price.category');   // A04 excess (long), A05 deficit (short)
       const pts = [...p.matchAll(/<Point>[\s\S]*?<\/Point>/g)].map(([x]) =>
-        [+tag(x, 'position'), +(tag(x, 'quantity') ?? tag(x, 'price.amount'))]).filter(([i, v]) => i > 0 && Number.isFinite(v));
+        [+tag(x, 'position'), +(tag(x, 'quantity') ?? tag(x, 'price.amount') ?? tag(x, 'imbalance_Price.amount'))]).filter(([i, v]) => i > 0 && Number.isFinite(v));
       pts.sort((a, b) => a[0] - b[0]);
       const n = Math.round((end - start) / step);
       if (s.curve === 'A03') {   // each value holds until the next position
@@ -191,6 +211,20 @@ export async function dayAhead(eic, from, to) {
 
 export async function load(eic, from, to) {
   return merge(await series(`documentType=A65&processType=A16&outBiddingZone_Domain=${eic}&${span(from, to)}`, ttlFor(to)));
+}
+
+// Imbalance prices (17.1.G, A85; sent zipped), by control area: [[t, € long, € short]]. "Long" is the price for a
+// party with excess (category A04), "short" for one in deficit (A05); single-price areas give both the same.
+export async function imbalance(eic, from, to) {
+  const all = await series(`documentType=A85&controlArea_Domain=${eic}&${span(from, to)}`, ttlFor(to));
+  const m = new Map(), at = t => m.get(t) || (m.set(t, [t, null, null]), m.get(t));
+  for (const s of all) for (const [t, v] of s.points) {
+    if (s.category === 'A04') at(t)[1] = v; else if (s.category === 'A05') at(t)[2] = v;
+    else { at(t)[1] ??= v; at(t)[2] ??= v; }
+  }
+  const rows = [...m.values()].sort((a, b) => a[0] - b[0]);
+  while (rows.length && !rows.at(-1)[1] && !rows.at(-1)[2]) rows.pop();   // the quarter in progress comes as 0, 0
+  return rows;
 }
 
 export async function flow(fromEic, toEic, from, to) {
