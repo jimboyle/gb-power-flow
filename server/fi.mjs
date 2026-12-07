@@ -14,10 +14,9 @@
 import fs from 'node:fs';
 import { dayAhead, series, latest, EIC } from './entsoe.mjs';
 import { bad, sum, isoSec as iso, fetchRetry, soon } from './util.mjs';
+import { statnett, flows, esett } from './nordic.mjs';
 
-const STATNETT = 'https://driftsdata.statnett.no/restapi';
 const FINGRID = 'https://www.fingrid.fi/api/graph';
-const ESETT = 'https://api.opendata.esett.com/EXP14/Prices';
 const MBA = '10YFI_1________U';   // eSett's own form of Finland's area code, from EXP14/MBAOptions
 // Neighbour -> [Statnett's area code, Fingrid's dataset number]. Fingrid counts a positive flow as export from Finland.
 const BORDERS = { _SE1: ['SE1', 60], _SE3: ['SE3', 61], _NO4: ['NO4', 57], EE: ['EE', 55] };
@@ -30,30 +29,19 @@ const clock = t => local(t).slice(11, 16);
 
 const get = (url, timeout = 13000, tries = 2) => fetchRetry(url, { timeout, tries, headers: { 'User-Agent': 'Mozilla/5.0 (power-flow map)', Accept: 'application/json' }, label: m => `${new URL(url).host}: ${m}` });
 
-// ---------- Statnett: the latest national figures. Numbers are strings with spaces ("12 133").
+// ---------- Statnett: the latest national figures (server/nordic.mjs)
 async function overview() {
-  const j = await get(`${STATNETT}/ProductionConsumption/GetLatestDetailedOverview`);
-  const cell = k => (j[k] || []).find(c => c.countryCode === 'FI');
-  const val = k => { const s = String(cell(k)?.value ?? '').replace(/−/g, '-').replace(/[^\d-]/g, ''); return /\d/.test(s) ? Number(s) : null; };
-  const at = Date.parse(cell('ConsumptionData')?.measuredAt);
+  const { at, val } = await statnett(get, 'FI');
   const o = { t: Math.floor(at / QUARTER) * QUARTER, demand: val('ConsumptionData'), nuclear: val('NuclearData'), hydro: val('HydroData'), wind: val('WindData'),
     thermal: val('ThermalData'), other: val('NotSpecifiedData') ?? 0, netImport: val('NetExchangeData') };
   if (!Number.isFinite(at) || !(o.demand > 0) || [o.nuclear, o.hydro, o.wind, o.thermal].includes(null)) throw new Error('Statnett overview has no Finnish figures');
   return o;
 }
-// Statnett: physical flow on each pair of areas, now. Value is positive from OutArea to InArea. All four borders must be
-// there, or the net import would be wrong. Returns MW INTO Finland by neighbour.
+// Statnett: physical flow on each border, now (server/nordic.mjs). All four must be there, or the net import would be
+// wrong. Returns MW INTO Finland by neighbour.
 async function snapshot() {
-  const rows = await get(`${STATNETT}/Physicalflowmap/GetFlow`);
-  if (!Array.isArray(rows)) throw new Error('Statnett flows: unexpected reply');
-  const into = {}; let at = Infinity;
-  for (const [to, [area]] of Object.entries(BORDERS)) {
-    const r = rows.find(r => (r.OutAreaElspotId === 'FI' && r.InAreaElspotId === area) || (r.OutAreaElspotId === area && r.InAreaElspotId === 'FI'));
-    if (!r || !Number.isFinite(r.Value) || !(Date.now() - r.MeasureDate < 3 * HOUR)) throw new Error(`Statnett has no current flow for FI–${area}`);
-    into[to] = r.OutAreaElspotId === 'FI' ? -r.Value : r.Value;
-    at = Math.min(at, r.MeasureDate);
-  }
-  return { t: Math.floor(at / QUARTER) * QUARTER, into };
+  const { t, mw } = await flows(get, Object.values(BORDERS).map(([area]) => ['FI', area]));
+  return { t, into: Object.fromEntries(Object.entries(BORDERS).map(([to, [area]]) => [to, -mw.get(`FI-${area}`)])) };
 }
 
 // ---------- imbalance prices by quarter-hour: [start, € paid for a surplus (long), € charged for a shortfall (short)]
@@ -65,8 +53,7 @@ async function imbalances(t) {
   if (!e) {
     const entry = e = { at: Date.now() };
     priceCache.set(key, e);
-    e.p = get(`${ESETT}?start=${from}T00:00:00.000Z&end=${to}T00:00:00.000Z&mba=${MBA}`)
-      .then(j => j.filter(r => r.imblSalesPrice != null || r.imblPurchasePrice != null).map(r => [Date.parse(r.timestampUTC), r.imblSalesPrice, r.imblPurchasePrice]))
+    e.p = esett(get, MBA, from, to)
       .catch(err => { if (priceCache.get(key) === entry) priceCache.delete(key); console.warn('fi: imbalance prices:', err.message); return null; });
   }
   const rows = await e.p;

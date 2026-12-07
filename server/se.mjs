@@ -21,10 +21,10 @@
 // day eSett has published, there are no figures: 502.
 import fs from 'node:fs';
 import { dayAheadFor } from './dk.mjs';
-import { dayAhead as entsoePrices, load, generation, series, latest, EIC } from './entsoe.mjs';
+import { dayAhead as entsoePrices, series, latest, EIC } from './entsoe.mjs';
 import { bad, sum, iso, fetchRetry, soon } from './util.mjs';
+import { lastGoodMemo, statnett, flows, zoneImbalance, zoneDocs, newest } from './nordic.mjs';
 
-const STATNETT = 'https://driftsdata.statnett.no/restapi';
 const ESETT = 'https://api.opendata.esett.com';
 const SVK = 'https://data.svk.se/api/3/action/datastore_search?resource_id=4aa94b88-9f42-4f0a-a6a8-8e47aadc782a';
 const ZONES = ['_SE1', '_SE2', '_SE3', '_SE4'];
@@ -41,29 +41,11 @@ const seFmt = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Stockholm', h
 const local = t => seFmt.format(new Date(t));   // "2026-12-04 15:00", Swedish time
 
 const get = url => fetchRetry(url, { headers: { 'User-Agent': 'Mozilla/5.0 (power-flow map)', Accept: 'application/json' }, label: m => `${new URL(url).host}: ${m}` });   // one retry
-// Shared cache for the requests behind a reply: concurrent callers share one fetch, a failure is not kept, and the last
-// good value (if any) is returned instead of a failure.
-const store = new Map();
-function memo(key, ttl, fn) {
-  let e = store.get(key);
-  if (e && (e.busy || Date.now() - e.at < ttl)) return e.p;
-  const last = e?.value;
-  e = { busy: true, at: Date.now(), value: last };
-  store.set(key, e);
-  e.p = fn().then(v => { e.busy = false; e.at = Date.now(); e.value = v; return v; }, err => {
-    if (last !== undefined) { e.busy = false; e.at = Date.now() - ttl + 60000; console.warn('se:', err.message); return last; }   // try again in a minute
-    store.delete(key); throw err;
-  });
-  if (store.size > 200) for (const [k, v] of store) if (!v.busy && Date.now() - v.at > 6 * HOUR) store.delete(k);
-  return e.p;
-}
+const memo = lastGoodMemo('se', 200);   // on a failure, the last good value (server/nordic.mjs)
 
-// ---------- Statnett: the latest national figures. Numbers are strings with spaces ("18 248").
+// ---------- Statnett: the latest national figures (server/nordic.mjs)
 const overview = () => memo('overview', 2 * 60000, async () => {
-  const j = await get(`${STATNETT}/ProductionConsumption/GetLatestDetailedOverview`);
-  const cell = k => (j[k] || []).find(c => c.countryCode === 'SE');
-  const val = k => { const s = String(cell(k)?.value ?? '').replace(/−/g, '-').replace(/[^\d-]/g, ''); return /\d/.test(s) ? Number(s) : null; };
-  const at = Date.parse(cell('ConsumptionData')?.measuredAt);
+  const { at, val } = await statnett(get, 'SE');
   const o = { t: Math.floor(at / QUARTER) * QUARTER, demand: val('ConsumptionData'), hydro: val('HydroData'), nuclear: val('NuclearData'), wind: val('WindData'),
     other: (val('ThermalData') ?? 0) + (val('NotSpecifiedData') ?? 0) };
   if (!Number.isFinite(at) || !(o.demand > 0) || o.hydro == null || o.wind == null || o.nuclear == null) throw new Error('Statnett overview has no Swedish figures');
@@ -74,19 +56,7 @@ const overview = () => memo('overview', 2 * 60000, async () => {
 // at five earlier moments for all four, against Energinet live for the two Danish ones and Litgrid for Lithuania).
 // `node test/run.mjs --live se` compares the Danish pair with Energinet, so a correction by Statnett shows up there.
 const REVERSED = new Set(['SE3-DK1', 'SE4-DK2', 'SE4-DE', 'SE4-LT']);
-// Every pair must be there, or a zone's net export (and so its estimated production) would be wrong.
-async function snapshot() {
-  const rows = await get(`${STATNETT}/Physicalflowmap/GetFlow`);
-  if (!Array.isArray(rows)) throw new Error('Statnett flows: unexpected reply');
-  const mw = new Map(); let at = Infinity;
-  for (const [a, b] of [...INTERNAL, ...FOREIGN]) {
-    const r = rows.find(r => (r.OutAreaElspotId === a && r.InAreaElspotId === b) || (r.OutAreaElspotId === b && r.InAreaElspotId === a));
-    if (!r || !Number.isFinite(r.Value) || !(Date.now() - r.MeasureDate < 3 * HOUR)) throw new Error(`Statnett has no current flow for ${a}–${b}`);
-    mw.set(`${a}-${b}`, (r.OutAreaElspotId === a ? r.Value : -r.Value) * (REVERSED.has(`${a}-${b}`) ? -1 : 1));
-    at = Math.min(at, r.MeasureDate);
-  }
-  return { t: Math.floor(at / QUARTER) * QUARTER, mw };
-}
+const snapshot = () => flows(get, [...INTERNAL, ...FOREIGN], REVERSED);   // every pair must be there (server/nordic.mjs)
 
 // ---------- eSett: metered production by fuel and consumption, by zone and quarter-hour, in MWh (consumption negative).
 // Returns Map(start ms -> { zone: { d, Hydro, Wind, Nuclear, Solar, Other, Storage } in MW }), only moments where all four
@@ -188,15 +158,8 @@ async function dayAhead(area, t) {
   const rows = dayAheadFor(area, t - 50 * HOUR, t + 26 * HOUR).catch(e => { console.warn(`se: day-ahead ${area}:`, e.message); return []; });
   return Promise.race([rows, new Promise(r => { timer = setTimeout(r, 8000, []); })]).finally(() => clearTimeout(timer));
 }
-// Imbalance prices by quarter-hour: [start, € paid for a surplus (long), € charged for a shortfall (short)]
-async function imbalance(z, t) {
-  const from = iso(t - 50 * HOUR).slice(0, 10), to = iso(t + 50 * HOUR).slice(0, 10);
-  const rows = await memo(`imb|${z}|${from}|${to}`, 15 * 60000, async () => {
-    const j = await get(`${ESETT}/EXP14/Prices?start=${from}T00:00:00.000Z&end=${to}T00:00:00.000Z&mba=${MBA[z]}`);
-    return j.filter(r => r.imblSalesPrice != null || r.imblPurchasePrice != null).map(r => [Date.parse(r.timestampUTC), r.imblSalesPrice, r.imblPurchasePrice]);
-  }).catch(e => { console.warn(`se: imbalance ${z}:`, e.message); return []; });
-  return rows.filter(r => r[0] >= t - 50 * HOUR && r[0] <= t + 26 * HOUR).sort((a, b) => a[0] - b[0]);
-}
+// Imbalance prices by quarter-hour from eSett: [start, € paid for a surplus (long), € charged for a shortfall (short)]
+const imbalance = (z, t) => zoneImbalance(memo, get, 'se', z, MBA[z], t);
 async function priced(t, early) {
   const [upper, se3, se4, ...imb] = await Promise.all([early, dayAhead('SE3', t), dayAhead('SE4', t), ...ZONES.map(z => imbalance(z, t))]);
   const [se1, se2] = upper.map(rows => rows.filter(r => r[0] >= t - 50 * HOUR && r[0] <= t + 26 * HOUR));
@@ -217,35 +180,8 @@ function exchanges(mw) {
   return { netImport, internal, borders, national: sum(borders.map(b => b.mw)) };
 }
 
-// ---------- ENTSO-E: each zone's measured load and generation by type (6.1.A, 16.1.B&C), for the live reply
+// ---------- ENTSO-E: each zone's measured load and generation by type (6.1.A, 16.1.B&C), for the live reply (server/nordic.mjs)
 let held = null;   // the last documents that arrived, used again if a refresh is late
-async function zoneDocs(now) {
-  const from = Math.floor((now - 4 * HOUR) / DAY) * DAY, to = Math.floor(now / DAY) * DAY + DAY;
-  const [loads, gens] = await Promise.all([Promise.all(ZONES.map(z => load(EIC[z], from, to))), Promise.all(ZONES.map(z => generation(EIC[z], from, to)))]);
-  return { loads, gens };
-}
-// The newest quarter-hour, at most three hours before t, at which every zone has both and they agree with the flows: summed
-// over the zones, production − pumping − consumption differs from the zone's net export by no more than 20% of consumption.
-// A generation row that has lost a fuel it had an hour before is still filling in. netExport: MW out of each zone, at t.
-function newest({ loads, gens }, t, netExport) {
-  const demandAt = loads.map(rows => new Map(rows));
-  for (let q = Math.floor(t / QUARTER) * QUARTER; q >= t - 3 * HOUR; q -= QUARTER) {
-    if (!ZONES.every((z, i) => demandAt[i].get(q) > 0 && gens[i].get(q))) continue;
-    if (gens.some(g => g.get(q - HOUR) && Object.keys(g.get(q - HOUR).gen).some(f => !(f in g.get(q).gen)))) continue;
-    const off = sum(ZONES.map((z, i) => Math.abs(sum(Object.values(gens[i].get(q).gen)) - gens[i].get(q).charge - demandAt[i].get(q) - netExport[z])));
-    if (off > 0.2 * sum(demandAt.map(m => m.get(q)))) continue;
-    const zones = {}, gen = {}, apart = [];
-    ZONES.forEach((z, i) => {
-      const row = gens[i].get(q), mine = {};
-      for (const [f, v] of Object.entries(row.gen)) if (v >= 0.5) { mine[f] = Math.round(v); gen[f] = (gen[f] || 0) + mine[f]; }
-      zones[z] = { demand: Math.round(demandAt[i].get(q)), gen: mine, charge: Math.round(row.charge), ...(q < t ? { t: q } : {}) };
-      const gap = sum(Object.values(mine)) - zones[z].charge - zones[z].demand - netExport[z];
-      if (Math.abs(gap) > 0.05 * zones[z].demand) apart.push(`${z.slice(1)} ${gap > 0 ? '+' : '−'}${Math.abs(Math.round(gap))} MW (${Math.round(100 * Math.abs(gap) / zones[z].demand)}%)`);
-    });
-    return { q, zones, gen, demand: sum(ZONES.map(z => zones[z].demand)), apart };
-  }
-  return null;
-}
 
 // ---------- the fallback: Statnett's national figures, shared between the zones
 function estimate([nat, sh], t, x) {
@@ -287,12 +223,12 @@ async function liveFigures() {
   const early = north(Date.now());
   let late = false;
   // ENTSO-E takes 10 to 25 s; the page gives a reply 30 s
-  const docs = soon(zoneDocs(Date.now()), 24000).then(d => (held = d), e => { late = true; console.warn('se: zone figures:', e.message); return held; });
+  const docs = soon(zoneDocs(ZONES, Date.now()), 24000).then(d => (held = d), e => { late = true; console.warn('se: zone figures:', e.message); return held; });
   const spare = Promise.all([overview(), shares()]).catch(e => e);   // for the fallback
   const flow = await snapshot();
   const t = flow.t, x = exchanges(flow.mw), clock = ms => local(ms).slice(11);
   const got = await docs, netExport = Object.fromEntries(ZONES.map(z => [z, -x.netImport[z]]));
-  let fig = got && newest(got, t, netExport);
+  let fig = got && newest(ZONES, got, t, netExport);
   if (fig) {
     fig.notes = [
       `Each zone's consumption and production by type are Svenska kraftnät's measured figures (ENTSO-E) for ${clock(fig.q)} Swedish time. Thermal output is mostly shown as Other.`,
