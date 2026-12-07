@@ -283,7 +283,7 @@ async function recent(asked, failed) {
   const notes = [
     "IPTO's daily file for this time is not out yet (it appears the next morning): these are IPTO's figures on the ENTSO-E Transparency Platform. Unlike the daily file used for older times, they count solar on the distribution network.",
   ];
-  if (older.length) notes.push(`Border flows come later than load and generation: these are for the hour starting (Greek time) ${older.join(', ')}.`);
+  if (older.length) notes.push(`Border flows come later than load and generation: these are for the hour starting (Greek time) ${older.sort().join(', ')}.`);   // sorted: the fetches above finish in any order
   if (!whole) notes.push(`No flow yet for: ${Object.keys(BORDERS).filter(k => !borders.some(b => b.to === k)).join(', ')}.`);
   const gap = Math.round(Object.values(gen).reduce((s, v) => s + v, 0) - charge - demand + borders.reduce((s, b) => s + b.mw, 0));
   if (Math.abs(gap) > 0.05 * demand) notes.push(`These figures do not balance: supply less demand is ${gap} MW (${(100 * gap / demand).toFixed(1)}% of demand).`);

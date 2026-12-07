@@ -86,7 +86,7 @@ const overview = () => memo('overview', 2 * 60000, async () => {
 // Statnett: physical flow on every pair of zones, now. Value is positive from OutArea to InArea, except on four of
 // Sweden's cables, where the feed has the sign the other way round (checked 2026-12-04: against Svenska kraftnät's history
 // at five earlier moments for all four, against Energinet live for the two Danish ones and Litgrid for Lithuania).
-// test/se.mjs compares the Danish pair with Energinet, so a correction by Statnett shows up there.
+// `node test/run.mjs --live se` compares the Danish pair with Energinet, so a correction by Statnett shows up there.
 const REVERSED = new Set(['SE3-DK1', 'SE4-DK2', 'SE4-DE', 'SE4-LT']);
 // Every pair must be there, or a zone's net export (and so its estimated production) would be wrong.
 async function snapshot() {

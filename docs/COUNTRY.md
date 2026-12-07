@@ -1,12 +1,12 @@
 # Adding a country to the map
 
 The British and Irish parts are older and built differently. France predates this contract and is being moved onto it.
-Every newer country is three new files, and no edits to shared files:
+Every newer country is two new files, a recording, and one row in the test table:
 
 1. `scripts/build_<cc>.mjs` writes `data/geo-<cc>.json`: zone outlines, stations, border lines. It runs once, when the
    inputs change.
 2. `server/<cc>.mjs` exports `respond(t)`: the live figures, normalised. `server.mjs` serves it at `/api/<cc>`.
-3. `test/<cc>.mjs` checks the first two against live data and prints a short report.
+3. `test/fixtures/<cc>.json.gz` holds recorded replies of its sources, and `test/lib.mjs` holds the checks (below).
 
 `<cc>` is the ISO 3166 code in lower case: `be`, `dk`, `no`. Zone keys are `_` plus the published zone or region code:
 `_BE`, `_DK1`, `_DK2`, `_NO1` to `_NO5`.
@@ -24,8 +24,9 @@ Every newer country is three new files, and no edits to shared files:
 - **No packages.** Use Node 18+ built-ins only. Use `scripts/eu_proj.mjs` for every coordinate (`ll(lat, lon)`, which
   returns `[x, y]` in km), and for polygons (`geoRings`, `pathOf`, `labelPoint`, and `dissolve` to merge regions).
 - **Cache downloads** under `inputs/<cc>/`, which is git-ignored, so a rebuild does not fetch them again.
-- **Never edit** `server.mjs`, `src/*`, `data/geo.json`, `index.html` or another country's files. Never commit, push
-  or deploy. Stop any server you start, by PID.
+- **Never edit** `server.mjs`, `src/*`, `data/geo.json`, `index.html` or another country's files. In `test/`, add only
+  your fixture and your row of `COUNTRY` in `test/lib.mjs`. Never commit, push or deploy. Stop any server you start, by
+  PID.
 - Write plain comments for a reader who knows electricity but not this code. Name every source and its licence
   in a comment beside the code that uses it.
 
@@ -120,14 +121,27 @@ with the last good live reply. `server.mjs`'s France code (`franceResponse`) is 
 }
 ```
 
-Consistency the test must check:
+Consistency the test checks:
 - For each zone with demand and gen: gen − charge − demand + (sum of borders into the zone) + (internal flows into
-  the zone) is within 5% of demand, or the gap is explained in `notes`.
-- The sum of border flows matches `national.netImport` within 5% (both leave out Britain's links).
+  the zone) is within 15% of demand. A note does not excuse a bigger gap. A source that cannot meet this gets its own
+  limit, with the reason, in `COUNTRY` in `test/lib.mjs`.
+- Where `national.netImport` is a published figure of its own (Romania), the border flows match it within 5%. Where the
+  server adds up the borders itself there is nothing to check.
 
-## `test/<cc>.mjs`
+## Tests
 
-It runs `respond(null)` and `respond(Date.now() - 30 * 3600e3)` without starting the web server, by importing
-`server/<cc>.mjs`. It prints, for each zone, demand, gen by fuel and the balance check. It also prints the border
-flows, the price count and the time lag, and loads `data/geo-<cc>.json` to print zone, unit and line counts.
-It exits 1 on any failed check.
+```
+node test/run.mjs [cc …]          # offline, seconds: replays the recordings
+node test/run.mjs --live [cc …]   # respond(null) against the real sources, checks only
+node test/record.mjs [cc …]       # records again (needs the ENTSO-E token)
+```
+
+- **Replay** serves each recorded request, freezes the clock and compares the reply with the recorded one exactly. A
+  request that was not recorded fails the case. It also checks that two calls at once share one fetch, that a live reply
+  survives hanging sources, and that a module with every source down answers 502.
+- **Checks** are in `test/lib.mjs`: the reply's shape, zones and stations against `data/geo-<cc>.json`, fuel names, the
+  balance limit, borders, station output within capacity × 1.1, price series, and the geo file itself. A country's own
+  checks go in its row of `COUNTRY`. Bugs we have had are in `REGRESSIONS`.
+- **A new country:** add its row to `COUNTRY` (plausible demand range at least), then `node test/record.mjs <cc>`.
+- **Re-record** only when the requests or the figures change on purpose: the new replies become the truth, so read what
+  the recorder prints. A recording proves the code has not changed, not that it was right.
