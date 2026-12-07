@@ -17,6 +17,9 @@ GB_FAR = {'INTNEM': ['_BE', 'be', 81.7, 80.6], 'INTVKL': ['_DK1', 'dk', 451.5, -
 for c in geo['ics']:
     f = GB_FAR.get(c['key'])
     if f and f[1] in geo['cty']: c['far'], c['farSys'], c['x2'], c['y2'] = f
+# sea depth bands for the wind-farms view (data/sea.json, EMODnet, built by scripts/build_sea.mjs)
+sea = R/'data/sea.json'
+if sea.exists(): geo['sea'] = json.loads(sea.read_text(encoding='utf-8'))
 # a plain-English explainer per country (data/about.json: { cc: HTML }), shown in that country's panel
 ab = R/'data/about.json'
 if ab.exists(): geo['about'] = json.loads(ab.read_text(encoding='utf-8'))

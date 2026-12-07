@@ -12,7 +12,7 @@
   color-scheme: light;
   --surface-0:#f4f3f0; --surface-1:#fcfcfb; --surface-2:#ffffff;
   --text-primary:#0b0b0b; --text-secondary:#52514e; --text-muted:#7c7b76;
-  --border:#dddbd5; --sea:#e9eef3; --land-abroad:#e2e0da; --zone-stroke:#ffffff;
+  --border:#dddbd5; --sea:#e9eef3; --sea-mid:#d5e2ed; --sea-shallow:#b9d1e4; --land-abroad:#e2e0da; --zone-stroke:#ffffff;
   --div-neg:#2a78d6; --div-mid:#f0efec; --div-pos:#e34948;
   --flow:#2b2a28; --flow-ic:#9a6ee0; --money:#a87400; --plant-edge:rgba(0,0,0,.45); --carbon:#5b3a1f;
   /* fuel palette: 8 categories, checked pairwise (OKLab ΔE ≥ ~14 normal vision); nuclear yellow, gas teal (flame), solar orange, hydro magenta */
@@ -24,7 +24,7 @@
     color-scheme: dark;
     --surface-0:#121211; --surface-1:#1a1a19; --surface-2:#222220;
     --text-primary:#f0efec; --text-secondary:#c3c2b7; --text-muted:#8d8c84;
-    --border:#34342f; --sea:#141a20; --land-abroad:#2a2a27; --zone-stroke:#1a1a19;
+    --border:#34342f; --sea:#141a20; --sea-mid:#1f3445; --sea-shallow:#30586e; --land-abroad:#2a2a27; --zone-stroke:#1a1a19;
     --div-neg:#3987e5; --div-mid:#383835; --div-pos:#e66767;
     --flow:#f0efec; --flow-ic:#a99cf2; --plant-edge:rgba(0,0,0,.55); --carbon:#d2b08c; --money:#e0b44a;
     --f-wind:#3987e5; --f-gas:#2cc6d0; --f-nuclear:#f2d230; --f-solar:#e2682f;
@@ -35,7 +35,7 @@
   color-scheme: dark;
   --surface-0:#121211; --surface-1:#1a1a19; --surface-2:#222220;
   --text-primary:#f0efec; --text-secondary:#c3c2b7; --text-muted:#8d8c84;
-  --border:#34342f; --sea:#141a20; --land-abroad:#2a2a27; --zone-stroke:#1a1a19;
+  --border:#34342f; --sea:#141a20; --sea-mid:#1f3445; --sea-shallow:#30586e; --land-abroad:#2a2a27; --zone-stroke:#1a1a19;
   --div-neg:#3987e5; --div-mid:#383835; --div-pos:#e66767;
   --flow:#f0efec; --flow-ic:#a99cf2; --plant-edge:rgba(0,0,0,.55); --carbon:#d2b08c; --money:#e0b44a;
   --f-wind:#3987e5; --f-gas:#2cc6d0; --f-nuclear:#f2d230; --f-solar:#e2682f;
@@ -61,6 +61,9 @@ main{display:grid;grid-template-columns:minmax(0,1fr) 380px;gap:0;min-height:cal
 #map.land .L-coast path.gbedge{fill:none;stroke:rgba(30,30,30,.6);stroke-width:2;vector-effect:non-scaling-stroke}#map.land .L-coast path.gbfill{fill:var(--surface-1);stroke:none}
 #map.land .L-coast path.abroad{fill:var(--surface-2);fill-opacity:.85;stroke:rgba(30,30,30,.3)}
 #map.land .L-coast path.natl{fill:none;stroke:rgba(30,30,30,.45);stroke-width:.8;vector-effect:non-scaling-stroke}
+.L-sea{display:none}#map.wind .L-sea{display:inline}.L-sea .mid{fill:var(--sea-mid);fill-rule:evenodd}.L-sea .shallow{fill:var(--sea-shallow);fill-rule:evenodd}
+#map.land.wind .L-relief{display:none}#map.land.wind .L-plants{display:inline}#map.wind .plant:not(.wind){display:none}#map.wind .L-gb path.gbfill{fill:var(--land-abroad)}
+.lg-wind{display:none}.lg-wind .sw{display:inline-block;width:14px;height:10px;border:1px solid var(--border);vertical-align:-1px;margin-right:5px}
 .L-coast,.L-relief{display:none}#map.land .cable{opacity:.9}#map.land .L-coast,#map.land .L-relief{display:inline}
 .L-relief .ct{fill:none;stroke:rgba(40,30,20,.3);stroke-width:.6;vector-effect:non-scaling-stroke}.L-relief .ct0{fill:none;stroke:rgba(20,20,20,.75);stroke-width:1.4;vector-effect:non-scaling-stroke}
 #map{display:block;width:100%;height:calc(100vh - 54px);min-height:560px}
@@ -193,11 +196,17 @@ a{color:var(--div-neg)}
         <label><input type="radio" name="mode" value="money"> Money in / out (£; € in Ireland)</label>
       </div>
       </div>
-      <div class="landnote"><div class="viewctl dimctl" role="group" aria-label="Landscape style"><button type="button" data-d="2d" class="on" aria-pressed="true">Flat</button><button type="button" data-d="3d" aria-pressed="false" title="Tilted 3D view: drag to turn, pinch or scroll to zoom">3D</button></div><div class="landtext">Hills where more electricity is made than used nearby, valleys where more is used than made. Power runs downhill. Indicative only.</div></div>
+      <div class="landnote"><div class="viewctl dimctl" role="group" aria-label="Landscape style"><button type="button" data-d="2d" class="on" aria-pressed="true">Flat</button><button type="button" data-d="3d" aria-pressed="false" title="Tilted 3D view: drag to turn, pinch or scroll to zoom">3D</button><button type="button" data-d="wind" aria-pressed="false" title="Sea depth for offshore wind, with the wind farms">Wind farms</button></div><div class="landtext">Hills where more electricity is made than used nearby, valleys where more is used than made. Power runs downhill. Indicative only.</div></div>
     </div>
     <div class="legend">
       <div class="lg-land"><div><b style="color:var(--text-primary)">Electricity landscape</b></div><div class="ramp" style="background:linear-gradient(90deg,#0d2b52,#2658a0,#a8c6e0,#ced6c8,#bad39c,#92bb68,#d8bf72,#9a6a3c,#f3eee6)"></div><div class="ends"><span>uses more</span><span>balance</span><span>makes more</span></div>
         <p class="hint" style="margin:4px 0 0">Height = local surplus of generation over use, smoothed over about 35 km, the same way in every country. Demand is spread by where people live; generation not at a drawn station evenly across its zone. Land with no published figures is left blank. Offshore wind farms are spikes at sea; their power counts where the cable comes ashore. Sea level = balance; contours at fixed steps, so heights compare across time.</p></div>
+      <div class="lg-wind"><div><b style="color:var(--text-primary)">Sea depth and wind farms</b></div>
+        <div style="margin-top:4px"><span class="sw" style="background:var(--sea-shallow)"></span>0–60 m: fixed-bottom turbines</div>
+        <div><span class="sw" style="background:var(--sea-mid)"></span>60–1,000 m: floating turbines</div>
+        <div><span class="sw" style="background:var(--sea)"></span>over 1,000 m: deep water</div>
+        <div style="margin-top:4px"><span class="sw" style="background:var(--f-wind,#4a90d9);border-radius:50%;width:10px"></span>wind farm, area ∝ output now; dashes run to where its cable comes ashore</div>
+        <p class="hint" style="margin:4px 0 0">The depth limits are rules of thumb: fixed foundations are rarely used beyond about 60 m, and floating designs so far reach about 1,000 m. Sea depth: EMODnet Bathymetry (CC BY 4.0).</p></div>
       <div class="lg-flows">
       <div id="lgTitle"><b style="color:var(--text-primary)">Region balance</b> (net ÷ demand)</div>
       <div class="ramp" id="lgRamp"></div>
@@ -275,7 +284,7 @@ a{color:var(--div-neg)}
       <p><b>Ireland.</b> The island of Ireland has its own grid, run by EirGrid (Republic) and SONI (Northern Ireland), joined to Britain only by the Moyle, East–West and Greenlink cables, whose metered flows come from Elexon. Station outputs are SEMO's 15-minute operational schedule (its plan for each unit, not a meter reading), scaled to EirGrid's metered generation, wind and solar for each jurisdiction where available; generation that is not scheduled is spread across regions. Units that could not be located are counted but not drawn. Demand is everything generated plus net imports less storage charging, split north and south by metered or forecast demand, and within the Republic 78% by 2022 census population and 22% by an assumed spread of data centres (mostly Dublin). Flows between the nine zones (Northern Ireland and the Republic's eight regions) use the same DC approximation over 16 indicative paths, and supply is traced through the cables in both directions. Prices are the all-island Single Electricity Market's day-ahead and imbalance prices, in euro; the money view for Ireland is wholesale only, with no support-scheme or balancing payments. Data: <a href="https://www.sem-o.com/" target="_blank" rel="noopener">SEMO</a> and <a href="https://www.semopx.com/" target="_blank" rel="noopener">SEMOpx</a> market reports, <a href="https://www.smartgriddashboard.com/" target="_blank" rel="noopener">EirGrid Smart Grid Dashboard</a>; Irish station locations © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a> (ODbL); Irish region boundaries © EuroGeographics, from Eurostat GISCO.</p>
       <p><b>France.</b> France's grid is run by RTE. Each of its twelve mainland regions has measured demand, output by fuel and net exchange every 15 minutes (RTE's éCO2mix real-time figures, published on <a href="https://odre.opendatasoft.com/" target="_blank" rel="noopener">ODRÉ</a>); Corsica is not in those figures. RTE also publishes the hourly output of 171 large units (every reactor, the larger gas, coal, oil and hydro plants, pumped storage and offshore wind), about an hour behind, on its <a href="https://www.services-rte.com/en/view-data-published-by-rte/generation-achieved-by-unit.html" target="_blank" rel="noopener">services portal</a>; those stations show that metered figure, scaled down only if together they exceed their region's 15-minute total. For every other station the map <i>estimates</i>: what is left of the region's measured output for that fuel is shared between them by installed capacity, weighted by how hard that kind of plant is running nationally. Stations come from the national register of production installations (RTE and the distribution operators), placed at the centre of their commune (geo.api.gouv.fr); offshore wind farms are drawn at sea. Britain's three links to France are metered by Elexon; RTE gives one scheduled exchange for each other border (Belgium and Germany together), adjusted so all borders add up to France's metered net import and shared between the regions they enter in fixed, indicative proportions. Flows between regions use the same DC approximation over 23 indicative paths. French day-ahead prices come from RTE's éCO2mix market figures, and imbalance prices from RTE's services portal, both every 15 minutes. Region boundaries © EuroGeographics, from Eurostat GISCO.</p>
       <p><b>Check against NESO.</b> NESO publishes forecast day-ahead flows across major boundaries (before constraint actions). Scotland→England (B6/SCOTEX) is the most useful comparison: when the model shows less than that forecast, the gap is mostly curtailed Scottish wind.</p>
-      <p>Data: <a href="https://bmrs.elexon.co.uk/" target="_blank" rel="noopener">Elexon Insights (BMRS)</a> – FUELINST, PN, BOALF; <a href="https://www.neso.energy/data-portal" target="_blank" rel="noopener">NESO data portal</a> – embedded wind &amp; solar forecast, DNO licence-area boundaries. Town populations for the landscape view: <a href="https://www.geonames.org/" target="_blank" rel="noopener">GeoNames</a> (CC BY 4.0). Great Britain map built by Tim Daw, 2026; Ireland added in this copy. <a href="https://github.com/TimDaw37/gb-power-flow" target="_blank" rel="noopener">Source code on GitHub</a> (MIT licence).</p>
+      <p>Data: <a href="https://bmrs.elexon.co.uk/" target="_blank" rel="noopener">Elexon Insights (BMRS)</a> – FUELINST, PN, BOALF; <a href="https://www.neso.energy/data-portal" target="_blank" rel="noopener">NESO data portal</a> – embedded wind &amp; solar forecast, DNO licence-area boundaries. Sea depth: <a href="https://emodnet.ec.europa.eu/en/bathymetry" target="_blank" rel="noopener">EMODnet Bathymetry</a> (CC BY 4.0), resampled and simplified. Town populations for the landscape view: <a href="https://www.geonames.org/" target="_blank" rel="noopener">GeoNames</a> (CC BY 4.0). Great Britain map built by Tim Daw, 2026; Ireland added in this copy. <a href="https://github.com/TimDaw37/gb-power-flow" target="_blank" rel="noopener">Source code on GitHub</a> (MIT licence).</p>
     </details>
   </aside>
 </main>
@@ -364,8 +373,9 @@ const fmtS=mw=>(mw>0?'+':mw<0?'−':'')+fmt(Math.abs(mw));
 const css=v=>getComputedStyle(document.documentElement).getPropertyValue(v).trim();
 
 // ---------- static layers
-const gLand=el('g',{},svg), gGB=el('g',{class:'L-coast L-gb'},svg), gRelief=el('g',{class:'L-relief'},svg), gZones=el('g',{},svg), gCoast=el('g',{class:'L-coast'},svg), gCable=el('g',{class:'L-cable'},svg), gPlants=el('g',{class:'L-plants'},svg), gIC=el('g',{class:'L-ic'},svg), gFlow=el('g',{class:'L-flow'},svg), gBal=el('g',{class:'L-bal'},svg), gLab=el('g',{class:'L-lab'},svg);
+const gSea=el('g',{class:'L-sea'},svg), gLand=el('g',{},svg), gGB=el('g',{class:'L-coast L-gb'},svg), gRelief=el('g',{class:'L-relief'},svg), gZones=el('g',{},svg), gCoast=el('g',{class:'L-coast'},svg), gCable=el('g',{class:'L-cable'},svg), gPlants=el('g',{class:'L-plants'},svg), gIC=el('g',{class:'L-ic'},svg), gFlow=el('g',{class:'L-flow'},svg), gBal=el('g',{class:'L-bal'},svg), gLab=el('g',{class:'L-lab'},svg);
 const HOME=new Set(['United Kingdom','Ireland','France',...Object.values(GEO.cty||{}).map(g=>g.name)]);   // the countries under the landscape view: never painted over as 'abroad'
+if(GEO.sea) for(const b of [...GEO.sea.bands].sort((a,b)=>b.max-a.max)) el('path',{d:b.d,class:b.max<=60?'shallow':'mid'},gSea);   // sea depth (EMODnet): 1,000 m band, then 60 m on top
 for(const l of GEO.land){ el('path',{d:l.d,class:HOME.has(l.name)?'ukbase':'abroad'},gLand); el('path',{d:l.d,class:HOME.has(l.name)?'natl':'abroad'},gCoast); }
 { const ds=Object.values(GEO.zones).map(v=>v.d); for(const d of ds) el('path',{d,class:'gbedge'},gGB); for(const d of ds) el('path',{d,class:'gbfill'},gGB); }  // coastline for the landscape view: strokes under fills, so only the outer edge shows
 const zonePaths={};
@@ -778,7 +788,7 @@ function lsContours(v){ const {W,H}=LS.grid, c=LS.cell, X=i=>LSB[0]+(i+0.5)*c, Y
       for(let k=0;k+1<pts.length;k+=2) out[lv]+=`M${pts[k][0].toFixed(1)} ${pts[k][1].toFixed(1)}L${pts[k+1][0].toFixed(1)} ${pts[k+1][1].toFixed(1)}`; } }
   return out; }
 let lsSeq=0;
-async function drawLandscape(){ if(LS.view!=='land'||!R) return; const my=++lsSeq;
+async function drawLandscape(){ if(LS.view!=='land'||LS.dim==='wind'||!R) return; const my=++lsSeq;
   try{ if(!LS.pop) await lsPop(); }catch(e){ gRelief.innerHTML=''; document.querySelector('.landtext').innerHTML='<span class="err">Could not load the population data for this view.</span>'; return; }
   if(my!==lsSeq||LS.view!=='land') return;
   const v=lsField(), cv=lsRender(v), ct=lsContours(v);
@@ -842,17 +852,21 @@ async function draw3d(v,ct){ const my=lsSeq;
   pos.needsUpdate=true; T3.geo.computeVertexNormals();
   const old=T3.tex; T3.tex=new T3.THREE.CanvasTexture(texture3d(v,ct,T3.max)); T3.tex.colorSpace=T3.THREE.SRGBColorSpace; T3.tex.anisotropy=4; T3.mat.map=T3.tex; T3.mat.needsUpdate=true; old.dispose();
   T3.render(); }
-function setDim(d){ LS.dim=d; document.querySelectorAll('.dimctl button').forEach(b=>{ b.classList.toggle('on',b.dataset.d===d); b.setAttribute('aria-pressed',b.dataset.d===d); });
+const LANDTEXT={wind:'Sea depth, shaded for the kind of offshore wind turbine it suits, with the wind farms and their output now.'};
+function setDim(d){ const was=LS.dim; LS.dim=d; const wind=d==='wind'&&LS.view==='land';
+  svg.classList.toggle('wind',wind); if(LS.view==='land'){ document.querySelector('.lg-land').style.display=wind?'none':'block'; document.querySelector('.lg-wind').style.display=wind?'block':'none'; } else document.querySelector('.lg-wind').style.display='none';
+  { const lt=document.querySelector('.landtext'); lt.dataset.base ||= lt.innerHTML; lt.innerHTML=LANDTEXT[d]||lt.dataset.base; }
+  if((was==='wind')!==(d==='wind')&&R) drawLayers(); document.querySelectorAll('.dimctl button').forEach(b=>{ b.classList.toggle('on',b.dataset.d===d); b.setAttribute('aria-pressed',b.dataset.d===d); });
   const on=d==='3d'&&LS.view==='land'; box3d.style.height=svg.getBoundingClientRect().height+'px'; box3d.hidden=!on; svg.style.visibility=on?'hidden':''; document.querySelector('.zoomctl').style.visibility=on?'hidden':''; document.querySelector('.landtext').dataset.d=d;
-  if(LS.view==='land'){ try{ history.replaceState(null,'',d==='3d'?'#landscape3d':'#landscape'); }catch(e){} }
+  if(LS.view==='land'){ try{ history.replaceState(null,'',d==='3d'?'#landscape3d':d==='wind'?'#windfarms':'#landscape'); }catch(e){} }
   if(on) drawLandscape(); }
 document.querySelectorAll('.dimctl button').forEach(b=>b.onclick=()=>setDim(b.dataset.d));
 function focus3d(cc){ LS.focus=cc; if(T3&&LS.dim==='3d'&&LS.view==='land'){ T3.fit(); T3.render(); } }
-function setView(vw){ LS.view=vw; svg.classList.toggle('land',vw==='land'); document.querySelectorAll('.viewctl:not(.dimctl) button').forEach(b=>{ b.classList.toggle('on',b.dataset.v===vw); b.setAttribute('aria-pressed',b.dataset.v===vw); });
+function setView(vw){ if(vw==='land'&&!LS.seen){ LS.seen=true; flyTo('europe'); } LS.view=vw; svg.classList.toggle('land',vw==='land'); document.querySelectorAll('.viewctl:not(.dimctl) button').forEach(b=>{ b.classList.toggle('on',b.dataset.v===vw); b.setAttribute('aria-pressed',b.dataset.v===vw); });
   document.querySelector('.flowopts').style.display=vw==='land'?'none':''; document.querySelector('.landnote').style.display=vw==='land'?'block':'';
   document.querySelector('.lg-land').style.display=vw==='land'?'block':''; document.querySelector('.lg-flows').style.display=vw==='land'?'none':'';
   svg.setAttribute('aria-label',vw==='land'?'Relief map of Europe: hills where more electricity is made than used, valleys where more is used':'Map of Europe showing estimated power flows between regions');
-  hideTip(); setDim(LS.dim); if(vw==='land') drawLandscape(); try{ history.replaceState(null,'',vw==='land'?(LS.dim==='3d'?'#landscape3d':'#landscape'):location.pathname+location.search); }catch(e){} }
+  hideTip(); setDim(LS.dim); if(vw==='land') drawLandscape(); try{ history.replaceState(null,'',vw==='land'?(LS.dim==='3d'?'#landscape3d':LS.dim==='wind'?'#windfarms':'#landscape'):location.pathname+location.search); }catch(e){} }
 document.querySelectorAll('.viewctl:not(.dimctl) button').forEach(b=>b.onclick=()=>setView(b.dataset.v));
 function draw(){ M=money(); colourZones(); drawLayers(); panel(); moneyPanel(); drawLandscape(); }
 const labelMin=f=>!f.ie?(f.cty&&K<0.8?900:400):K>=1.8?150:500;   // the Irish regions are close together: fewer labels until zoomed in
@@ -865,10 +879,10 @@ function drawLayers(){
   // one circle per site and fuel: units sharing a location (e.g. Whitelee 1 and 2) are summed, not drawn on top of each other
   const sites=new Map(); PR.clear();
   for(const u of R.units){ if(u.x==null)continue; const k=u.x+','+u.y+','+fuelKey(u.fuel); const st=sites.get(k)||{x:u.x,y:u.y,lx:u.lx,ly:u.ly,land:u.land,fuel:u.fuel,z:u.z,name:u.name,mw:0,units:[]}; st.mw+=u.mw; st.units.push(u); sites.set(k,st); }
-  for(const st of sites.values()){ if(st.mw<=(K<FAR?150:5))continue;   /* zoomed out to Europe: only the larger stations */ const r=Math.max(1.6,Math.sqrt(st.mw)/Math.sqrt(2000)*maxR)/Math.sqrt(K);
+  for(const st of sites.values()){ if(st.mw<=(K<FAR&&!(LS.view==='land'&&LS.dim==='wind')?150:5))continue;   /* zoomed out to Europe: only the larger stations */ const r=Math.max(1.6,Math.sqrt(st.mw)/Math.sqrt(2000)*maxR)/Math.sqrt(K);
     // offshore: dashed export cable from the array to where it comes ashore (and is counted)
     if(st.lx!=null) el('line',{x1:st.x,y1:st.y,x2:st.lx,y2:st.ly,class:'cable','stroke-width':1.3/K,'stroke-dasharray':`${4/K} ${3/K}`},gCable);
-    const c=el('circle',{cx:st.x,cy:st.y,r,class:'plant',fill:FCOL[fuelKey(st.fuel)]},gPlants); PR.set(st.x+','+st.y,r);
+    const c=el('circle',{cx:st.x,cy:st.y,r,class:'plant'+(fuelKey(st.fuel)==='Wind'?' wind':''),fill:FCOL[fuelKey(st.fuel)]},gPlants); PR.set(st.x+','+st.y,r);
     // France: a station is metered (RTE's hourly figure per unit), estimated (its share of the region's total), or partly each
     const cc=st.units[0].cty, isFr=!!cc, est=isFr&&st.units.some(u=>u.est), met=isFr&&st.units.some(u=>u.met), cap=isFr?st.units.reduce((s,u)=>s+u.cap,0):0;
     const who=cc==='fr'?'RTE':(R.cty&&R.cty[cc]&&R.cty[cc].source)||CN[cc];
@@ -1083,7 +1097,7 @@ function countryPanel(cc){
   cPricePanel(cc);
 }
 function showCountry(c){ document.querySelectorAll('aside .cty').forEach(s=>s.hidden=s.dataset.c!==c); document.querySelectorAll('.ctytabs button').forEach(b=>{ b.classList.toggle('on',b.dataset.c===c); b.setAttribute('aria-pressed',b.dataset.c===c); }); }
-function flyTo(c){ const v=(GEO.views&&GEO.views[c])||(GEO.cty&&GEO.cty[c]&&GEO.cty[c].view);   // Britain and Ireland: the home view; others: fit the country, same shape as the home view
+function flyTo(c){ const v=c==='europe'?Object.values(GEO.cty||{}).map(g=>g.view).filter(Boolean).reduce((a,b)=>[Math.min(a[0],b[0]),Math.min(a[1],b[1]),Math.max(a[2],b[2]),Math.max(a[3],b[3])]):(GEO.views&&GEO.views[c])||(GEO.cty&&GEO.cty[c]&&GEO.cty[c].view);   // Britain and Ireland: the home view; others: fit the country, same shape as the home view
   if(!v){ Object.assign(VIEW,BASE); applyView(); return; }
   const w=Math.max((v[2]-v[0])*1.15,(v[3]-v[1])*1.1*BASE.w/BASE.h), cx=(v[0]+v[2])/2-w*0.08, cy=(v[1]+v[3])/2;   // a little room on the left for the legend
   VIEW.w=w; VIEW.h=w*BASE.h/BASE.w; VIEW.x=cx-VIEW.w/2; VIEW.y=cy-VIEW.h/2; applyView(); }
@@ -1144,7 +1158,7 @@ calm.addEventListener('change',showDots); showDots();
 document.getElementById('tLabels').onchange=e=>svg.classList.toggle('hide-labels',!e.target.checked);
 svg.addEventListener('click',e=>{ if(!e.target.closest('.plant,.balmark')) hideTip(); });
 const fromHash=Object.keys(SLUG).find(k=>SLUG[k]===location.hash.slice(1));
-select(fromHash||'_C',!fromHash); updateLegendMoney(); if(location.hash==='#landscape3d'){ LS.dim='3d'; setView('land'); } else if(location.hash==='#landscape') setView('land');
+select(fromHash||'_C',!fromHash); updateLegendMoney(); if(location.hash==='#landscape3d'){ LS.dim='3d'; setView('land'); } else if(location.hash==='#windfarms'){ LS.dim='wind'; setView('land'); } else if(location.hash==='#landscape') setView('land');
 run(); setInterval(()=>{ if(offset===0) run(); },5*60000);
 })();
 </script>
