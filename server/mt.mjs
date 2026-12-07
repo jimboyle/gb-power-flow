@@ -5,7 +5,7 @@
 // Enemalta, Interconnect Malta or the Regulator for Energy and Water Services (December 2026); the regulator's and the
 // statistics office's figures are yearly.
 import { hasToken, EIC, flow } from './entsoe.mjs';
-import { bad, isoMin as iso } from './util.mjs';
+import { bad, isoMin as iso, replier } from './util.mjs';
 
 const MALTA = '10Y1001A1001A93C';
 const QH = 900000, H = 3600000;
@@ -28,23 +28,5 @@ async function build(asked) {
   };
 }
 
-// Past times are kept 6 hours, live and recent ones 4 minutes. A failure is never kept.
-const cache = new Map();
-let lastLive = null;
-export function respond(t) {
-  const now = Date.now(), live = t == null, key = live ? 'live' : Math.floor(t / QH) * QH;
-  for (const [k, e] of cache) if (e.done && now - e.at >= e.ttl) cache.delete(k);
-  let e = cache.get(key);
-  if (!e) {
-    e = { at: now, ttl: !live && key < now - 36 * H ? 6 * H : 4 * 60000, done: false };
-    const entry = e;
-    e.p = build(live ? now : t).then(reply => { entry.done = true; if (live) lastLive = reply; return reply; },
-      err => { if (cache.get(key) === entry) cache.delete(key); throw bad(err.message); });
-    cache.set(key, e);
-  }
-  if (!live || e.done || !lastLive || now - lastLive.t > 3 * H) return e.p;
-  // refreshing the live figures: after 4 s, or if it fails, answer with the last good ones
-  const last = lastLive;
-  let timer;
-  return Promise.race([e.p, new Promise(r => { timer = setTimeout(r, 4000, last); })]).catch(() => last).finally(() => clearTimeout(timer));
-}
+// The reply cache (util.mjs): times more than 36 hours old are kept 6 hours.
+export const respond = replier('mt', t => build(t).then(reply => ({ reply, partial: [] })), { past: 36 * H });

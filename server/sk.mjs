@@ -8,7 +8,7 @@
 // afternoon. No imbalance price: ENTSO-E sends it (17.1.G) as a zip file, which the shared client does not read.
 // ENTSO-E has years of history, so past times work.
 import { EIC, load, generation, flow, dayAhead, stationsMetered } from './entsoe.mjs';
-import { bad, sum, isoMin as iso, covering } from './util.mjs';
+import { bad, sum, isoMin as iso, covering, replier } from './util.mjs';
 
 const QH = 900000, H = 3600000, MIN = 60000, DAY = 24 * H;
 const NEIGHBOURS = { CZ: EIC._CZ, PL: EIC._PL, HU: EIC._HU, UA: EIC.UA };
@@ -67,27 +67,5 @@ async function build(asked) {
   return { reply, partial: failed };
 }
 
-// Past times are kept 6 hours, live and recent ones 4 minutes. A reply with any failed request in it is not kept.
-const cache = new Map();
-let lastLive = null;
-export function respond(t) {
-  const now = Date.now(), live = t == null, key = live ? 'live' : Math.floor(t / QH) * QH;
-  for (const [k, e] of cache) if (e.done && now - e.at >= e.ttl) cache.delete(k);
-  let e = cache.get(key);
-  if (!e) {
-    e = { at: now, ttl: !live && key < now - 6 * H ? 6 * H : 4 * 60000, done: false };
-    const entry = e, drop = () => { if (cache.get(key) === entry) cache.delete(key); };
-    e.p = build(live ? now : t).then(({ reply, partial }) => {
-      entry.done = true;
-      if (partial.length) { console.warn('sk:', [...new Set(partial)].join('; ')); drop(); }
-      if (live) lastLive = reply;
-      return reply;
-    }, err => { drop(); throw bad(err.message); });
-    cache.set(key, e);
-  }
-  if (!live || e.done || !lastLive || now - lastLive.t > 3 * H) return e.p;
-  // refreshing the live figures: after 4 s, or if it fails, answer with the last good ones
-  const last = lastLive;
-  let timer;
-  return Promise.race([e.p, new Promise(r => { timer = setTimeout(r, 4000, last); })]).catch(() => last).finally(() => clearTimeout(timer));
-}
+// The reply cache (util.mjs): times more than 6 hours old are kept 6 hours.
+export const respond = replier('sk', build, { past: 6 * H });

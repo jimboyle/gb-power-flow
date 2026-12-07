@@ -10,7 +10,7 @@
 // Imbalance prices are not given: ENTSO-E sends them zipped, which the shared client does not read.
 import fs from 'node:fs';
 import { hasToken, EIC, load, generation, flow, units as unitOutput, dayAhead } from './entsoe.mjs';
-import { bad, sum, isoMin as iso, optionalBy } from './util.mjs';
+import { bad, sum, isoMin as iso, optionalBy, replier } from './util.mjs';
 
 const H = 3600000;
 const NEIGHBOURS = { RO: EIC._RO, MK: EIC.MK, GR: EIC._GR, TR: EIC.TR, RS: EIC.RS };   // asked for in this order: Serbia last
@@ -114,28 +114,6 @@ async function build(asked) {
   return { reply, partial: failed };
 }
 
-// Times more than 36 hours old are kept 6 hours, newer ones 4 minutes (demand and generation are still arriving). A reply
-// with any failed request in it is not kept.
-const cache = new Map();
-let lastLive = null;
-export function respond(t) {
-  const now = Date.now(), live = t == null, key = live ? 'live' : Math.floor(t / H) * H;
-  for (const [k, e] of cache) if (e.done && now - e.at >= e.ttl) cache.delete(k);
-  let e = cache.get(key);
-  if (!e) {
-    e = { at: now, ttl: !live && key < now - 36 * H ? 6 * H : 4 * 60000, done: false };
-    const entry = e, drop = () => { if (cache.get(key) === entry) cache.delete(key); };
-    e.p = build(live ? now : t).then(({ reply, partial }) => {
-      entry.done = true;
-      if (partial.length) { console.warn('bg:', [...new Set(partial)].join('; ')); drop(); }
-      if (live && !partial.length) lastLive = reply;   // an incomplete reply is not a "last good" one
-      return reply;
-    }, err => { drop(); throw bad(err.message); });
-    cache.set(key, e);
-  }
-  if (!live || e.done || !lastLive || now - lastLive.t > 3 * H) return e.p;
-  // refreshing the live figures: after 4 s, or if it fails, answer with the last good ones
-  const last = lastLive;
-  let timer;
-  return Promise.race([e.p, new Promise(r => { timer = setTimeout(r, 4000, last); })]).catch(() => last).finally(() => clearTimeout(timer));
-}
+// The reply cache (util.mjs): times more than 36 hours old are kept 6 hours (demand and generation are still arriving),
+// and only a complete reply is a last good one.
+export const respond = replier('bg', build, { step: H, past: 36 * H, good: (reply, partial) => !partial.length });

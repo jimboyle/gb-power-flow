@@ -15,7 +15,7 @@
 // 2026-12-04 against APG's measurement of the Austrian border.
 
 import { EIC, stationsMetered } from './entsoe.mjs';
-import { bad, nap, sum, isoSec as iso, memo } from './util.mjs';
+import { bad, nap, sum, isoSec as iso, memo, replier } from './util.mjs';
 
 const ELES = 'https://www.eles.si/en/';
 const LOAD_PAGE = 'load-and-generation/day-ahead-load-forecast', MARKET_PAGE = 'market-data';
@@ -170,27 +170,6 @@ async function build(asked) {
   return { reply, partial: failed };
 }
 
-// Past times are kept 6 hours, live and recent ones 4 minutes. A reply with any failed request in it is not kept.
-const cache = new Map();
-let lastLive = null;
-export function respond(t) {
-  const now = Date.now(), live = t == null, key = live ? 'live' : Math.floor(t / H) * H;
-  for (const [k, e] of cache) if (e.done && now - e.at >= e.ttl) cache.delete(k);
-  let e = cache.get(key);
-  if (!e) {
-    e = { at: now, ttl: !live && key < now - 4 * H ? 6 * H : 4 * 60000, done: false };
-    const entry = e, drop = () => { if (cache.get(key) === entry) cache.delete(key); };
-    e.p = build(live ? now : t).then(({ reply, partial }) => {
-      entry.done = true;
-      if (partial.length) { console.warn('si:', [...new Set(partial)].join('; ')); drop(); }
-      if (live) lastLive = reply;
-      return reply;
-    }, err => { drop(); throw bad(err.message); });
-    cache.set(key, e);
-  }
-  if (!live || e.done || !lastLive || now - lastLive.t > 4 * H) return e.p;
-  // refreshing the live figures: after 4 s, or if it fails, answer with the last good ones
-  const last = lastLive;
-  let timer;
-  return Promise.race([e.p, new Promise(r => { timer = setTimeout(r, 4000, last); })]).catch(() => last).finally(() => clearTimeout(timer));
-}
+// The reply cache (util.mjs), by hour: times more than 4 hours old are kept 6 hours, and a last good live reply is used
+// for up to 4 hours.
+export const respond = replier('si', build, { step: H, past: 4 * H, fresh: 4 * H });

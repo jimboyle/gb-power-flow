@@ -9,7 +9,7 @@
 // Not given here: cross-border flows (the neighbours' meters and Elexon's BritNed figure are used by the map) and
 // imbalance prices.
 import { EIC, load, generation, stationsPast } from './entsoe.mjs';
-import { bad, sum, isoSec as iso, numeric as num, fetchRetry } from './util.mjs';
+import { bad, sum, isoSec as iso, numeric as num, fetchRetry, replier } from './util.mjs';
 
 const RTE_MARKET = 'https://eco2mix.rte-france.com/curves/getDonneesMarche';
 const QH = 900000, H = 3600000, MIN = 60000;
@@ -102,27 +102,5 @@ async function build(asked) {
   return { reply, partial: [...failed, ...priceFailed] };
 }
 
-// Past times are kept 6 hours, live and recent ones 4 minutes. A reply with a failed request in it is not kept.
-const cache = new Map();
-let lastLive = null;
-export function respond(t) {
-  const now = Date.now(), live = t == null, key = live ? 'live' : Math.floor(t / QH) * QH;
-  for (const [k, e] of cache) if (now - e.at >= e.ttl) cache.delete(k);
-  let e = cache.get(key);
-  if (!e) {
-    e = { at: now, ttl: !live && key < now - 3 * H ? 6 * H : 4 * MIN, done: false };
-    const entry = e, drop = () => { if (cache.get(key) === entry) cache.delete(key); };
-    e.p = build(live ? now : t).then(({ reply, partial }) => {
-      entry.done = true;
-      if (partial.length) { console.warn('nl:', [...new Set(partial)].join('; ')); drop(); }
-      if (live && reply.zones._NL.gen) lastLive = reply;
-      return reply;
-    }, err => { drop(); throw bad(err.message); });
-    cache.set(key, e);
-  }
-  if (!live || e.done || !lastLive || now - lastLive.t > 3 * H) return e.p;
-  // refreshing the live figures: after 4 s, or if it fails, answer with the last good ones
-  const last = lastLive;
-  let timer;
-  return Promise.race([e.p, new Promise(r => { timer = setTimeout(r, 4000, last); })]).catch(() => last).finally(() => clearTimeout(timer));
-}
+// The reply cache (util.mjs); a live reply without TenneT's generation is not a last good one.
+export const respond = replier('nl', build, { good: reply => reply.zones._NL.gen });

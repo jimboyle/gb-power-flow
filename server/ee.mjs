@@ -13,7 +13,7 @@
 // imbalance price (preliminary) about 2 hours. Past times work, but without Statnett's wind and hydro split.
 
 import { dayAhead as entsoePrices, EIC, stationsListed } from './entsoe.mjs';
-import { bad, sum, iso, num, fetchRetry, soon } from './util.mjs';
+import { bad, sum, iso, num, fetchRetry, soon, replier } from './util.mjs';
 
 const ELERING = 'https://dashboard.elering.ee/api';
 const STATNETT = 'https://driftsdata.statnett.no/restapi/ProductionConsumption/GetLatestDetailedOverview';
@@ -164,27 +164,5 @@ async function build(asked) {
   return { reply, partial: failed };
 }
 
-// Past times are kept 6 hours, live and recent ones 4 minutes. A reply with any failed request in it is not kept.
-const cache = new Map();
-let lastLive = null;
-export function respond(t) {
-  const now = Date.now(), live = t == null, key = live ? 'live' : Math.floor(t / QH) * QH;
-  for (const [k, e] of cache) if (now - e.at >= e.ttl) cache.delete(k);
-  let e = cache.get(key);
-  if (!e) {
-    e = { at: now, ttl: !live && key < now - 3 * H ? 6 * H : 4 * 60000, done: false };
-    const entry = e, drop = () => { if (cache.get(key) === entry) cache.delete(key); };
-    e.p = build(live ? now : key).then(({ reply, partial }) => {
-      entry.done = true;
-      if (partial.length) { console.warn('ee:', [...new Set(partial)].join('; ')); drop(); }
-      if (live) lastLive = reply;
-      return reply;
-    }, err => { drop(); throw bad(err.message); });
-    cache.set(key, e);
-  }
-  if (!live || e.done || !lastLive || now - lastLive.t > 3 * H) return e.p;
-  // refreshing the live figures: after 4 s, or if it fails, answer with the last good ones
-  const last = lastLive;
-  let timer;
-  return Promise.race([e.p, new Promise(r => { timer = setTimeout(r, 4000, last); })]).catch(() => last).finally(() => clearTimeout(timer));
-}
+// The reply cache (util.mjs); a past reply is built for the start of its quarter-hour.
+export const respond = replier('ee', (t, { live, key }) => build(live ? t : key));

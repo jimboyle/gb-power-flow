@@ -9,7 +9,7 @@
 // No imbalance prices: ENTSO-E sends them as zip files, which the client does not read.
 import fs from 'node:fs';
 import { series, EIC, FUEL, load, flow, dayAhead, latest, hasToken } from './entsoe.mjs';
-import { bad, sum, isoMin as iso } from './util.mjs';
+import { bad, sum, isoMin as iso, replier } from './util.mjs';
 
 const QH = 900000, H = 3600000, DAY = 24 * H;
 const ZONES = ['_ITNORD', '_ITCNOR', '_ITCSUD', '_ITSUD', '_ITCALA', '_ITSICI', '_ITSARD'];
@@ -201,29 +201,6 @@ async function build(asked) {
   };
 }
 
-// Past times are kept 6 hours, live and recent ones 4 minutes. A reply with any failed request in it is not kept.
-const cache = new Map();
-let lastLive = null;
-export function respond(t) {
-  const now = Date.now(), live = t == null, key = live ? 'live' : Math.floor(t / QH) * QH;
-  for (const [k, e] of cache) if (e.done && now - e.at >= e.ttl) cache.delete(k);
-  let e = cache.get(key);
-  if (!e) {
-    e = { at: now, ttl: !live && key < now - 3 * H ? 6 * H : 4 * 60000, done: false };
-    const entry = e, drop = () => { if (cache.get(key) === entry) cache.delete(key); };
-    e.p = build(live ? now : t).then(({ reply, partial }) => {
-      // kept from when it arrived: ENTSO-E can be slow enough that a first reply outlasts the page's wait, and the
-      // next request should still find it
-      entry.done = true; entry.at = Date.now();
-      if (partial.length) { console.warn('it:', [...new Set(partial)].join('; ')); drop(); }
-      if (live) lastLive = reply;
-      return reply;
-    }, err => { drop(); throw bad(err.message); });
-    cache.set(key, e);
-  }
-  if (!live || e.done || !lastLive || now - lastLive.t > 3 * H) return e.p;
-  // refreshing the live figures: after 4 s, or if it fails, answer with the last good ones
-  const last = lastLive;
-  let timer;
-  return Promise.race([e.p, new Promise(r => { timer = setTimeout(r, 4000, last); })]).catch(() => last).finally(() => clearTimeout(timer));
-}
+// The reply cache (util.mjs), each reply kept from when it arrived: ENTSO-E can be slow enough that a first reply
+// outlasts the page's wait, and the next request should still find it.
+export const respond = replier('it', build, { fromArrival: true });

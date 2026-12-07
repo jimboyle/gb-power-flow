@@ -13,7 +13,7 @@
 // SMARD publishes no flows between the four control areas. Its whole history is there, so past times work.
 import fs from 'node:fs';
 import { series as entsoe } from './entsoe.mjs';
-import { bad, sum, isoMin as iso } from './util.mjs';
+import { bad, sum, isoMin as iso, replier } from './util.mjs';
 import { reader } from './smard.mjs';
 
 const QH = 900000, H = 3600000, DAY = 864e5;
@@ -144,27 +144,5 @@ async function build(asked) {
   return { reply, partial: failed };
 }
 
-// ---------- the reply cache. Past times are kept 6 hours, live and recent ones 4 minutes; a reply with any failed request
-// in it is not kept. A live refresh that takes more than 4 s, or fails, is answered with the last good live reply.
-const cache = new Map();
-let lastLive = null;
-export function respond(t) {
-  const now = Date.now(), live = t == null, key = live ? 'live' : Math.floor(t / QH) * QH;
-  for (const [k, e] of cache) if (e.done && now - e.at >= e.ttl) cache.delete(k);
-  let e = cache.get(key);
-  if (!e) {
-    e = { at: now, ttl: !live && key < now - 3 * H ? 6 * H : 4 * 60000, done: false };
-    const entry = e, drop = () => { if (cache.get(key) === entry) cache.delete(key); };
-    e.p = build(live ? now : t).then(({ reply, partial }) => {
-      entry.done = true;
-      if (partial.length) { console.warn('de:', partial.length, 'failed request(s), e.g.', partial[0]); drop(); }
-      if (live) lastLive = reply;
-      return reply;
-    }, err => { drop(); console.warn('de:', err.message); throw bad(err.message); });
-    cache.set(key, e);
-  }
-  if (!live || e.done || !lastLive || now - lastLive.t > 3 * H) return e.p;
-  const last = lastLive;
-  let timer;
-  return Promise.race([e.p, new Promise(r => { timer = setTimeout(r, 4000, last); })]).catch(() => last).finally(() => clearTimeout(timer));
-}
+// The reply cache: util.mjs
+export const respond = replier('de', build, { brief: true });

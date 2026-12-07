@@ -14,7 +14,7 @@
 // between them, a day's file is fetched once and kept, and after a block the site is left alone for five minutes.
 import fs from 'node:fs';
 import { hasToken, EIC, latest, load, generation, flow, dayAhead as entsoePrices, stationsPast } from './entsoe.mjs';
-import { bad, nap } from './util.mjs';
+import { bad, nap, replier } from './util.mjs';
 
 const ADMIE = 'https://www.admie.gr/';
 const QH = 900000, H = 3600000, GAP = 5000, QUIET = 300000, KEEP = 6 * H, ASK_AGAIN = 10 * 60000;
@@ -318,27 +318,5 @@ async function build(asked) {
   return { reply, partial: failed };
 }
 
-// Past times are kept 6 hours, live and recent ones 4 minutes. A failure, or a reply with a failed request in it, is not kept.
-const cache = new Map();
-let lastLive = null;
-export function respond(t) {
-  const now = Date.now(), live = t == null, key = live ? 'live' : Math.floor(t / QH) * QH;
-  for (const [k, e] of cache) if (now - e.at >= e.ttl) cache.delete(k);
-  let e = cache.get(key);
-  if (!e) {
-    e = { at: now, ttl: !live && key < now - 3 * H ? KEEP : 4 * 60000, done: false };
-    const entry = e, drop = () => { if (cache.get(key) === entry) cache.delete(key); };
-    e.p = build(live ? now : t).then(({ reply, partial }) => {
-      entry.done = true;
-      if (partial.length) { console.warn('gr:', [...new Set(partial)].join('; ')); drop(); }
-      if (live) lastLive = reply;
-      return reply;
-    }, err => { drop(); throw bad(err.message); });
-    cache.set(key, e);
-  }
-  if (!live || e.done || !lastLive || now - lastLive.t > 3 * H) return e.p;
-  // refreshing the live figures: after 4 s, or if it fails, answer with the last good ones
-  const last = lastLive;
-  let timer;
-  return Promise.race([e.p, new Promise(r => { timer = setTimeout(r, 4000, last); })]).catch(() => last).finally(() => clearTimeout(timer));
-}
+// The reply cache: util.mjs
+export const respond = replier('gr', build);
