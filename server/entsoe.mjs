@@ -63,6 +63,7 @@ export const EIC = {
   _ITCALA: '10Y1001C--00096J', _ITSICI: '10Y1001A1001A75E', _ITSARD: '10Y1001A1001A74G', IT: '10YIT-GRTN-----B',
   // neighbours not on the map
   AL: '10YAL-KESH-----5', BA: '10YBA-JPCC-----D', ME: '10YCS-CG-TSO---S', MK: '10YMK-MEPSO----8', RS: '10YCS-SERBIATSO8',
+  _MT: '10Y1001A1001A93C', SACOAC: '10Y1001A1001A885', SACODC: '10Y1001A1001A893',   // Malta; Corsica's links
   TR: '10YTR-TEIAS----W', UA: '10Y1001C--000182', MD: '10Y1001A1001A990', GB: '10YGB----------A',
 };
 
@@ -135,7 +136,8 @@ function parse(xml) {
       business: tag(ts, 'businessType'), curve: tag(ts, 'curveType') || 'A01', step: null, points: [],
     };
     for (const p of ts.match(/<Period>[\s\S]*?<\/Period>/g) || []) {
-      const start = Date.parse(tag(p, 'start')), end = Date.parse(tag(p, 'end')), step = RES[tag(p, 'resolution')];
+      const start = Date.parse(tag(p, 'start')), end = Date.parse(tag(p, 'end')), res = tag(p, 'resolution');
+      const step = RES[res] || (res === 'P1Y' ? end - start : null);   // yearly data (installed capacity, A68): one point
       if (!step || !Number.isFinite(start)) continue;
       s.step = step;
       const pts = [...p.matchAll(/<Point>[\s\S]*?<\/Point>/g)].map(([x]) =>
@@ -195,12 +197,14 @@ export async function flow(fromEic, toEic, from, to) {
   return merge(await series(`documentType=A11&in_Domain=${toEic}&out_Domain=${fromEic}&${span(from, to)}`, ttlFor(to)));
 }
 
-// Generation by type. Series with an out_Domain are consumption (pumping, batteries charging) and become `charge`.
+// Generation by type. Series with an out_Domain are consumption. Only pumped storage (B10) and storage (B25) consumption
+// becomes `charge`; other consumption (a coal station's own use, for example) is left out.
 export async function generation(eic, from, to) {
   const all = await series(`documentType=A75&processType=A16&in_Domain=${eic}&${span(from, to)}`, ttlFor(to));
   const m = new Map(), at = t => m.get(t) || (m.set(t, { gen: {}, charge: 0 }), m.get(t));
   for (const s of all) {
     const fuel = FUEL[s.psr] || 'Other', taking = !s.in && !!s.out;
+    if (taking && s.psr !== 'B10' && s.psr !== 'B25') continue;
     for (const [t, v] of s.points) {
       const r = at(t);
       if (taking) r.charge += v; else r.gen[fuel] = (r.gen[fuel] || 0) + v;
@@ -219,7 +223,7 @@ export async function units(eic, from, to) {
     series(`documentType=A73&processType=A16&in_Domain=${eic}&${span(d, d + DAY)}`, ttlFor(Math.min(d + DAY, to)))))).flat();
   const m = new Map();
   for (const s of all) {
-    if (!s.unit) continue;
+    if (!s.unit || (!s.in && s.out)) continue;   // consumption series (pumping, charging) are not output
     const u = m.get(s.unit) || { name: s.unitName, fuel: FUEL[s.psr] || 'Other', points: [] };
     u.points.push(...s.points);
     m.set(s.unit, u);
