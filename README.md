@@ -26,6 +26,10 @@ ssh root@SERVER "rm -rf /tmp/pf && mkdir /tmp/pf && tar -xzf /tmp/power-flow.tgz
 
 It stops if something else already serves the web ports. Run the same commands again to publish a new version.
 
+Several countries need an ENTSO-E Transparency Platform token. On the server, put it in `/etc/power-flow/entsoe.key`
+(owned by root, mode 600) before running `setup.sh`, which hands it to the service as a systemd credential. Locally, put
+it in `entsoe.key` at the repository root (git-ignored) or set `ENTSOE_TOKEN`. It is never in the bundle.
+
 ## Europe (branch `europe`)
 
 France, Belgium, Denmark and Norway are on the same map, each from its own grid operator only (no aggregators):

@@ -59,15 +59,22 @@ for f in "$SRC"/server/*.mjs "$SRC"/data/geo-*.json; do
   if [ -f "$f" ]; then install -m 644 "$f" "$APP/${f#"$SRC"/}"; fi
 done
 
+# The ENTSO-E token, if the owner has put one at $KEY (root only, never in the bundle). systemd hands it to the service
+# as credential "entsoe"; server/entsoe.mjs reads it from there.
+KEY=/etc/power-flow/entsoe.key
+CRED=
+[ -s "$KEY" ] && CRED="LoadCredential=entsoe:$KEY"
+
 cat > "$UNIT" <<EOF
 [Unit]
-Description=Britain and Ireland power flow map
+Description=Europe power flow map
 After=network-online.target
 Wants=network-online.target
 
 [Service]
 ExecStart=$NODE $APP/server.mjs
 Environment=PORT=5190
+$CRED
 DynamicUser=yes
 Restart=on-failure
 RestartSec=5
