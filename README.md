@@ -43,7 +43,7 @@ leans about 3°. Adding a country is two files, a test recording and one test ta
 resolved once per pair in `src/countries.js` (metered beats scheduled); Britain's links stay with Elexon.
 
 Rebuild order: `build_geo.py`, `build_ie.py`, `node scripts/reproject_eu.mjs`, `node scripts/build_sea.mjs`,
-`node scripts/build_fr.mjs`, `node scripts/build_<cc>.mjs` for each country, `node scripts/build_pop.mjs`, then
+`node scripts/build_fr.mjs`, `node scripts/build_<cc>.mjs` for each country, `node scripts/build_pop.mjs`, `node scripts/build_regions.mjs`, then
 `python3 scripts/assemble.py`. `node test/run.mjs` replays recorded
 source replies against every country module, offline (`--live` asks the real sources). The deploy commands above ship every country module and its data.
 
@@ -176,3 +176,4 @@ The code (everything in this repository apart from the data noted below) is rele
 - SEMO and SEMOpx market data; EirGrid Smart Grid Dashboard: subject to those publishers' terms.
 - Irish station locations: © OpenStreetMap contributors (ODbL).
 - Irish region boundaries: © EuroGeographics, via Eurostat GISCO (check its terms before commercial use).
+- Region borders inside single-zone countries (NUTS 2024 level 2): © EuroGeographics, via Eurostat GISCO.

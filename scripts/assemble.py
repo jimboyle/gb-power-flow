@@ -62,6 +62,10 @@ if sea.exists():
     s = json.loads(sea.read_text(encoding='utf-8'))
     for b in s['bands']: b['d'] = relative(b['d'])[0]
     geo['files']['sea'] = ship('sea', s)
+# region borders inside the countries drawn as one zone (data/regions.json, GISCO NUTS 2, built by scripts/build_regions.mjs)
+reg = R/'data/regions.json'
+if reg.exists():
+    geo['files']['regions'] = ship('regions', {cc: relative(d)[0] for cc, d in json.loads(reg.read_text(encoding='utf-8')).items()})
 # a plain-English explainer per country (data/about.json: { cc: HTML }), fetched when that country's panel opens it
 ab = R/'data/about.json'
 if ab.exists():

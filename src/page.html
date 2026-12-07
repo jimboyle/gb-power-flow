@@ -12,7 +12,7 @@
   color-scheme: light;
   --surface-0:#f4f3f0; --surface-1:#fcfcfb; --surface-2:#ffffff;
   --text-primary:#0b0b0b; --text-secondary:#52514e; --text-muted:#7c7b76;
-  --border:#dddbd5; --sea:#e9eef3; --sea-mid:#d5e2ed; --sea-shallow:#b9d1e4; --land-abroad:#e2e0da; --zone-stroke:#ffffff;
+  --border:#dddbd5; --sea:#e9eef3; --sea-mid:#d5e2ed; --sea-shallow:#b9d1e4; --land-abroad:#e2e0da; --zone-stroke:#ffffff; --region-stroke:rgba(0,0,0,.22);
   --div-neg:#2a78d6; --div-mid:#f0efec; --div-pos:#e34948;
   --flow:#2b2a28; --flow-ic:#9a6ee0; --money:#a87400; --plant-edge:rgba(0,0,0,.45); --carbon:#5b3a1f;
   /* fuel palette: 8 categories, checked pairwise (OKLab ΔE ≥ ~14 normal vision); nuclear yellow, gas teal (flame), solar orange, hydro magenta */
@@ -24,7 +24,7 @@
     color-scheme: dark;
     --surface-0:#121211; --surface-1:#1a1a19; --surface-2:#222220;
     --text-primary:#f0efec; --text-secondary:#c3c2b7; --text-muted:#8d8c84;
-    --border:#34342f; --sea:#141a20; --sea-mid:#1f3445; --sea-shallow:#30586e; --land-abroad:#2a2a27; --zone-stroke:#1a1a19;
+    --border:#34342f; --sea:#141a20; --sea-mid:#1f3445; --sea-shallow:#30586e; --land-abroad:#2a2a27; --zone-stroke:#1a1a19; --region-stroke:rgba(255,255,255,.2);
     --div-neg:#3987e5; --div-mid:#383835; --div-pos:#e66767;
     --flow:#f0efec; --flow-ic:#a99cf2; --plant-edge:rgba(0,0,0,.55); --carbon:#d2b08c; --money:#e0b44a;
     --f-wind:#3987e5; --f-gas:#2cc6d0; --f-nuclear:#f2d230; --f-solar:#e2682f;
@@ -35,7 +35,7 @@
   color-scheme: dark;
   --surface-0:#121211; --surface-1:#1a1a19; --surface-2:#222220;
   --text-primary:#f0efec; --text-secondary:#c3c2b7; --text-muted:#8d8c84;
-  --border:#34342f; --sea:#141a20; --sea-mid:#1f3445; --sea-shallow:#30586e; --land-abroad:#2a2a27; --zone-stroke:#1a1a19;
+  --border:#34342f; --sea:#141a20; --sea-mid:#1f3445; --sea-shallow:#30586e; --land-abroad:#2a2a27; --zone-stroke:#1a1a19; --region-stroke:rgba(255,255,255,.2);
   --div-neg:#3987e5; --div-mid:#383835; --div-pos:#e66767;
   --flow:#f0efec; --flow-ic:#a99cf2; --plant-edge:rgba(0,0,0,.55); --carbon:#d2b08c; --money:#e0b44a;
   --f-wind:#3987e5; --f-gas:#2cc6d0; --f-nuclear:#f2d230; --f-solar:#e2682f;
@@ -68,6 +68,7 @@ main{display:grid;grid-template-columns:minmax(0,1fr) 380px;gap:0;min-height:cal
 .L-relief .ct{fill:none;stroke:rgba(40,30,20,.3);stroke-width:.6;vector-effect:non-scaling-stroke}.L-relief .ct0{fill:none;stroke:rgba(20,20,20,.75);stroke-width:1.4;vector-effect:non-scaling-stroke}
 #map{display:block;width:100%;height:calc(100vh - 54px);min-height:560px}
 @media (max-width:900px){#map{height:78vh}}
+.L-regions path{fill:none;stroke:var(--region-stroke);stroke-width:calc(1.1px / var(--k,1));stroke-linejoin:round;pointer-events:none}#map.land .L-regions{display:none}
 .zone{stroke:var(--zone-stroke);stroke-width:calc(1.6px / var(--k,1));cursor:pointer;transition:fill .6s}
 .zone:hover,.zone.sel{stroke:var(--text-primary);stroke-width:calc(2.4px / var(--k,1))}
 .abroad{fill:var(--land-abroad);stroke:none}
@@ -376,7 +377,7 @@ const fmtS=mw=>(mw>0?'+':mw<0?'−':'')+fmt(Math.abs(mw));
 const css=v=>getComputedStyle(document.documentElement).getPropertyValue(v).trim();
 
 // ---------- static layers
-const gSea=el('g',{class:'L-sea'},svg), gLand=el('g',{},svg), gGB=el('g',{class:'L-coast L-gb'},svg), gRelief=el('g',{class:'L-relief'},svg), gZones=el('g',{},svg), gCoast=el('g',{class:'L-coast'},svg), gCable=el('g',{class:'L-cable'},svg), gPlants=el('g',{class:'L-plants'},svg), gIC=el('g',{class:'L-ic'},svg), gFlow=el('g',{class:'L-flow'},svg), gBal=el('g',{class:'L-bal'},svg), gLab=el('g',{class:'L-lab'},svg);
+const gSea=el('g',{class:'L-sea'},svg), gLand=el('g',{},svg), gGB=el('g',{class:'L-coast L-gb'},svg), gRelief=el('g',{class:'L-relief'},svg), gZones=el('g',{},svg), gRegions=el('g',{class:'L-regions'},svg), gCoast=el('g',{class:'L-coast'},svg), gCable=el('g',{class:'L-cable'},svg), gPlants=el('g',{class:'L-plants'},svg), gIC=el('g',{class:'L-ic'},svg), gFlow=el('g',{class:'L-flow'},svg), gBal=el('g',{class:'L-bal'},svg), gLab=el('g',{class:'L-lab'},svg);
 const HOME=new Set(['United Kingdom','Ireland','France',...Object.values(GEO.cty||{}).map(g=>g.name)]);   // the countries under the landscape view: never painted over as 'abroad'
 let seaP=null;   // sea depth (EMODnet), fetched when Wind farms is first chosen: 1,000 m band, then 60 m on top
 function loadSea(){ if(GEO.files.sea) seaP ||= j(GEO.files.sea).then(s=>{ for(const b of s.bands.sort((a,b)=>b.max-a.max)) el('path',{d:b.d,class:b.max<=60?'shallow':'mid'},gSea); }).catch(e=>{ seaP=null; console.warn('sea depth',e); }); }
@@ -390,6 +391,8 @@ for(const [z,v] of Object.entries(GEO.zones)){
   p.addEventListener('mousemove',e=>showTip(e,zoneTip(z))); p.addEventListener('mouseleave',hideTip);
   zonePaths[z]=p;
 }
+// region borders inside the countries drawn as one zone (NUTS 2, data/regions.json): lines only, no figures behind them
+if(GEO.files.regions) j(GEO.files.regions).then(r=>{ for(const d of Object.values(r)) el('path',{d},gRegions); }).catch(e=>console.warn('region borders',e));
 const SHORTLAB={_FR93:'Provence-Alpes-Côte d’Azur',_FR27:'Bourgogne-Franche-Comté',_D:'Merseyside & N Wales',_N:'South Scotland',_P:'North Scotland',_IWE:'West',_ISW:'South-West',_ISE:'South-East',_IMI:'Midlands'};
 const LOFF={_P:[-75,-30],_N:[75,-28],_F:[70,-12],_G:[-98,8],_M:[80,30],_D:[-115,22],_E:[-80,52],_B:[88,6],_A:[45,-30],_K:[-60,-30],_L:[-30,48],_H:[25,58],_C:[-10,-24],_J:[48,42],
   _NI:[-42,-30],_IBO:[-30,-24],_IWE:[-34,-22],_IMW:[-48,-16],_ISW:[-8,38],_ISE:[-12,-20],_IDU:[24,-20],_IME:[38,18],_IMI:[-8,-18]};
