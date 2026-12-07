@@ -1,16 +1,40 @@
 // node server.mjs   -> http://localhost:5190     (no dependencies; Node 18+)
-// Serves the page and relays EirGrid's dashboard feed, which sends no CORS headers, so a browser can't read it directly.
+// Serves the page and relays EirGrid's dashboard feed, which sends no CORS headers, so a browser can't read it directly,
+// and SEMO's files, which come uncompressed. Live replies are kept (on disk too) and served at once while they are renewed.
 import http from 'node:http';
 import https from 'node:https';
-import { readFile } from 'node:fs/promises';
+import zlib from 'node:zlib';
+import { createHash } from 'node:crypto';
+import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { readdirSync } from 'node:fs';
+import { readdirSync, readFileSync, writeFileSync, renameSync, mkdirSync } from 'node:fs';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url)), PORT = Number(process.env.PORT) || 5190;
 const FILES = { '/': ['index.html', 'text/html; charset=utf-8'], '/index.html': ['index.html', 'text/html; charset=utf-8'],
   '/data/pop.json': ['data/pop.json', 'application/json'], '/preview.png': ['preview.png', 'image/png'],
   '/LICENSE': ['LICENSE', 'text/plain; charset=utf-8'] };
+try { for (const f of readdirSync(path.join(ROOT, 'static'))) FILES['/static/' + f] = ['static/' + f, 'application/json']; } catch {}
+const IE = createRequire(import.meta.url)('./src/ireland.js');
+
+// Files are read and compressed once, at start (restart after a rebuild). Brotli 11 takes a second or two, off the main
+// thread; until it is done a file goes out as it is.
+const files = new Map();
+for (const [url, [file, type]] of Object.entries(FILES)) {
+  let raw; try { raw = readFileSync(path.join(ROOT, file)); } catch { continue; }
+  const f = { type, raw, tag: createHash('sha256').update(raw).digest('hex').slice(0, 16), cache: url.startsWith('/static/') ? 'public, max-age=31536000, immutable' : 'no-cache' };
+  files.set(url, f);
+  if (type.startsWith('image/')) continue;
+  zlib.brotliCompress(raw, { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 11, [zlib.constants.BROTLI_PARAM_SIZE_HINT]: raw.length } }, (e, b) => { if (!e) f.br = b; });
+  zlib.gzip(raw, { level: 9 }, (e, b) => { if (!e) f.gzip = b; });
+}
+function sendFile(req, res, f) {
+  const head = { 'Content-Type': f.type, 'Cache-Control': f.cache, ETag: `W/"${f.tag}"`, Vary: 'Accept-Encoding' };
+  if ((req.headers['if-none-match'] || '').includes(f.tag)) { res.writeHead(304, head); return res.end(); }
+  const accepts = (req.headers['accept-encoding'] || '').split(/[ ,]+/), enc = ['br', 'gzip'].find(e => f[e] && accepts.includes(e));
+  if (enc) head['Content-Encoding'] = enc;
+  res.writeHead(200, head); res.end(enc ? f[enc] : f.raw);
+}
 
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const fmt = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Dublin', hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
@@ -60,7 +84,7 @@ async function eirgrid(date) {
   const day = days.get(date), complete = day && day.at && !day.failed;
   const ttl = complete && date < today() ? Infinity : 4 * 60000;
   if (!day || !day.at) await Promise.race([refresh(date), sleep(22000)]);
-  else if (Date.now() - day.at > ttl) { const p = refresh(date); await Promise.race([p, sleep(4000)]); }   // otherwise last good figures, refreshed behind
+  else if (Date.now() - day.at > ttl) { const p = refresh(date); if (Date.now() - day.at > 15 * 60000) await Promise.race([p, sleep(4000)]); }   // otherwise last good figures, refreshed behind
   const v = days.get(date);
   return { date, fetchedAt: v.at || null, ...v.data };
 }
@@ -234,25 +258,78 @@ const COUNTRIES = (() => { try { return readdirSync(path.join(ROOT, 'server')).m
 const modules = new Map();
 const country = cc => { if (!modules.has(cc)) modules.set(cc, import(pathToFileURL(path.join(ROOT, 'server', cc + '.mjs')).href)); return modules.get(cc); };
 
+// ---------- the last good live reply for each feed: served at once, renewed behind, kept on disk over restarts
+const STATE = process.env.STATE_DIRECTORY?.split(':')[0] || path.join(ROOT, 'cache');   // systemd sets it (StateDirectory=)
+try { mkdirSync(STATE, { recursive: true }); } catch (e) { console.warn('cache:', e.message); }
+const KEEP = 3 * 36e5, RENEW = 4 * 60000;
+const feeds = new Map(Object.entries({
+  fr: () => franceResponse(null),
+  'ie-prices': () => IE.priceRows(),
+  ...Object.fromEntries(COUNTRIES.map(cc => [cc, async () => (await country(cc)).respond(null)])),
+}).map(([name, build]) => {
+  const feed = { name, build, file: path.join(STATE, name + '.json'), body: null, at: 0, tried: 0, busy: null };
+  try { const s = JSON.parse(readFileSync(feed.file, 'utf8')); if (Date.now() - s.at < KEEP) Object.assign(feed, { body: s.body, at: s.at }); } catch {}
+  return [name, feed];
+}));
+// `at` is when this reply first appeared: a publisher (or module) that keeps repeating one does not keep it young
+function renew(feed) {
+  feed.tried = Date.now();
+  return feed.busy ||= (async () => {
+    const body = JSON.stringify(await feed.build());
+    if (body !== feed.body) {
+      feed.body = body; feed.at = Date.now();
+      try { writeFileSync(feed.file + '.tmp', JSON.stringify({ at: feed.at, body })); renameSync(feed.file + '.tmp', feed.file); } catch (e) { console.warn('cache:', e.message); }
+    }
+    return body;
+  })().finally(() => { feed.busy = null; });
+}
+const renewBehind = feed => renew(feed).catch(e => console.warn(`${feed.name}:`, e.message));
+async function lastGood(feed) {
+  if (!feed.body || Date.now() - feed.at >= KEEP) return renew(feed);
+  if (Date.now() - feed.tried > RENEW) renewBehind(feed);
+  return feed.body;
+}
+// Ireland's unit schedule and load forecast, by quarter-hour
+const ieSteps = new Map();
+function ieStep(t) {
+  const q = Math.floor(t / 900000) * 900000, e = ieSteps.get(q);
+  if (e && Date.now() - e.at < (q < Date.now() - KEEP ? 36e5 : RENEW)) return e.p;
+  const p = IE.step(q).catch(err => { ieSteps.delete(q); throw Object.assign(new Error(err.message), { code: 502 }); });
+  ieSteps.set(q, { at: Date.now(), p });
+  if (ieSteps.size > 200) ieSteps.delete(ieSteps.keys().next().value);
+  return p;
+}
+// Keep everything warm. The second pass picks up modules that answered with older figures while still fetching.
+const warm = () => feeds.forEach(renewBehind);
+function tick() {
+  refresh(today());
+  for (const t of [Date.now(), Date.now() - 900000]) ieStep(t).catch(e => console.warn('SEMO schedule:', e.message));
+  warm(); setTimeout(warm, 45000);
+}
+
 http.createServer(async (req, res) => {
-  const send = (code, body, type) => { res.writeHead(code, { 'Content-Type': type, 'Cache-Control': 'no-store' }); res.end(body); };
+  const send = (code, body, type, cache = 'no-store') => { res.writeHead(code, { 'Content-Type': type, 'Cache-Control': cache }); res.end(body); };
+  const json = (body, old) => send(200, body, 'application/json', `public, max-age=${old ? 3600 : 60}`);
   try {
     const url = new URL(req.url, 'http://localhost');
     if (url.pathname === '/api/eirgrid') {
       const date = url.searchParams.get('date') || '', t = Date.parse(date);
       if (!/^\d{4}-\d\d-\d\d$/.test(date) || Number.isNaN(t) || t > Date.now() + 864e5 || t < Date.now() - 8 * 864e5) return send(400, '{"error":"date out of range"}', 'application/json');
-      return send(200, JSON.stringify(await eirgrid(date)), 'application/json');
+      return json(JSON.stringify(await eirgrid(date)), date < today());
     }
-    const api = /^\/api\/([a-z]{2})$/.exec(url.pathname);   // /api/fr, and /api/<cc> for each server/<cc>.mjs (docs/COUNTRY.md)
-    if (api && (api[1] === 'fr' || COUNTRIES.includes(api[1]))) {
-      const s = url.searchParams.get('t'), t = s == null || s === '' ? null : +s;
+    // /api/fr and /api/<cc> for each server/<cc>.mjs (docs/COUNTRY.md); Ireland's SEMO relay at /api/ie and /api/ie-prices
+    const name = /^\/api\/([a-z]{2}|ie-prices)$/.exec(url.pathname)?.[1];
+    if (name && (name === 'ie' || feeds.has(name))) {
+      const s = url.searchParams.get('t'), t = s == null || s === '' || name === 'ie-prices' ? null : +s;
       if (t !== null && (!Number.isFinite(t) || t > Date.now() + 36e5 || t < Date.now() - 8 * 864e5)) return send(400, '{"error":"t out of range"}', 'application/json');
-      try { return send(200, JSON.stringify(api[1] === 'fr' ? await franceResponse(t) : await (await country(api[1])).respond(t)), 'application/json'); }
-      catch (e) { const code = e.code === 502 ? 502 : 500; return send(code, JSON.stringify({ error: e.message }), 'application/json'); }
+      try {
+        const body = name === 'ie' ? JSON.stringify(await ieStep(t ?? Date.now())) : t === null ? await lastGood(feeds.get(name))
+          : JSON.stringify(name === 'fr' ? await franceResponse(t) : await (await country(name)).respond(t));
+        return json(body, t !== null && t < Date.now() - KEEP);
+      } catch (e) { const code = e.code === 502 ? 502 : 500; return send(code, JSON.stringify({ error: e.message }), 'application/json'); }
     }
-    const f = FILES[url.pathname];
+    const f = files.get(url.pathname);
     if (!f) return send(404, 'Not found', 'text/plain');
-    send(200, await readFile(path.join(ROOT, f[0])), f[1]);
+    sendFile(req, res, f);
   } catch (e) { console.error(e); if (!res.headersSent) send(500, '{"error":"server error"}', 'application/json'); }
-}).listen(PORT, '127.0.0.1', () => { console.log(`Map on http://localhost:${PORT}`); refresh(today()); franceResponse(null).catch(e => console.warn('France:', e.message));
-  for (const cc of COUNTRIES) country(cc).then(m => m.respond(null)).catch(e => console.warn(`${cc}:`, e.message)); });
+}).listen(PORT, '127.0.0.1', () => { console.log(`Map on http://localhost:${PORT}`); tick(); setInterval(tick, 4.5 * 60000); });

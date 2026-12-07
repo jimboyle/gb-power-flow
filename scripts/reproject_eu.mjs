@@ -1,8 +1,9 @@
-// Moves data/geo.json and data/pop.json from British National Grid km into the European frame (scripts/eu_proj.mjs),
-// and redraws the land underneath from Eurostat GISCO country boundaries, so the whole of Europe has a coastline.
+// Moves data/geo.json from British National Grid km into the European frame (scripts/eu_proj.mjs),
+// and draws the land underneath from Eurostat GISCO country boundaries, so the whole of Europe has a coastline.
 //   node scripts/reproject_eu.mjs
 // Run after build_geo.py and build_ie.py (which still build in British National Grid). Safe to re-run: geometry already
 // in the European frame is left alone, and the land layer is rebuilt each time.
+// data/pop.json is scripts/build_pop.mjs's, already in the European frame.
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -23,7 +24,7 @@ export async function input(name, url) {
 }
 
 async function main() {
-  const gf = path.join(ROOT, 'data', 'geo.json'), pf = path.join(ROOT, 'data', 'pop.json');
+  const gf = path.join(ROOT, 'data', 'geo.json');
   const geo = JSON.parse(fs.readFileSync(gf, 'utf8'));
   if (geo.crs !== CRS) {
     const P = (x, y) => fromBNG(x, y);
@@ -32,8 +33,6 @@ async function main() {
     for (const p of geo.plants) { [p[1], p[2]] = P(p[1], p[2]); if (p[6] != null) [p[6], p[7]] = P(p[6], p[7]); }
     for (const u of geo.ieUnits) if (u[1] != null) [u[1], u[2]] = P(u[1], u[2]);
     for (const c of geo.ics) { [c.x1, c.y1] = P(c.x1, c.y1); [c.x2, c.y2] = P(c.x2, c.y2); }
-    const pop = JSON.parse(fs.readFileSync(pf, 'utf8'));
-    fs.writeFileSync(pf, JSON.stringify(pop.map(([x, y, n]) => [...P(x, y), n])));
     geo.crs = CRS;
     console.log('moved British and Irish geometry into the European frame');
   }

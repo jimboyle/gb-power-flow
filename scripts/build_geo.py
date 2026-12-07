@@ -3,7 +3,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 INP = ROOT / 'inputs'   # populated by scripts/fetch_inputs.sh (not committed)
 from pyproj import Transformer
-from shapely.geometry import shape, Point, box, mapping
+from shapely.geometry import shape, Point
 from shapely.ops import transform
 T = Transformer.from_crs(4326, 27700, always_xy=True)
 def ll(lat, lon):
@@ -31,14 +31,6 @@ for f in dno['features']:
     g = transform(lambda x, y, z=None: (x/1000, y/1000), shape(f['geometry'])).buffer(0)
     zones[z] = g
 print(sorted(zones))
-# country backgrounds (lon/lat) -> BNG km, clipped
-eu = json.load(open(INP/'eu.geojson'))
-clip = box(BX[0]-600, BX[1]-300, BX[2]+800, BX[3]+400)
-land = []
-for f in eu['features']:
-    g = transform(lambda x, y, z=None: ll(y, x) if False else tuple(v/1000 for v in T.transform(x, y)), shape(f['geometry'])).buffer(0).intersection(clip)
-    if g.is_empty: continue
-    land.append({'name': f['properties']['name'], 'd': svgpath(g, 1.5)})
 # plants
 P = str(INP/'power-station-dictionary'/'data')+'/'
 loc = {r['dictionary_id']: (float(r['latitude']), float(r['longitude'])) for r in csv.DictReader(open(P+'attribute_sources/plant-locations/plant-locations.csv'))}
@@ -108,6 +100,6 @@ for k, n, c, a, b, d, e in IC:
     x1, y1 = ll(a, b); x2, y2 = ll(d, e)
     ics.append({'key': k, 'name': n, 'country': c, 'zone': zone_of(x1, y1),
                 'x1': round(x1,1), 'y1': round(BX[3]-y1,1), 'x2': round(x2,1), 'y2': round(BX[3]-y2,1)})
-out = {'view': [BX[0], 0, BX[2]-BX[0], BX[3]-BX[1]], 'ox': BX[0], 'zones': zinfo, 'land': land, 'plants': plants, 'gsp': gsp, 'ics': ics}
+out = {'view': [BX[0], 0, BX[2]-BX[0], BX[3]-BX[1]], 'ox': BX[0], 'zones': zinfo, 'plants': plants, 'gsp': gsp, 'ics': ics}
 json.dump(out, open(ROOT/'data'/'geo.json', 'w'), separators=(',', ':'))
 print(len(plants), 'plants', len(gsp), 'gsp-only', [ (i['name'], i['zone']) for i in ics])

@@ -318,8 +318,11 @@ function applyView(){
   svg.setAttribute('viewBox',`${VIEW.x} ${VIEW.y} ${VIEW.w} ${VIEW.h}`);
   K=BASE.w/VIEW.w; const moved=Math.abs(K-1)>0.01||Math.abs(VIEW.x-BASE.x)>1||Math.abs(VIEW.y-BASE.y)>1; svg.style.setProperty('--k',K); svg.classList.toggle('zoomed',moved); svg.classList.toggle('far',K<FAR);
   svg.style.touchAction=moved?'none':'pan-y';
-  cancelAnimationFrame(rafId); rafId=requestAnimationFrame(()=>{ if(R){ drawLayers(); drawBal(); } });
+  if(viewKey()!==drawnView||!(drag||pinch)) redrawSoon();
 }
+let drawnView='';
+const viewKey=()=>[K,BASE.x,BASE.y,BASE.w,BASE.h].join();
+function redrawSoon(){ cancelAnimationFrame(rafId); rafId=requestAnimationFrame(()=>{ if(R){ drawnView=viewKey(); drawLayers(); drawBal(); } }); }
 function svgPt(cx,cy){ const pt=svg.createSVGPoint(); pt.x=cx; pt.y=cy; return pt.matrixTransform(svg.getScreenCTM().inverse()); }
 function unitsPerPx(){ const r=svg.getBoundingClientRect(); return Math.max(VIEW.w/r.width,VIEW.h/r.height); }
 function zoomAt(f,cx,cy){ const r=svg.getBoundingClientRect(); if(cx==null){ cx=r.left+r.width/2; cy=r.top+r.height/2; }
@@ -337,7 +340,7 @@ svg.addEventListener('pointermove',e=>{ if(!ptrs.has(e.pointerId))return; ptrs.s
   if(drag&&svg.classList.contains('zoomed')){ const dx=e.clientX-drag.x, dy=e.clientY-drag.y;
     if(!drag.moved&&Math.hypot(dx,dy)>4){ drag.moved=true; svg.classList.add('dragging'); try{ svg.setPointerCapture(e.pointerId); }catch(_){} hideTip(); }
     if(drag.moved){ const u=unitsPerPx(); VIEW.x=drag.vx-dx*u; VIEW.y=drag.vy-dy*u; applyView(); } } });
-const endPtr=e=>{ if(drag&&drag.moved) suppressClick=true; ptrs.delete(e.pointerId); if(ptrs.size<2) pinch=null; if(!ptrs.size){ drag=null; svg.classList.remove('dragging'); } };
+const endPtr=e=>{ if((drag&&drag.moved)||pinch) redrawSoon(); if(drag&&drag.moved) suppressClick=true; ptrs.delete(e.pointerId); if(ptrs.size<2) pinch=null; if(!ptrs.size){ drag=null; svg.classList.remove('dragging'); } };
 svg.addEventListener('pointerup',endPtr); svg.addEventListener('pointercancel',endPtr);
 svg.addEventListener('click',e=>{ if(suppressClick){ e.stopPropagation(); e.preventDefault(); suppressClick=false; } },true);
 document.getElementById('zin').onclick=()=>zoomAt(1.6);
@@ -375,7 +378,8 @@ const css=v=>getComputedStyle(document.documentElement).getPropertyValue(v).trim
 // ---------- static layers
 const gSea=el('g',{class:'L-sea'},svg), gLand=el('g',{},svg), gGB=el('g',{class:'L-coast L-gb'},svg), gRelief=el('g',{class:'L-relief'},svg), gZones=el('g',{},svg), gCoast=el('g',{class:'L-coast'},svg), gCable=el('g',{class:'L-cable'},svg), gPlants=el('g',{class:'L-plants'},svg), gIC=el('g',{class:'L-ic'},svg), gFlow=el('g',{class:'L-flow'},svg), gBal=el('g',{class:'L-bal'},svg), gLab=el('g',{class:'L-lab'},svg);
 const HOME=new Set(['United Kingdom','Ireland','France',...Object.values(GEO.cty||{}).map(g=>g.name)]);   // the countries under the landscape view: never painted over as 'abroad'
-if(GEO.sea) for(const b of [...GEO.sea.bands].sort((a,b)=>b.max-a.max)) el('path',{d:b.d,class:b.max<=60?'shallow':'mid'},gSea);   // sea depth (EMODnet): 1,000 m band, then 60 m on top
+let seaP=null;   // sea depth (EMODnet), fetched when Wind farms is first chosen: 1,000 m band, then 60 m on top
+function loadSea(){ if(GEO.files.sea) seaP ||= j(GEO.files.sea).then(s=>{ for(const b of s.bands.sort((a,b)=>b.max-a.max)) el('path',{d:b.d,class:b.max<=60?'shallow':'mid'},gSea); }).catch(e=>{ seaP=null; console.warn('sea depth',e); }); }
 for(const l of GEO.land){ el('path',{d:l.d,class:HOME.has(l.name)?'ukbase':'abroad'},gLand); el('path',{d:l.d,class:HOME.has(l.name)?'natl':'abroad'},gCoast); }
 { const ds=Object.values(GEO.zones).map(v=>v.d); for(const d of ds) el('path',{d,class:'gbedge'},gGB); for(const d of ds) el('path',{d,class:'gbfill'},gGB); }  // coastline for the landscape view: strokes under fills, so only the outer edge shows
 const zonePaths={};
@@ -401,7 +405,7 @@ const row=(a,b)=>`<div class="r"><span>${a}</span><span>${b}</span></div>`;
 
 let R=null, selected=null, daRef=null;
 function zoneTip(z){ if(!R)return `<b>${ZN[z]}</b>`; const q=R.zones[z];
-  if(q.nodata) return `<b>${ZN[z]}</b><div class="hint">No ${ADJ[ctyOf(z)]||''} data for this half-hour</div>`;
+  if(q.nodata) return `<b>${ZN[z]}</b><div class="hint">${R.pending.has(ctyOf(z))?'Loading…':`No ${ADJ[ctyOf(z)]||''} data for this half-hour`}</div>`;
   return `<b>${ZN[z]}</b>`+row('Generation',fmt(q.gen+q.embW+q.embS))+row('Imports landing here',fmt(q.ic))+row('Demand (est.)',fmt(q.demand))+(q.charge>1?row('Storage charging / exports',fmt(q.charge)):'')+row('Net to grid',fmtS(q.net))+row('Carbon intensity',Math.round(zoneCI(z))+' g/kWh')+(M&&M.Z[z]?row('Money, net for the half-hour',(M.Z[z].net>=0?'+':'')+cash(M.Z[z].net,M.Z[z].sym)):''); }
 
 // ---------- data
@@ -419,7 +423,16 @@ async function embFor(sd,sp,live){
     const m=q.result.records[0]; if(m) return pick(m); }catch(e){} }
   return {wind:0,solar:0,missing:true};
 }
-async function fetchPeriod(target){ // target: settlement-period start (ms) or null for live
+let tablesP=null;   // the station tables (Ireland, France and the countries after it): in GEO before the first model run
+function stationTables(){ return tablesP ||= j(GEO.files.units).then(u=>{ Object.assign(GEO,{ieUnits:u.ieUnits,frUnits:u.frUnits,frRte:u.frRte}); for(const cc in u.cty) GEO.cty[cc].units=u.cty[cc]; }).catch(e=>{ tablesP=null; throw e; }); }
+// target: settlement-period start (ms) or null for live. partial, if given, gets a result as soon as Britain is in and again
+// as the others arrive (at most every 1.5 s); r.pending names those still on the way, which count as having no data.
+async function fetchPeriod(target,partial){
+  const ccs=Object.keys(GEO.cty||{}), got={}, pending=new Set(['ie','fr',...ccs]); let arrived=null;
+  const keep=(k,p)=>p.catch(e=>{ console.warn(k,e); return null; }).then(v=>{ got[k]=v; pending.delete(k); if(arrived) arrived(); });
+  const countries=t=>[keep('fr',FRGrid.load(t,target==null)),...ccs.map(cc=>keep(cc,Countries.load(cc,t,target==null)))];
+  const tables=stationTables(); tables.catch(()=>{});
+  const early=target==null?countries(Date.now()):null;   // live replies do not depend on the time: ask beside FUELINST
   const now=Date.now(); const from=new Date(target==null?now-40*60000:target), to=new Date(target==null?now:target+1800000);
   let fuel=await j(`${ELX}/datasets/FUELINST/stream?publishDateTimeFrom=${from.toISOString()}&publishDateTimeTo=${to.toISOString()}`);
   if(target!=null) fuel=fuel.filter(r=>{const s=Date.parse(r.startTime);return s>=target&&s<target+1800000});
@@ -429,18 +442,21 @@ async function fetchPeriod(target){ // target: settlement-period start (ms) or n
   const sd=last.settlementDate, sp=last.settlementPeriod;
   const spStart=Math.floor(Date.parse(last.startTime)/1800000)*1800000;
   const t=target==null?Math.min(now,spStart+1800000-60000):spStart+15*60000;
-  const frP=FRGrid.load(t,target==null).catch(e=>{ console.warn('France',e); return null; });
-  const ctyP=Promise.all(Object.keys(GEO.cty||{}).map(cc=>Countries.load(cc,t,target==null).then(d=>[cc,d],e=>{ console.warn(cc,e); return [cc,null]; })));
-  const [pn,boa,emb,ie]=await Promise.all([
+  const others=[...(early||countries(t)),keep('ie',IEGrid.load(t))];
+  const [pn,boa,emb]=await Promise.all([
     j(`${ELX}/balancing/physical/all?dataset=PN&settlementDate=${sd}&settlementPeriod=${sp}`),
     j(`${ELX}/balancing/acceptances/all?settlementDate=${sd}&settlementPeriod=${sp}`),
     embFor(sd,sp,target==null),
-    IEGrid.load(t).catch(e=>{ console.warn('Ireland',e); return null; })]);
-  const fr=await frP, cty=Object.fromEntries(await ctyP);
-  const r=GBFlow.compute(GEO,{fuelinst:fi,pn:pn.data,boa:boa.data,emb,ie,fr,cty,t});
-  Object.assign(r,{time:new Date(target==null?Date.parse(last.startTime):spStart),sp,sd,spStart,embMissing:!!emb.missing,live:target==null});
-  r.daRef=null;
-  return r;
+    tables]);
+  const build=()=>{
+    const cty=Object.fromEntries(ccs.map(cc=>[cc,got[cc]||null]));
+    const r=GBFlow.compute(GEO,{fuelinst:fi,pn:pn.data,boa:boa.data,emb,ie:got.ie||null,fr:got.fr||null,cty,t});
+    return Object.assign(r,{time:new Date(target==null?Date.parse(last.startTime):spStart),sp,sd,spStart,embMissing:!!emb.missing,live:target==null,pending:new Set(pending),daRef:null});
+  };
+  let timer=null;
+  if(partial&&pending.size){ partial(build()); arrived=()=>{ timer ||= setTimeout(()=>{ timer=null; if(pending.size) partial(build()); },1500); }; }
+  await Promise.all(others); arrived=null; clearTimeout(timer);
+  return build();
 }
 async function loadDaRef(r){ // NESO day-ahead B6 forecast, for comparison only
   if(r.daRef!==null) return;
@@ -483,12 +499,12 @@ async function balFor(r){
 }
 async function loadExtras(my){
   const r=R, iep=IEGrid.prices(r.spStart).catch(e=>{ console.warn('Irish prices',e); return null; });
-  IEGrid.history((liveStart||r.spStart)-48*3600000).then(()=>{ if(my===loadSeq) iePricePanel(); });
+  IEGrid.history((liveStart||r.spStart)-48*3600000).then(()=>{ if(my===loadSeq&&shownCty==='ie') iePricePanel(); });
   try{ await loadPrices(); }catch(e){ console.warn('prices',e); }
   let b=null; try{ b=await balFor(R); }catch(e){}
   const ip=await iep;
   if(my!==loadSeq) return;
-  r.iep=ip; BAL=b; M=money(); drawBal(); irelandPanel(); pricePanel(); moneyPanel(); colourZones(); if(mode==='money') drawLayers(); if(selected) zonePanel(selected);
+  r.iep=ip; BAL=b; M=money(); drawBal(); if(shownCty==='ie') irelandPanel(); pricePanel(); moneyPanel(); colourZones(); if(mode==='money') drawLayers(); if(selected) zonePanel(selected);
 }
 function balSummary(units){ let up=0,downPaid=0,downBack=0,vUp=0,vDownPaid=0,vDownBack=0;
   for(const u of units){ if(u.offer>0){ up+=u.offer; vUp+=u.voffer; } if(u.bid>0){ downPaid+=u.bid; vDownPaid-=u.vbid; } else if(u.bid<0){ downBack-=u.bid; vDownBack-=u.vbid; } }
@@ -542,6 +558,8 @@ function drawBal(){
       row('Valued at',pu(P)+puLab())+`<div class="hint" style="margin-top:4px">For the half-hour, at the GB market price. The overseas seller is paid its own market's price; the difference goes to the link's owners.</div>`;
     c.addEventListener('mousemove',e=>showTip(e,tip())); c.addEventListener('click',e=>{ e.stopPropagation(); showTip(e,tip()); }); c.addEventListener('mouseleave',hideTip); }
 }
+const dtf=o=>new Intl.DateTimeFormat('en-GB',{...o,timeZone:'Europe/London'});
+const F_HM=dtf({hour:'2-digit',minute:'2-digit'}), F_DAY=dtf({weekday:'short',day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}), F_H=dtf({hour:'2-digit',hour12:false}), F_WD=dtf({weekday:'short'});
 // Two days of half-hourly prices; click to jump to a half-hour. Series are drawn in order; `dot` names the one marked at the chosen time.
 function priceChart(box,rows,c){
   const W=box.clientWidth||340, H=130, m={l:34,r:6,t:8,b:18};
@@ -550,10 +568,10 @@ function priceChart(box,rows,c){
   const X=t=>m.l+(W-m.l-m.r)*(t-t0)/Math.max(1,t1-t0), Y=v=>m.t+(H-m.t-m.b)*(1-(v-lo)/(hi-lo));
   const line=key=>{ let d='',pen=false; for(const o of rows){ if(o[key]==null){pen=false;continue;} d+=(pen?'L':'M')+X(o.t).toFixed(1)+','+Y(o[key]).toFixed(1); pen=true; } return d; };
   const raw=(hi-lo)/4, pw=10**Math.floor(Math.log10(raw||1)), tk=Math.max(50,[1,2,2.5,5,10].map(m=>m*pw).find(v=>v>=raw)), ticks=[];   /* about four gridlines whatever the range */ for(let v=Math.ceil(lo/tk)*tk;v<=hi;v+=tk) ticks.push(v||0);
-  const days=[]; for(const o of rows){ const h=+new Date(o.t).toLocaleString('en-GB',{hour:'2-digit',hour12:false,timeZone:'Europe/London'}); if(h===0&&new Date(o.t).getUTCMinutes()===0||h===0&&!days.length) days.push(o.t); }
+  const days=[]; for(const o of rows){ const h=+F_H.format(o.t); if(h===0&&new Date(o.t).getUTCMinutes()===0||h===0&&!days.length) days.push(o.t); }
   box.innerHTML=`<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${c.label}">
     ${ticks.map(v=>`<line class="grid" x1="${m.l}" x2="${W-m.r}" y1="${Y(v)}" y2="${Y(v)}"/><text class="ax" x="${m.l-4}" y="${Y(v)+3.5}" text-anchor="end">${c.tick(v)}</text>`).join('')}
-    ${[...new Set(days)].map(t=>`<line class="grid" x1="${X(t)}" x2="${X(t)}" y1="${m.t}" y2="${H-m.b}" stroke-dasharray="2 3"/><text class="ax" x="${X(t)+3}" y="${H-5}">${new Date(t).toLocaleDateString('en-GB',{weekday:'short',timeZone:'Europe/London'})}</text>`).join('')}
+    ${[...new Set(days)].map(t=>`<line class="grid" x1="${X(t)}" x2="${X(t)}" y1="${m.t}" y2="${H-m.b}" stroke-dasharray="2 3"/><text class="ax" x="${X(t)+3}" y="${H-5}">${F_WD.format(t)}</text>`).join('')}
     ${c.series.map(s=>`<path d="${line(s.key)}" fill="none" stroke="${s.colour}" stroke-width="${s.width}"${s.dash?` stroke-dasharray="${s.dash}"`:''}/>`).join('')}
     <line x1="${X(R.spStart)}" x2="${X(R.spStart)}" y1="${m.t}" y2="${H-m.b}" stroke="var(--text-primary)" stroke-width="1"/>
     ${cur[c.dot]!=null?`<circle cx="${X(cur.t)}" cy="${Y(cur[c.dot])}" r="4" fill="var(--text-primary)" stroke="var(--surface-1)" stroke-width="2"/>`:''}
@@ -596,7 +614,7 @@ function pricePanel(){
     <h3>Largest payments in the half-hour</h3><div class="balrows">${top.map(u=>{ const up=Math.abs(u.offer)>=Math.abs(u.bid), v=up?u.voffer:-u.vbid;
       return `<div class="br"><span>${u.name.replace(/ \(.*\)$/,'')}<div class="sub">${ZN[u.z]||'location unknown'} · ${v?mwh(v)+(up?' more':' less'):(up?'make more':'make less')}${u.tot<0?' · paid back':''}</div></span><span>${gbp(u.tot)}</span></div>`; }).join('')}</div>`;
 }
-const fmtT=(d,withDay)=>d.toLocaleString('en-GB',{...(withDay?{weekday:'short',day:'numeric',month:'short'}:{}),hour:'2-digit',minute:'2-digit',timeZone:'Europe/London'});
+const fmtT=(d,withDay)=>(withDay?F_DAY:F_HM).format(d);
 let loadSeq=0, stepTimer=null;
 function getPeriod(key){ // one request per half-hour, shared by every caller
   if(!cache.has(key)) cache.set(key, fetchPeriod(key).catch(e=>{ cache.delete(key); throw e; }));
@@ -605,17 +623,22 @@ function getPeriod(key){ // one request per half-hour, shared by every caller
 async function load(){
   const my=++loadSeq, stamp=document.getElementById('stamp');
   stamp.textContent=offset===0||!liveStart?'Loading…':`Loading ${fmtT(new Date(liveStart-offset*1800000),true)}…`;
+  const noEmb=r=>r.embMissing?' · <span class="err">no embedded estimate</span>':'';
+  // first load only: show Britain, then the others as they arrive. A refresh keeps the full map until the new one is whole.
+  const early=R?null:p=>{ if(my!==loadSeq) return; R=p; liveStart=p.spStart; draw(); drawBal();
+    stamp.innerHTML=`<b>Live</b> · ${fmtT(p.time)} UK time · loading ${p.pending.size} more…`+noEmb(p); };
   let r;
-  if(offset===0){ r=await fetchPeriod(null); liveStart=r.spStart; cache.set(r.spStart,Promise.resolve(r)); }
+  if(offset===0){ r=await fetchPeriod(null,early); liveStart=r.spStart; cache.set(r.spStart,Promise.resolve(r)); }
   else r=await getPeriod(liveStart-offset*1800000);
   if(my!==loadSeq) return;            // a newer request has superseded this one
   R=r; daRef=r.daRef; BAL=(BAL&&r.live&&BAL.t>=r.spStart-5*1800000)||(BAL&&BAL.t===r.spStart)?BAL:null; draw(); drawBal(); pricePanel(); loadExtras(my);
   loadDaRef(r).then(()=>{ if(my===loadSeq&&R===r){ daRef=r.daRef||null; panel(); } });
-  stamp.innerHTML=r.live?`<b>Live</b> · ${fmtT(r.time)} UK time<span class="long"> · updates every 5 min</span>`+(r.embMissing?' · <span class="err">no embedded estimate</span>':'')+(r.ie?'':' · <span class="err">no Irish data</span>')+((m=>m.length?` · <span class="err">no ${m.join(', ')} data</span>`:'')(CTYS.filter(c=>!(r.cty&&r.cty[c])).map(c=>ADJ[c]||c))):`${fmtT(r.time,true)} UK time · period ${r.sp}`+(r.embMissing?' · <span class="err">no embedded estimate</span>':'');
+  stamp.innerHTML=r.live?`<b>Live</b> · ${fmtT(r.time)} UK time<span class="long"> · updates every 5 min</span>`+noEmb(r)+(r.ie?'':' · <span class="err">no Irish data</span>')+((m=>m.length?` · <span class="err">no ${m.join(', ')} data</span>`:'')(CTYS.filter(c=>!(r.cty&&r.cty[c])).map(c=>ADJ[c]||c))):`${fmtT(r.time,true)} UK time · period ${r.sp}`+noEmb(r);
   document.getElementById('next').disabled=offset===0; document.getElementById('live').classList.toggle('on',offset===0);
 }
 function step(){ clearTimeout(stepTimer); const s=document.getElementById('stamp'); if(liveStart) s.textContent=offset===0?'Loading…':`Loading ${fmtT(new Date(liveStart-offset*1800000),true)}…`; document.getElementById('next').disabled=offset===0; stepTimer=setTimeout(run,250); }
-function run(){ const my=loadSeq+1; load().catch(e=>{ if(my!==loadSeq) return; console.error(e); document.getElementById('stamp').innerHTML=`<span class="err">Could not load data (${e.message}).</span>`; }); }
+let ranAt=0;
+function run(){ ranAt=Date.now(); const my=loadSeq+1; load().catch(e=>{ if(my!==loadSeq) return; console.error(e); document.getElementById('stamp').innerHTML=`<span class="err">Could not load data (${e.message}).</span>`; }); }
 
 // ---------- drawing
 // Colours are mixed here in OKLab and written as plain rgb(): CSS color-mix() inside SVG fills is not reliable on every browser.
@@ -633,15 +656,15 @@ function divColor(r){ // r in [-1,1]
   const c=Math.max(-1,Math.min(1,r)); const k=Math.sqrt(Math.abs(c));
   return c<0?mixVar('--div-mid','--div-neg',k):mixVar('--div-mid','--div-pos',k);
 }
-function curve(a,b,bend=0.12){ const [x1,y1]=a,[x2,y2]=b; const mx=(x1+x2)/2,my=(y1+y2)/2, dx=x2-x1, dy=y2-y1, L=Math.hypot(dx,dy)||1; return {d:`M${x1},${y1} Q${mx-dy*bend},${my+dx*bend} ${x2},${y2}`, mx:mx-dy*bend/2, my:my+dx*bend/2, nx:-dy/L*Math.sign(bend||1), ny:dx/L*Math.sign(bend||1)}; }
+function curve(a,b,bend=0.12){ const [x1,y1]=a,[x2,y2]=b; const mx=(x1+x2)/2,my=(y1+y2)/2, dx=x2-x1, dy=y2-y1, L=Math.hypot(dx,dy)||1; return {d:`M${x1},${y1} Q${mx-dy*bend},${my+dx*bend} ${x2},${y2}`, a, b, c:[mx-dy*bend,my+dx*bend], mx:mx-dy*bend/2, my:my+dx*bend/2, nx:-dy/L*Math.sign(bend||1), ny:dx/L*Math.sign(bend||1)}; }
 function clipToView([x1,y1],[x2,y2]){ const xmin=VIEW.x+8/K,xmax=VIEW.x+VIEW.w-8/K,ymin=VIEW.y+8/K,ymax=VIEW.y+VIEW.h-8/K; let t=1;
   if(x2>xmax)t=Math.min(t,(xmax-x1)/(x2-x1)); if(x2<xmin)t=Math.min(t,(xmin-x1)/(x2-x1)); if(y2<ymin)t=Math.min(t,(ymin-y1)/(y2-y1)); if(y2>ymax)t=Math.min(t,(ymax-y1)/(y2-y1));
   return [x1+(x2-x1)*t,y1+(y2-y1)*t]; }
 let K=1;
 const width=mw=>(2+Math.min(16,Math.abs(mw)/420))/K;
-function arrowHead(g,path,mw,cls){ // chevron at the middle of a path, pointing along flow
-  const L=path.getTotalLength(); const p=path.getPointAtLength(L*0.55), q=path.getPointAtLength(L*0.55+1);
-  const ang=Math.atan2(q.y-p.y,q.x-p.x)*180/Math.PI; const s=6/K+width(mw)*0.9;
+function arrowHead(g,{a,b,c},mw,cls){ // chevron at the middle of a curve(), pointing along flow
+  const t=0.55, u=1-t, p={x:u*u*a[0]+2*u*t*c[0]+t*t*b[0], y:u*u*a[1]+2*u*t*c[1]+t*t*b[1]};
+  const ang=Math.atan2(u*(c[1]-a[1])+t*(b[1]-c[1]),u*(c[0]-a[0])+t*(b[0]-c[0]))*180/Math.PI; const s=6/K+width(mw)*0.9;
   el('path',{d:`M${-s},${-s} L${s*0.6},0 L${-s},${s}`,transform:`translate(${p.x},${p.y}) rotate(${ang})`,fill:'none',stroke:cls==='ic'?'var(--flow-ic)':cls==='money'?'var(--money)':'var(--flow)','stroke-width':2.4/K,'stroke-linecap':'round','stroke-linejoin':'round'},g);
 }
 // Approximate emission factors (gCO2/kWh), after NESO Carbon Intensity API methodology
@@ -725,17 +748,22 @@ function moneyPanel(){
 // scale, so heights compare across places and time. A zone with no figures, or no published demand, adds nothing.
 const LS={cell:5, sigma:35, spike:7, h0:0.04, hmax:3, grid:null, live:null, pop:null, popP:null, url:null, view:'flows', focus:null};
 function boxOf(zs){ let a=Infinity,b=Infinity,c=-Infinity,d=-Infinity;   // [x0,y0,x1,y1] of some zones' outlines
-  for(const z of zs){ const n=GEO.zones[z].d.match(/-?[\d.]+/g); for(let i=0;i<n.length;i+=2){ const x=+n[i], y=+n[i+1]; a=Math.min(a,x); b=Math.min(b,y); c=Math.max(c,x); d=Math.max(d,y); } }
+  for(const z of zs){ const [x0,y0,x1,y1]=GEO.zones[z].b; a=Math.min(a,x0); b=Math.min(b,y0); c=Math.max(c,x1); d=Math.max(d,y1); }
   return [a,b,c,d]; }
 const mainZones=cc=>Object.keys(GEO.zones).filter(z=>!GEO.zones[z].island&&(!cc||ctyOf(z)===cc));
 const LSB=(([a,b,c,d])=>[a-80,b-80,c+80,d+80])(boxOf(mainZones()));   // the grid's extent, with room for the smoothing
+// GEO's paths are relative (assemble.py). A canvas adds the steps up in single precision, which can tip a grid cell on a
+// zone's edge into the neighbour, so the grid is drawn from the same points made absolute again, exactly.
+function absPath(d){ const nums=s=>(s.match(/-?\d*\.?\d+/g)||[]).map(v=>Math.round(v*10));
+  return d.replace(/M([^lzM]*)(?:l([^zM]*))?/g,(_,m,l='')=>{ let [x,y]=nums(m), out=`M${x/10},${y/10}`; const s=nums(l);
+    for(let i=0;i<s.length;i+=2){ x+=s[i]; y+=s[i+1]; out+=`L${x/10},${y/10}`; } return out; }); }
 function lsGrid(){ if(LS.grid) return LS.grid;
   const c=LS.cell, [X0,Y0]=LSB, W=Math.ceil((LSB[2]-X0)/c), H=Math.ceil((LSB[3]-Y0)/c), cv=document.createElement('canvas');
   const ctx=cv.getContext('2d',{willReadFrequently:true}), zone=new Int16Array(W*H).fill(-1), keys=Object.keys(GEO.zones), cnt=new Float64Array(keys.length);
   keys.forEach((z,zi)=>{ const [a,b,e,d]=boxOf([z]), i0=Math.max(0,Math.floor((a-X0)/c)), j0=Math.max(0,Math.floor((b-Y0)/c)), w=Math.min(W,Math.ceil((e-X0)/c))-i0, h=Math.min(H,Math.ceil((d-Y0)/c))-j0;
     if(w<=0||h<=0) return;
     cv.width=w; cv.height=h; ctx.setTransform(1/c,0,0,1/c,-X0/c-i0,-Y0/c-j0);   // each zone is drawn on its own box only
-    ctx.fill(new Path2D(GEO.zones[z].d)); const px=ctx.getImageData(0,0,w,h).data;
+    ctx.fill(new Path2D(absPath(GEO.zones[z].d))); const px=ctx.getImageData(0,0,w,h).data;
     for(let y=0;y<h;y++) for(let x=0;x<w;x++){ const i=(y+j0)*W+x+i0; if(px[(y*w+x)*4+3]>127&&zone[i]<0){ zone[i]=zi; cnt[zi]++; } } });
   return (LS.grid={W,H,zone,keys,cnt,zi:Object.fromEntries(keys.map((z,i)=>[z,i]))}); }
 const lsCell=(G,x,y)=>{ const i=Math.floor((x-LSB[0])/LS.cell), j=Math.floor((y-LSB[1])/LS.cell); return i<0||j<0||i>=G.W||j>=G.H?-1:j*G.W+i; };
@@ -854,7 +882,7 @@ async function draw3d(v,ct){ const my=lsSeq;
   T3.render(); }
 const LANDTEXT={wind:'Sea depth, shaded for the kind of offshore wind turbine it suits, with the wind farms and their output now.'};
 function setDim(d){ const was=LS.dim; LS.dim=d; const wind=d==='wind'&&LS.view==='land';
-  svg.classList.toggle('wind',wind); if(LS.view==='land'){ document.querySelector('.lg-land').style.display=wind?'none':'block'; document.querySelector('.lg-wind').style.display=wind?'block':'none'; } else document.querySelector('.lg-wind').style.display='none';
+  svg.classList.toggle('wind',wind); if(wind) loadSea(); if(LS.view==='land'){ document.querySelector('.lg-land').style.display=wind?'none':'block'; document.querySelector('.lg-wind').style.display=wind?'block':'none'; } else document.querySelector('.lg-wind').style.display='none';
   { const lt=document.querySelector('.landtext'); lt.dataset.base ||= lt.innerHTML; lt.innerHTML=LANDTEXT[d]||lt.dataset.base; }
   if((was==='wind')!==(d==='wind')&&R) drawLayers(); document.querySelectorAll('.dimctl button').forEach(b=>{ b.classList.toggle('on',b.dataset.d===d); b.setAttribute('aria-pressed',b.dataset.d===d); });
   const on=d==='3d'&&LS.view==='land'; box3d.style.height=svg.getBoundingClientRect().height+'px'; box3d.hidden=!on; svg.style.visibility=on?'hidden':''; document.querySelector('.zoomctl').style.visibility=on?'hidden':''; document.querySelector('.landtext').dataset.d=d;
@@ -862,13 +890,13 @@ function setDim(d){ const was=LS.dim; LS.dim=d; const wind=d==='wind'&&LS.view==
   if(on) drawLandscape(); }
 document.querySelectorAll('.dimctl button').forEach(b=>b.onclick=()=>setDim(b.dataset.d));
 function focus3d(cc){ LS.focus=cc; if(T3&&LS.dim==='3d'&&LS.view==='land'){ T3.fit(); T3.render(); } }
-function setView(vw){ if(vw==='land'&&!LS.seen){ LS.seen=true; flyTo('europe'); } LS.view=vw; svg.classList.toggle('land',vw==='land'); document.querySelectorAll('.viewctl:not(.dimctl) button').forEach(b=>{ b.classList.toggle('on',b.dataset.v===vw); b.setAttribute('aria-pressed',b.dataset.v===vw); });
+function setView(vw){ if(vw==='land'&&!LS.seen){ LS.seen=true; flyTo('europe'); } const wasView=LS.view; LS.view=vw; svg.classList.toggle('land',vw==='land'); document.querySelectorAll('.viewctl:not(.dimctl) button').forEach(b=>{ b.classList.toggle('on',b.dataset.v===vw); b.setAttribute('aria-pressed',b.dataset.v===vw); });
   document.querySelector('.flowopts').style.display=vw==='land'?'none':''; document.querySelector('.landnote').style.display=vw==='land'?'block':'';
   document.querySelector('.lg-land').style.display=vw==='land'?'block':''; document.querySelector('.lg-flows').style.display=vw==='land'?'none':'';
   svg.setAttribute('aria-label',vw==='land'?'Relief map of Europe: hills where more electricity is made than used, valleys where more is used':'Map of Europe showing estimated power flows between regions');
-  hideTip(); setDim(LS.dim); if(vw==='land') drawLandscape(); try{ history.replaceState(null,'',vw==='land'?(LS.dim==='3d'?'#landscape3d':LS.dim==='wind'?'#windfarms':'#landscape'):location.pathname+location.search); }catch(e){} }
+  hideTip(); setDim(LS.dim); if(R&&vw!==wasView) drawLayers(); if(vw==='land') drawLandscape(); try{ history.replaceState(null,'',vw==='land'?(LS.dim==='3d'?'#landscape3d':LS.dim==='wind'?'#windfarms':'#landscape'):location.pathname+location.search); }catch(e){} }
 document.querySelectorAll('.viewctl:not(.dimctl) button').forEach(b=>b.onclick=()=>setView(b.dataset.v));
-function draw(){ M=money(); colourZones(); drawLayers(); panel(); moneyPanel(); drawLandscape(); }
+function draw(){ M=money(); colourZones(); drawLayers(); panel(); moneyPanel(); if(!R.pending.size) drawLandscape(); }
 const labelMin=f=>!f.ie?(f.cty&&K<0.8?900:400):K>=1.8?150:500;   // the Irish regions are close together: fewer labels until zoomed in
 // seconds per dot step. Irish regional flows are far smaller than British ones, so they have their own scale (speed in proportion to MW)
 const flowSecs=f=>f.ie?Math.min(6,Math.max(0.5,500/Math.abs(f.mw))):Math.max(0.4,6-Math.abs(f.mw)/450);
@@ -902,6 +930,7 @@ function drawLayers(){
       const x=s.x+r+3/K, y=s.y+4/K, w=txt.length*7/K, h=15/K;
       if(boxes.some(q=>x<q[0]+q[2]&&q[0]<x+w&&y-h<q[1]&&q[1]-q[3]<y)) continue; boxes.push([x,y,w,h]);
       const t=el('text',{x,y,class:'plabel'},gPlants); t.textContent=txt; } }
+  if(LS.view==='land') return;   // links and flows are hidden there
   if(mode==='money'&&M){ drawMoney(); return; }
   // interconnectors
   const icOff={INTELEC:[0,9],INTFR:[0,-6]}; const byC={};
@@ -910,7 +939,7 @@ function drawLayers(){
     const g=el('g',{},gIC);
     if(Math.abs(c.mw)>=1){ el('path',{d:cv.d,class:'flow icflow','stroke-width':width(c.mw)},g);
       const an=el('path',{d:cv.d,class:'flowanim','stroke-width':Math.max(1.2/K,width(c.mw)*0.45)},g); an.style.animationDuration=Math.max(0.5,6-Math.abs(c.mw)/250)*K+'s';
-      arrowHead(g,el('path',{d:cv.d,fill:'none'},g),c.mw,'ic'); }
+      arrowHead(g,cv,c.mw,'ic'); }
     else el('path',{d:cv.d,class:'flow icflow','stroke-width':1.5/K,'stroke-dasharray':`${3/K} ${5/K}`,opacity:.5},g);
     const hit=el('path',{d:cv.d,class:'hit','stroke-width':18/K},g);
     hit.addEventListener('mousemove',e=>showTip(e,`<b>${c.name}</b> (${c.country})`+row(c.mw>=0?'Import to GB':'Export from GB',fmt(Math.abs(c.mw)))+row('Lands in',ZN[c.zone])+(c.far?row(`${CN[c.farSys]||'Far'} end`,ZN[c.far]):'')));
@@ -929,7 +958,7 @@ function drawLayers(){
       const a=intoOwn>=0?far:land, e=intoOwn>=0?land:far, cv=curve(a,e,0.05), g=el('g',{},gIC);
       if(m>=1){ el('path',{d:cv.d,class:'flow icflow','stroke-width':width(m)},g);
         const an=el('path',{d:cv.d,class:'flowanim','stroke-width':Math.max(1.2/K,width(m)*0.45)},g); an.style.animationDuration=Math.max(0.5,6-m/250)*K+'s';
-        arrowHead(g,el('path',{d:cv.d,fill:'none'},g),m,'ic'); }
+        arrowHead(g,cv,m,'ic'); }
       else el('path',{d:cv.d,class:'flow icflow','stroke-width':1.5/K,'stroke-dasharray':`${3/K} ${5/K}`,opacity:.5},g);
       const other=l.to.startsWith('_')?ZN[l.to]:cname(l.to), from=intoOwn>=0?other:ZN[l.zone], to=intoOwn>=0?ZN[l.zone]:other;
       const hit=el('path',{d:cv.d,class:'hit','stroke-width':18/K},g);
@@ -943,7 +972,7 @@ function drawLayers(){
     const cv=curve(a,b,0.1); const g=el('g',{},gFlow);
     el('path',{d:cv.d,class:'flow','stroke-width':width(f.mw)},g);
     const an=el('path',{d:cv.d,class:'flowanim','stroke-width':Math.max(1.2/K,width(f.mw)*0.45)},g); an.style.animationDuration=flowSecs(f)*K+'s';
-    arrowHead(g,el('path',{d:cv.d,fill:'none'},g),f.mw);
+    arrowHead(g,cv,f.mw);
     const hit=el('path',{d:cv.d,class:'hit','stroke-width':20/K},g);
     const from=f.mw>=0?f.a:f.b,to=f.mw>=0?f.b:f.a;
     hit.addEventListener('mousemove',e=>showTip(e,`<b>${f.label}</b>`+row(`${ZN[from]} → ${ZN[to]}`,fmt(Math.abs(f.mw)))));
@@ -959,7 +988,7 @@ function drawMoney(){ // £ runs against the power: from the region using it to 
     const toAbroad=(c.mw>0)===(P>=0); const a=toAbroad?land:far, b=toAbroad?far:land, gb=mw2gb(c.mw), cv=curve(a,b,0.05), g=el('g',{},gIC);
     el('path',{d:cv.d,class:'flow money','stroke-width':wd(gb),opacity:.75},g);
     const an=el('path',{d:cv.d,class:'flowanim','stroke-width':Math.max(1.2/K,wd(gb)*0.45)},g); an.style.animationDuration=Math.max(0.5,6-Math.abs(c.mw)/250)*K+'s';
-    arrowHead(g,el('path',{d:cv.d,fill:'none'},g),gb/Math.max(Math.abs(P)*h,1),'money');
+    arrowHead(g,cv,gb/Math.max(Math.abs(P)*h,1),'money');
     const hit=el('path',{d:cv.d,class:'hit','stroke-width':18/K},g);
     hit.addEventListener('mousemove',e=>showTip(e,`<b>${c.name}</b> (${c.country})`+row(toAbroad?'Paid abroad for imports':'Paid to GB for exports',gbp(gb))+row('Power',fmt(Math.abs(c.mw)))+'<div class="hint">for the half-hour</div>'));
     hit.addEventListener('mouseleave',hideTip);
@@ -974,7 +1003,7 @@ function drawMoney(){ // £ runs against the power: from the region using it to 
     const payer=fp>=0?powerTo:powerFrom, payee=fp>=0?powerFrom:powerTo, gb=Math.abs(f.mw)*h*Math.abs(fp), cv=curve(NODE[payer],NODE[payee],0.1), g=el('g',{},gFlow);
     el('path',{d:cv.d,class:'flow money','stroke-width':width(f.mw)},g);
     const an=el('path',{d:cv.d,class:'flowanim','stroke-width':Math.max(1.2/K,width(f.mw)*0.45)},g); an.style.animationDuration=flowSecs(f)*K+'s';
-    arrowHead(g,el('path',{d:cv.d,fill:'none'},g),f.mw,'money');
+    arrowHead(g,cv,f.mw,'money');
     const hit=el('path',{d:cv.d,class:'hit','stroke-width':20/K},g);
     hit.addEventListener('mousemove',e=>showTip(e,`<b>${f.label}</b>`+row(`${ZN[payer]} pays ${ZN[payee]}`,cash(gb,sym))+row('for power flowing the other way',fmt(Math.abs(f.mw)))+'<div class="hint">wholesale, for the half-hour</div>'));
     hit.addEventListener('mouseleave',hideTip);
@@ -1000,7 +1029,7 @@ function panel(){
   // boundary table
   const table=(title,list)=>list.length?`<table><thead><tr><th>${title}</th><th class="num">Flow</th></tr></thead><tbody>${list.slice().sort((a,b)=>Math.abs(b.mw)-Math.abs(a.mw)).slice(0,8).map(f=>{const from=f.mw>=0?f.a:f.b,to=f.mw>=0?f.b:f.a;return `<tr><td>${ZN[from]} → ${ZN[to]}<div class="hint">${f.label}</div></td><td class="num">${fmt(Math.abs(f.mw))}</td></tr>`}).join('')}</tbody></table>`:'';
   document.getElementById('flowtable').innerHTML=table('Largest estimated flows, Britain',R.flows.filter(f=>!f.ie&&!f.cty))+table('Largest estimated flows, Ireland',R.flows.filter(f=>f.ie))+CTYS.map(cc=>table(`Largest flows, ${CN[cc]}`,R.flows.filter(f=>f.cty===cc))).join('');
-  irelandPanel(); for(const cc of CTYS) countryPanel(cc);
+  countryView(shownCty);
   if(selected) zonePanel(selected);
 }
 const pe=v=>UNIT==='kwh'?(v/10).toFixed(1)+'c':'€'+Math.round(v);   // SEM prices, held in €/MWh
@@ -1027,7 +1056,7 @@ function irelandPanel(){
   iePricePanel();
   const I=R.ie, set=(id,html)=>{ document.getElementById(id).innerHTML=html; };
   document.getElementById('ieHead').textContent=R.live?"Ireland's supply right now":`Ireland's supply at ${fmtT(R.time,true)}`;
-  if(!I){ set('ietiles',''); set('iestack',''); set('iekeys',''); set('ienote','<span class="err">No Irish data for this half-hour: SEMO did not answer.</span>'); return; }
+  if(!I){ set('ietiles',''); set('iestack',''); set('iekeys',''); set('ienote',R.pending.has('ie')?'Loading Irish figures…':'<span class="err">No Irish data for this half-hour: SEMO did not answer.</span>'); return; }
   const links=R.ics.filter(c=>c.farSys==='ie');
   set('ietiles',
     tileHtml('Demand (est.)',`${(I.demand/1000).toFixed(1)} GW`,`Republic ${(I.demandROI/1000).toFixed(1)} · North ${(I.demandNI/1000).toFixed(1)} GW`)+
@@ -1073,7 +1102,7 @@ function cPricePanel(cc){
 function countryPanel(cc){
   if(!R) return; const set=(id,html)=>{ document.getElementById(id).innerHTML=html; }, F=R.cty&&R.cty[cc], name=CN[cc];
   document.getElementById(cc+'Head').textContent=R.live?`${name}'s supply right now`:`${name}'s supply at ${fmtT(R.time,true)}`;
-  if(!F){ set(cc+'tiles',''); set(cc+'stack',''); set(cc+'keys',''); set(cc+'note',`<span class="err">No ${ADJ[cc]||name} data for this half-hour: the server did not answer (it needs <code>node server.mjs</code>).</span>`); set(cc+'ptiles',''); set(cc+'pchart',''); return; }
+  if(!F){ set(cc+'tiles',''); set(cc+'stack',''); set(cc+'keys',''); set(cc+'note',R.pending.has(cc)?`Loading ${ADJ[cc]||name} figures…`:`<span class="err">No ${ADJ[cc]||name} data for this half-hour: the server did not answer (it needs <code>node server.mjs</code>).</span>`); set(cc+'ptiles',''); set(cc+'pchart',''); return; }
   const b=borderSummary(cc), lines=Object.entries(b).sort((x,y)=>Math.abs(y[1])-Math.abs(x[1])).map(([k,v])=>`${k} ${Math.abs(v)<1?'idle':fmt(Math.abs(v))+(v>0?' in':' out')}`);
   // no zone with a balance (Malta publishes none): borders and prices only, said plainly
   if(Object.keys(F.zones).every(z=>R.zones[z].nodata)){
@@ -1096,7 +1125,9 @@ function countryPanel(cc){
   set(cc+'note',`Totals: ${cc==='fr'?'RTE éCO2mix':F.source}, ${fmtT(new Date(F.t))}${late.length?` (late, so earlier figures: ${late.join(', ')})`:''}${miss.length?`; no figures for ${miss.join(', ')}`:''}. ${stations}${(F.notes||[]).length?' '+F.notes.join(' '):''}`);
   cPricePanel(cc);
 }
-function showCountry(c){ document.querySelectorAll('aside .cty').forEach(s=>s.hidden=s.dataset.c!==c); document.querySelectorAll('.ctytabs button').forEach(b=>{ b.classList.toggle('on',b.dataset.c===c); b.setAttribute('aria-pressed',b.dataset.c===c); }); }
+let shownCty='gb';
+function countryView(c){ if(!R) return; if(c==='ie') irelandPanel(); else if(c!=='gb') countryPanel(c); }   // Britain's is drawn by panel()
+function showCountry(c){ document.querySelectorAll('aside .cty').forEach(s=>s.hidden=s.dataset.c!==c); document.querySelectorAll('.ctytabs button').forEach(b=>{ b.classList.toggle('on',b.dataset.c===c); b.setAttribute('aria-pressed',b.dataset.c===c); }); shownCty=c; countryView(c); }
 function flyTo(c){ const v=c==='europe'?Object.values(GEO.cty||{}).map(g=>g.view).filter(Boolean).reduce((a,b)=>[Math.min(a[0],b[0]),Math.min(a[1],b[1]),Math.max(a[2],b[2]),Math.max(a[3],b[3])]):(GEO.views&&GEO.views[c])||(GEO.cty&&GEO.cty[c]&&GEO.cty[c].view);   // Britain and Ireland: the home view; others: fit the country, same shape as the home view
   if(!v){ Object.assign(VIEW,BASE); applyView(); return; }
   const w=Math.max((v[2]-v[0])*1.15,(v[3]-v[1])*1.1*BASE.w/BASE.h), cx=(v[0]+v[2])/2-w*0.08, cy=(v[1]+v[3])/2;   // a little room on the left for the legend
@@ -1105,18 +1136,21 @@ function flyTo(c){ const v=c==='europe'?Object.values(GEO.cty||{}).map(g=>g.view
   for(const cc of Object.keys(GEO.cty||{}).reverse()){ after.insertAdjacentHTML('afterend',`<section class="cty" data-c="${cc}" hidden>
     <h2 id="${cc}Head" style="margin-top:0">${CN[cc]}'s supply right now</h2><div class="tiles" id="${cc}tiles" style="margin-bottom:8px"></div><div class="stack" id="${cc}stack"></div><div class="keys" id="${cc}keys"></div><p class="hint" id="${cc}note" style="margin:6px 0 0"></p>
     <h2>The price of electricity in ${CN[cc]}</h2><div class="tiles" id="${cc}ptiles" style="margin-bottom:4px"></div><div class="pchart" id="${cc}pchart" title="Click to jump to that half-hour"></div>
-    <div class="pkeys"><span><i style="border-color:var(--text-primary)"></i>Day-ahead</span><span><i style="border-color:var(--f-imports);border-top-style:dashed"></i>Imbalance price (short)</span></div><p class="hint" id="${cc}pnote" style="margin:-2px 0 0"></p>${GEO.about&&GEO.about[cc]?`<details class="about"><summary>How ${CN[cc]}'s figures are worked out</summary>${GEO.about[cc]}</details>`:''}</section>`); }
+    <div class="pkeys"><span><i style="border-color:var(--text-primary)"></i>Day-ahead</span><span><i style="border-color:var(--f-imports);border-top-style:dashed"></i>Imbalance price (short)</span></div><p class="hint" id="${cc}pnote" style="margin:-2px 0 0"></p>${(GEO.about||[]).includes(cc)?`<details class="about" data-about="${cc}"><summary>How ${CN[cc]}'s figures are worked out</summary></details>`:''}</section>`); }
+  let aboutP=null;   // the explainers' text is fetched when one is first opened
+  document.querySelectorAll('details.about').forEach(d=>d.addEventListener('toggle',()=>{ if(!d.open||d.dataset.done) return; d.dataset.done=1;
+    (aboutP ||= j(GEO.files.about)).then(a=>d.insertAdjacentHTML('beforeend',a[d.dataset.about]),e=>{ aboutP=null; delete d.dataset.done; console.warn('explainer',e); }); }));
   for(const cc of Object.keys(GEO.cty||{}).sort((a,b)=>CN[a].localeCompare(CN[b]))) tabs.insertAdjacentHTML('beforeend',`<button type="button" data-c="${cc}" aria-pressed="false">${CN[cc]}</button>`); }
 document.querySelectorAll('.ctytabs button').forEach(b=>b.onclick=()=>{ showCountry(b.dataset.c); flyTo(b.dataset.c); focus3d(b.dataset.c); });
 const SLUG={_A:'eastern',_B:'east-midlands',_C:'london',_D:'merseyside-n-wales',_E:'west-midlands',_F:'north-east',_G:'north-west',_H:'southern',_J:'south-east',_K:'south-wales',_L:'south-west',_M:'yorkshire',_N:'south-scotland',_P:'north-scotland',_NI:'northern-ireland',_IBO:'border',_IWE:'ie-west',_IMW:'mid-west',_ISW:'ie-south-west',_ISE:'ie-south-east',_IDU:'dublin',_IME:'mid-east',_IMI:'ie-midlands'};
 for(const [z,v] of Object.entries(GEO.zones)) if((v.fr||v.cty)&&v.slug&&!v.island) SLUG[z]=v.slug;
-function select(z,noHash,user){ if(GEO.zones[z]&&GEO.zones[z].island) return; selected=z; if(user) focus3d(ctyOf(z)); showCountry(ctyOf(z)); if(R&&isCty(z)) cPricePanel(ctyOf(z)); if(user&&innerWidth<900) setTimeout(()=>document.getElementById('zonepanel').scrollIntoView({behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth',block:'start'}),50); for(const [k,p] of Object.entries(zonePaths)) p.classList.toggle('sel',k===z); if(!noHash){ try{ history.replaceState(null,'','#'+SLUG[z]); }catch(e){} } if(R){ zonePanel(z); colourZones(); } }
+function select(z,noHash,user){ if(GEO.zones[z]&&GEO.zones[z].island) return; selected=z; if(user) focus3d(ctyOf(z)); showCountry(ctyOf(z)); if(R&&isCty(z)&&!(R.cty&&R.cty[ctyOf(z)])) cPricePanel(ctyOf(z)); if(user&&innerWidth<900) setTimeout(()=>document.getElementById('zonepanel').scrollIntoView({behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth',block:'start'}),50); for(const [k,p] of Object.entries(zonePaths)) p.classList.toggle('sel',k===z); if(!noHash){ try{ history.replaceState(null,'','#'+SLUG[z]); }catch(e){} } if(R){ zonePanel(z); colourZones(); } }
 function zoneBal(z){ if(!BAL||isIE(z)||isCty(z)) return ''; const us=BAL.units.filter(u=>u.z===z); if(!us.length) return `<p class="ci">No balancing payments here in ${balPeriod()}.</p>`; const s=balSummary(us);
   const parts=[]; if(s.up) parts.push(`<b>${gbp(s.up)}</b> paid to make ${mwh(s.vUp)} more`); if(s.downPaid) parts.push(`<b>${gbp(s.downPaid)}</b> paid to make ${mwh(s.vDownPaid)} less`); if(s.downBack) parts.push(`<b>${gbp(s.downBack)}</b> paid back for making ${mwh(s.vDownBack)} less`);
   return `<p class="ci">Balancing payments here, ${balPeriod()} (totals for the half-hour): ${parts.join('; ')}.</p>`; }
 function zonePanel(z){
   const q=R.zones[z], mix=R.mix[z], fm=R.fmix[z];
-  if(q.nodata){ document.getElementById('zonepanel').innerHTML=`<h2>${ZN[z]}</h2><p class="hint">No ${ADJ[ctyOf(z)]||''} data for this half-hour.</p>`; return; }
+  if(q.nodata){ document.getElementById('zonepanel').innerHTML=`<h2>${ZN[z]}</h2><p class="hint">${R.pending.has(ctyOf(z))?'Loading…':`No ${ADJ[ctyOf(z)]||''} data for this half-hour.`}</p>`; return; }
   const label=k=>k.startsWith('_')?(k===z?`${ZN[k]} (local)`:ZN[k]):k.startsWith('X_')?`${cname(k.slice(2))} (abroad)`:`${IC_SHORT[k]} (${GEO.ics.find(c=>c.key===k).country})`;
   const items=Object.entries(mix).filter(([,v])=>v>0.005).sort((a,b)=>b[1]-a[1]);
   const top=items.slice(0,9), rest=items.slice(9).reduce((s,[,v])=>s+v,0);
@@ -1146,7 +1180,7 @@ function updateLegendMoney(){ document.querySelectorAll('.lg-power').forEach(n=>
 document.addEventListener('keydown',e=>{ if(e.target.closest('input,textarea'))return; if(e.key==='ArrowLeft')document.getElementById('prev').click(); if(e.key==='ArrowRight'&&offset>0)document.getElementById('next').click(); });
 document.getElementById('fkeys').innerHTML=FUELS.filter(f=>f[0]!=='Imports').map(([k])=>`<span><i class="sw" style="background:${FCOL[k]}"></i>${k==='Other'?'Other (storage, oil, coal)':k}</span>`).join('');
 document.getElementById('tPlants').onchange=e=>{ svg.classList.toggle('hide-plants',!e.target.checked); drawBal(); };
-function setUnit(u){ UNIT=u; try{ localStorage.setItem('gbpf-unit',u); }catch(e){} document.querySelectorAll('.unitctl button').forEach(b=>{ b.classList.toggle('on',b.dataset.u===u); b.setAttribute('aria-pressed',b.dataset.u===u); }); if(R){ irelandPanel(); for(const cc of CTYS) countryPanel(cc); if(PRICES){ pricePanel(); moneyPanel(); } } }
+function setUnit(u){ UNIT=u; try{ localStorage.setItem('gbpf-unit',u); }catch(e){} document.querySelectorAll('.unitctl button').forEach(b=>{ b.classList.toggle('on',b.dataset.u===u); b.setAttribute('aria-pressed',b.dataset.u===u); }); if(R){ countryView(shownCty); if(PRICES){ pricePanel(); moneyPanel(); } } }
 document.querySelectorAll('.unitctl button').forEach(b=>b.onclick=()=>setUnit(b.dataset.u)); setUnit(UNIT);
 document.getElementById('tBal').onchange=e=>svg.classList.toggle('hide-bal',!e.target.checked);
 // the moving dots follow the system's reduced-motion setting until the visitor chooses for themselves
@@ -1159,7 +1193,9 @@ document.getElementById('tLabels').onchange=e=>svg.classList.toggle('hide-labels
 svg.addEventListener('click',e=>{ if(!e.target.closest('.plant,.balmark')) hideTip(); });
 const fromHash=Object.keys(SLUG).find(k=>SLUG[k]===location.hash.slice(1));
 select(fromHash||'_C',!fromHash); updateLegendMoney(); if(location.hash==='#landscape3d'){ LS.dim='3d'; setView('land'); } else if(location.hash==='#windfarms'){ LS.dim='wind'; setView('land'); } else if(location.hash==='#landscape') setView('land');
-run(); setInterval(()=>{ if(offset===0) run(); },5*60000);
+run(); setInterval(()=>{ if(offset===0&&!document.hidden) run(); },5*60000);
+// a hidden tab fetches nothing; on return, catch up if a refresh is due
+document.addEventListener('visibilitychange',()=>{ if(!document.hidden&&offset===0&&Date.now()-ranAt>=5*60000) run(); });
 })();
 </script>
 </body>

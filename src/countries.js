@@ -41,7 +41,7 @@
     else for (const z in Z) for (const [f, v] of Object.entries(Z[z].fuel)) nat[f] = (nat[f] || 0) + v;
     const live = Object.keys(Z).filter(z => !Z[z].nodata);
     return { cc, zones: Z, units, nat, demand: N.demand ?? live.reduce((s, z) => s + Z[z].demand, 0), netImport: N.netImport ?? null, co2: N.co2 ?? null,
-      t: d.t, source: d.source || '', notes: d.notes || [], items: (d.borders || []).map(b => ({ ...b, cc })), internal: d.internal || null,
+      t: d.t, source: d.source || '', notes: [...(d.notes || [])], items: (d.borders || []).map(b => ({ ...b, cc })), internal: d.internal || null,
       late: live.filter(z => d.zones[z].t).map(z => [z, d.zones[z].t]), est: live.some(z => d.zones[z].est),
       missing: Object.keys(Z).filter(z => Z[z].nodata), metered: units.filter(u => u.met).length, unitsAt: d.unitsAt || null };
   }

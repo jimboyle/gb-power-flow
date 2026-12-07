@@ -18,9 +18,10 @@ listeners() { ss -Hltnp "sport = :$1"; }
 
 [ "$(id -u)" = 0 ] || stop "run this as root"
 command -v apt-get >/dev/null || stop "this script only knows Debian and Ubuntu"
-for f in index.html server.mjs LICENSE preview.png data/pop.json; do
+for f in index.html server.mjs src/ireland.js LICENSE preview.png data/pop.json; do
   [ -f "$SRC/$f" ] || stop "missing $f next to the script"
 done
+ls "$SRC"/static/units.*.json >/dev/null 2>&1 || stop "missing static/ next to the script"
 
 # ---- look before touching anything
 for port in 80 443; do
@@ -49,13 +50,14 @@ case $NODE in /root/*|/home/*) stop "node is installed under a home folder ($NOD
 [ $had_caddy = yes ] || DEBIAN_FRONTEND=noninteractive apt-get install -y -qq caddy
 
 # ---- the app
-install -d -m 755 "$APP" "$APP/data" "$APP/server"
-for f in index.html server.mjs LICENSE preview.png data/pop.json; do
+install -d -m 755 "$APP" "$APP/data" "$APP/server" "$APP/src" "$APP/static"
+for f in index.html server.mjs src/ireland.js LICENSE preview.png data/pop.json; do
   install -m 644 "$SRC/$f" "$APP/$f"
 done
 # one module per country (server/<cc>.mjs), and the station tables some of them read at run time (data/geo-<cc>.json)
-rm -f "$APP"/server/*.mjs "$APP"/data/geo-*.json
-for f in "$SRC"/server/*.mjs "$SRC"/data/geo-*.json; do
+# static/ holds the files the page fetches as it needs them (built by scripts/assemble.py, named by their content)
+rm -f "$APP"/server/*.mjs "$APP"/data/geo-*.json "$APP"/static/*.json
+for f in "$SRC"/server/*.mjs "$SRC"/data/geo-*.json "$SRC"/static/*.json; do
   if [ -f "$f" ]; then install -m 644 "$f" "$APP/${f#"$SRC"/}"; fi
 done
 
@@ -76,6 +78,8 @@ ExecStart=$NODE $APP/server.mjs
 Environment=PORT=5190
 $CRED
 DynamicUser=yes
+# the last good live replies, so a restart serves figures at once (server.mjs reads STATE_DIRECTORY)
+StateDirectory=power-flow
 Restart=on-failure
 RestartSec=5
 

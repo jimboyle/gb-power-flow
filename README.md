@@ -12,14 +12,16 @@ node server.mjs
 
 then open http://localhost:5190. Needs Node 18 or later; no packages and no API keys.
 
-The page (`index.html`) is still self-contained and fetches Elexon, NESO and SEMO data directly in the browser. The small server is there for one feed: EirGrid's dashboard figures send no CORS headers, so the server relays them. Hosted statically instead, the page still shows Ireland, from SEMO's schedule topped up to SEMO's load forecast, and says so. The Landscape view needs `data/pop.json` to be served too.
+The page (`index.html`) fetches Elexon and NESO data directly in the browser, and a few files of its own when it needs them: station tables, sea depth and country explainers from `static/`, town populations from `data/pop.json`. The small server relays the feeds a browser cannot use well: EirGrid's dashboard figures send no CORS headers, SEMO and SEMOpx send large files uncompressed, and the European countries need their modules in `server/`. Hosted statically instead (serve `index.html`, `static/` and `data/pop.json`), the page still shows Britain, and Ireland straight from SEMO's schedule topped up to SEMO's load forecast, and says so.
+
+The server compresses its files once at start, so restart it after a rebuild. It keeps the last good live reply for each country in `cache/` (or systemd's state directory), serves it at once and renews it every few minutes; a reply that has not changed for 3 hours is dropped.
 
 ## Put it on a server
 
 `deploy/setup.sh` installs the map on a Debian or Ubuntu server with systemd and Caddy (HTTPS). From this folder on your computer, with the domain already pointing at the server:
 
 ```
-tar -czf power-flow.tgz index.html server.mjs server LICENSE preview.png data/pop.json data/geo-*.json deploy
+tar -czf power-flow.tgz index.html static server.mjs server src/ireland.js LICENSE preview.png data/pop.json data/geo-*.json deploy
 scp power-flow.tgz root@SERVER:/tmp/
 ssh root@SERVER "rm -rf /tmp/pf && mkdir /tmp/pf && tar -xzf /tmp/power-flow.tgz -C /tmp/pf && bash /tmp/pf/deploy/setup.sh example.com"
 ```
@@ -37,15 +39,16 @@ aggregators). Italy, Bulgaria, Cyprus and Malta run wholly on ENTSO-E; most othe
 ENTSO-E for prices, per-station output and history where the TSO has none. Every ENTSO-E call goes through
 `server/entsoe.mjs`, which keeps the whole process under ENTSO-E's rate limit.
 The map is drawn on a Lambert azimuthal equal-area projection centred on 52°N 2°E (`scripts/eu_proj.mjs`), so Britain
-leans about 3°. Adding a country is three files and no shared edits: see `docs/COUNTRY.md`. Borders between countries are
+leans about 3°. Adding a country is two files, a test recording and one test table row: see `docs/COUNTRY.md`. Borders between countries are
 resolved once per pair in `src/countries.js` (metered beats scheduled); Britain's links stay with Elexon.
 
-Rebuild order: `build_geo.py`, `build_ie.py`, `node scripts/reproject_eu.mjs`, `node scripts/build_fr.mjs`,
-`node scripts/build_<cc>.mjs` for each country, then `python3 scripts/assemble.py`. Each country's `node test/<cc>.mjs`
-checks its server module against live data. The deploy commands above ship every country module and its data.
+Rebuild order: `build_geo.py`, `build_ie.py`, `node scripts/reproject_eu.mjs`, `node scripts/build_sea.mjs`,
+`node scripts/build_fr.mjs`, `node scripts/build_<cc>.mjs` for each country, `node scripts/build_pop.mjs`, then
+`python3 scripts/assemble.py`. `node test/run.mjs` replays recorded
+source replies against every country module, offline (`--live` asks the real sources). The deploy commands above ship every country module and its data.
 
-Known limits: ENTSO-E answers in 10–20 s a request, so after a restart the slowest countries (Italy, Austria) take a minute
-or two to warm up, and a past time not yet cached can outlast the page's 30 s timeout (a retry gets it). Per-station output
+Known limits: ENTSO-E answers in 10–20 s a request, so on a first start (nothing in `cache/` yet) the slowest countries
+(Italy, Austria) take a minute or two to warm up, and a past time not yet cached can outlast the page's 30 s timeout (a retry gets it). Per-station output
 from ENTSO-E is 13 h to 5 days late, so it shows only for past times, except in France, Poland, Hungary and Estonia.
 Belgium's published figures do not balance (the gap is shown as Other). Energinet allows about one call a minute
 (Denmark's module also fetches Norway's NO2 prices). Malta publishes only its cable flow.
@@ -88,7 +91,7 @@ The rest of this file describes the original British map.
 - Balancing payments: what each unit was paid (or paid back) by the system operator to increase or reduce output, as up or down block arrows with a £ inside, sized by amount, a national summary, the largest payments and a per-region line.
 - Interconnector payments: a £ block arrow on each country's links shows what Britain paid abroad for imports (pointing out) or was paid for exports (pointing in) in the half-hour, valued at the GB market index price; the tooltip breaks it down by link. Shown with the balancing arrows (the "£ payments" switch).
 - Click a region to see its traced supply by region and by fuel, with its carbon intensity.
-- **Landscape view** (switch at the top of the map panel, or `#landscape` in the address): an indicative relief map with hills where more electricity is made than used nearby and valleys where more is used, so power runs downhill. Output is placed at each station (offshore wind counted at its landing point and drawn as a narrow spike at sea, imports at their landing), small local generation evenly over its region, and regional demand 80% by town population (GeoNames, `data/pop.json` built by `scripts/build_pop.py`) and 20% evenly; the net is smoothed with a 35 km Gaussian and shown on a fixed scale with fixed contours. Same model and data as the flow map. A **Flat | 3D** switch gives a tilted 3D version (`#landscape3d`) built with [three.js](https://threejs.org/) (MIT), loaded from jsDelivr only when 3D is first chosen and abandoned after 20 s if it doesn't arrive; drag to turn, scroll or pinch to zoom. Heights are exaggerated (full scale = 48 km).
+- **Landscape view** (switch at the top of the map panel, or `#landscape` in the address): an indicative relief map with hills where more electricity is made than used nearby and valleys where more is used, so power runs downhill. Output is placed at each station (offshore wind counted at its landing point and drawn as a narrow spike at sea, imports at their landing), small local generation evenly over its region, and regional demand 80% by town population (GeoNames, `data/pop.json` built by `scripts/build_pop.mjs`) and 20% evenly; the net is smoothed with a 35 km Gaussian and shown on a fixed scale with fixed contours. Same model and data as the flow map. A **Flat | 3D** switch gives a tilted 3D version (`#landscape3d`) built with [three.js](https://threejs.org/) (MIT), loaded from jsDelivr only when 3D is first chosen and abandoned after 20 s if it doesn't arrive; drag to turn, scroll or pinch to zoom. Heights are exaggerated (full scale = 48 km).
 - **Money in / out:** a fourth colouring that shows the £ for the half-hour instead of the MW: gold arrows run against the power (the importing region pays the exporting one, GB pays abroad for imports), regions are coloured by net £ received or paid, and each region's panel breaks it down into wholesale, CfD difference payments and balancing, with its share of the CfD levy and balancing costs.
 - ◀ ▶ (or the arrow keys) step back through the last 48 hours, one half-hour settlement period at a time. **Live** returns to now.
 - Deep links to a region, e.g. `#london` or `#north-scotland`.
@@ -121,20 +124,22 @@ The rest of this file describes the original British map.
 
 ```
 index.html                 the published page (built)
-server.mjs                 serves the page and relays EirGrid figures
+server.mjs                 serves the page; relays EirGrid and SEMO; keeps the last good replies
+static/                    files the page fetches as needed (built by assemble.py)
 src/page.html              page template
 src/model.js               zonal balance, DC power flow, flow tracing
 src/ireland.js             Irish data loading and zone balances
 data/ie_units.json         Irish units: name, fuel, position (built)
 scripts/fetch_ie_inputs.mjs downloads Irish build inputs into ./inputs/ie
 scripts/build_ie_units.py  builds data/ie_units.json (hand matching of units to sites)
-scripts/build_ie.py        adds Irish regions, units and towns to data/geo.json and data/pop.json
+scripts/build_ie.py        adds Irish regions and units to data/geo.json
+scripts/build_pop.mjs      builds data/pop.json (towns, for the landscape view)
 data/geo.json              projected DNO areas, coastline, plant locations, interconnectors (built)
 data/manual_locations.json hand-located BM units
-scripts/fetch_inputs.sh    downloads build inputs into ./inputs (NESO DNO GeoJSON, Elexon BMU reference, Power Station Dictionary, world-atlas)
+scripts/fetch_inputs.sh    downloads build inputs into ./inputs (NESO DNO GeoJSON, Elexon BMU reference, Power Station Dictionary)
 scripts/build_geo.py       builds data/geo.json from ./inputs
 scripts/build_cfd.py       builds data/cfd.json from the LCCC data portal (re-run when contracts start, and after April indexation)
-scripts/assemble.py        inlines geo.json, cfd.json and model.js into index.html
+scripts/assemble.py        inlines the data and src/*.js into index.html, and writes static/
 blog/                      stills used in the explanatory blog post
 ```
 
@@ -144,11 +149,11 @@ blog/                      stills used in the explanatory blog post
 scripts/fetch_inputs.sh
 python3 scripts/build_geo.py
 python3 scripts/build_cfd.py
-python3 scripts/build_pop.py path/to/cities.pbf   # rarely: town populations for the landscape view
 node scripts/fetch_ie_inputs.mjs
 python3 scripts/build_ie_units.py inputs/ie
-npm pack all-the-cities && tar xzf all-the-cities-*.tgz
-python3 scripts/build_ie.py inputs/ie/nuts.geojson package/cities.pbf   # after build_geo.py
+python3 scripts/build_ie.py inputs/ie/nuts.geojson   # after build_geo.py
+node scripts/reproject_eu.mjs                        # after both: into the European frame
+node scripts/build_pop.mjs                           # rarely: town populations for the landscape view
 python3 scripts/assemble.py
 ```
 

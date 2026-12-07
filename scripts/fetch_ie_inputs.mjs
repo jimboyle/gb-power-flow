@@ -3,7 +3,6 @@
 //   met.json    each unit's largest metered output, overall and at night (BM-086), to tell solar from wind
 //   osm.json    power plants on the island (OpenStreetMap, via Overpass)
 //   nuts.geojson  Eurostat GISCO NUTS 2021 regions
-// Town populations come from the npm package all-the-cities (see README).
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';

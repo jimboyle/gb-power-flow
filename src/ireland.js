@@ -111,17 +111,35 @@
     const m = new RegExp(`<StartTime>${iso}</StartTime>[\\s\\S]*?<LoadForecastROI>(\\d+)[\\s\\S]*?<LoadForecastNI>(\\d+)`).exec(x);
     return m ? { ROI: +m[1], NI: +m[2] } : null;
   }
+  // SEMO sends its files uncompressed (about 7 MB a visit), so server.mjs reads them and passes on only what is used.
+  // Hosted statically there is no such relay, and the browser reads SEMO itself.
+  async function step(t) { // what server.mjs answers at /api/ie
+    const [units, load] = await Promise.all([schedule(t), loadForecast(t).catch(() => null)]);
+    return { units, load };
+  }
   async function load(t) {
-    const [units, eg] = await Promise.all([schedule(t), eirgrid(t).catch(() => null)]);
+    const [sem, eg] = await Promise.all([get(`api/ie?t=${Math.floor(t / Q) * Q}`, 25000).then(r => r.json()).catch(() => null), eirgrid(t).catch(() => null)]);
+    const units = sem ? sem.units : await schedule(t);
     const full = eg && eg.ROI.demand != null && eg.NI.demand != null && eg.ROI.gen != null && eg.NI.gen != null;
-    return { units, eg, load: full ? null : await loadForecast(t).catch(() => null) };
+    return { units, eg, load: full ? null : sem?.load || await loadForecast(t).catch(() => null) };
   }
   // Prices, in euro. SEMOpx lists day-ahead results about a day late; SEMO publishes one imbalance price report per half-hour.
   const num = s => s == null || s.trim() === '' ? null : Number(s.replace(',', '.'));
   const DA = new Map(), IMB = new Map(), doneFiles = new Set(), reports = new Map();   // DA, IMB: half-hour start -> €/MWh
   let daBusy = null, listBusy = null, imbList = [], imbAt = 0;
+  let relayAt = 0, relayBusy = null;
+  function relayed() { // fills DA, IMB and the report list from the server's copy; false if there is none
+    if (Date.now() - relayAt < 4 * 60000) return Promise.resolve(true);
+    return relayBusy ||= (async () => {
+      const d = await (await get('api/ie-prices', 25000)).json();
+      for (const [t, p] of d.da) DA.set(t, p);
+      for (const [name, t, eur] of d.imb) { reports.set(name, Promise.resolve({ t, eur })); IMB.set(t, eur); }
+      imbList = d.imb.map(r => r[0]); relayAt = imbAt = Date.now(); return true;
+    })().catch(() => false).finally(() => { relayBusy = null; });
+  }
   function dayAhead(now) { // one run at a time, however many callers
     return daBusy ||= (async () => {
+      if (await relayed()) return;
       const d = k => new Date(now - k * 864e5).toISOString().slice(0, 10);
       const l = await (await get(`${PX}/api/v1/documents/static-reports?DPuG_ID=EA-001&page_size=20&ResourceName=MarketResult_SEM-DA&Date=${encodeURIComponent(`>=${d(4)}<=${d(-1)}`)}`)).json();
       await Promise.all(l.items.map(x => x.ResourceName).filter(n => /SEM-DA_PWR-MRC-D\+1_\d+_\d+\.csv$/.test(n) && !doneFiles.has(n)).map(async n => {
@@ -139,6 +157,7 @@
   function listImbalance() { // the latest 100 half-hour reports (about 50 hours), listed again after 4 minutes
     if (Date.now() - imbAt < 4 * 60000) return Promise.resolve(imbList);
     return listBusy ||= (async () => {
+      if (await relayed()) return imbList;
       const l = await (await get(`${SEMO}/api/v1/documents/static-reports?page_size=100&DPuG_ID=BM-026&sort_by=PublishTime&order_by=DESC`)).json();
       imbList = l.items.map(i => i.ResourceName); imbAt = Date.now(); return imbList;
     })().finally(() => { listBusy = null; });
@@ -164,6 +183,16 @@
     };
     for (const r of await Promise.allSettled([dayAhead(Date.now()), imbalances()])) if (r.status === 'rejected') console.warn('Irish price history', r.reason);
   }
+  async function priceRows() { // what server.mjs answers at /api/ie-prices
+    for (const t of DA.keys()) if (t < Date.now() - 9 * 864e5) DA.delete(t);   // a server runs for weeks
+    await dayAhead(Date.now());
+    await history(Date.now() - 4 * 864e5);
+    const names = await listImbalance();
+    for (const n of reports.keys()) if (!names.includes(n)) reports.delete(n);
+    const imb = (await Promise.all(names.map(n => report(n).then(r => [n, r.t, r.eur], () => null)))).filter(Boolean);
+    if (!DA.size || !imb.length) throw Object.assign(new Error('no Irish prices'), { code: 502 });
+    return { da: [...DA], imb };
+  }
   async function prices(t) {
     await dayAhead(Date.now()).catch(e => console.warn('SEM day-ahead', e));
     const slot = Math.floor(t / 1800000) * 1800000, imb = await imbalance(t).catch(() => null), da = DA.has(slot) ? { eur: DA.get(slot) } : null;
@@ -171,6 +200,6 @@
     for (let k = 1; k <= 4 && !da && !prev; k++) { const x = slot - k * 864e5; if (DA.has(x)) prev = { eur: DA.get(x), t: x }; }
     return { da, prev, imb };
   }
-  const api = { ZONES, LINKS, compute, emptyZone, load, prices, history, DA, IMB, eirgrid, schedule };
+  const api = { ZONES, LINKS, compute, emptyZone, load, prices, history, DA, IMB, eirgrid, schedule, step, priceRows };
   if (typeof module !== 'undefined') module.exports = api; else root.IEGrid = api;
 })(this);
