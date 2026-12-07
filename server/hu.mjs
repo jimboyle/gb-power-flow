@@ -14,9 +14,8 @@
 // (60)"), and turns away quick bursts too. So requests go one at a time with a pause between them, at most LIMIT in any
 // hour; today's sheets are kept 10 minutes and a finished day is fetched whole and kept, so that moving through past
 // times costs few requests.
-import fs from 'node:fs';
 import zlib from 'node:zlib';
-import { EIC, series } from './entsoe.mjs';
+import { EIC, stationsMetered } from './entsoe.mjs';
 import { bad, nap, isoSec as iso, num } from './util.mjs';
 
 const MAVIR = 'https://www.mavir.hu/rtdwweb/webuser/chart/';
@@ -147,27 +146,8 @@ async function dayAhead(t) {
   return [...e.rows].sort((a, b) => a[0] - b[0]);
 }
 
-// ---------- output per generating unit (ENTSO-E 16.1.A). Read through series() rather than the client's units(), which
-// mixes a pumped set's consumption into its output. A station is given only when every unit of it has a figure.
-let geo = null;
-async function metered(t) {
-  geo ||= JSON.parse(fs.readFileSync(new URL('../data/geo-hu.json', import.meta.url), 'utf8'));
-  const DAY = 24 * H, stamp = ms => new Date(ms).toISOString().replace(/[-:T]/g, '').slice(0, 12);
-  const days = new Set([Math.floor((t - 3 * H) / DAY) * DAY, Math.floor(t / DAY) * DAY]);
-  const docs = await Promise.all([...days].map(d => series(`documentType=A73&processType=A16&in_Domain=${EIC._HU}&periodStart=${stamp(d)}&periodEnd=${stamp(d + DAY)}`, d + 6 * DAY < Date.now() ? 6 * H : H / 2)));
-  const got = new Map();   // unit -> its latest [time, MW] in the three hours up to t
-  for (const s of docs.flat()) {
-    if (!s.unit || (!s.in && s.out)) continue;
-    for (const [at, v] of s.points) if (at <= t && at >= t - 3 * H && !(got.get(s.unit)?.[0] > at)) got.set(s.unit, [at, v]);
-  }
-  if (!got.size) return { units: {}, unitsAt: null };
-  const newest = Math.max(...[...got.values()].map(p => p[0])), stations = new Map(), units = {};
-  // a station's units: those geo.entsoe lists for it, otherwise the one that has the station's own code
-  for (const [unit, id] of Object.entries(geo.entsoe || {})) (stations.get(id) || stations.set(id, []).get(id)).push(unit);
-  for (const u of geo.units) if (!stations.has(u[0])) stations.set(u[0], [u[0]]);
-  for (const [id, list] of stations) if (list.every(u => got.get(u)?.[0] > newest - H)) units[id] = Math.round(list.reduce((a, u) => a + got.get(u)[1], 0) * 10) / 10;
-  return Object.keys(units).length ? { units, unitsAt: newest } : { units: {}, unitsAt: null };
-}
+// ---------- output per generating unit (ENTSO-E 16.1.A), by station: entsoe.stationsMetered()
+const metered = t => stationsMetered('hu', EIC._HU, t);
 
 async function build(asked, now) {
   const failed = [], base = Math.floor(asked / QH) * QH;

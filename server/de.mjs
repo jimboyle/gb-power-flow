@@ -42,9 +42,9 @@ const FLOWS = {
 // ---------- output per power station block, MW (SMARD publishes it days late, so only older moments have it)
 let geo = null;
 const AREAS = ['10YDE-VE-------2', '10YDE-RWENET---I', '10YDE-EON------1', '10YDE-ENBW-----N'];   // the four control areas
-// ENTSO-E's figure for stations whose id is a unit's code. Read through series() rather than the client's units(), which
-// mixes a pumped set's consumption into its output. ENTSO-E sometimes puts a whole combined plant under one block's
-// code: a figure well above the station's capacity is that, and is left out.
+// ENTSO-E's figure for stations whose id is a unit's code: one day's document per control area, each series read on its own
+// (the point covering t at its own resolution). ENTSO-E sometimes puts a whole combined plant under one block's code: a
+// figure well above the station's capacity is that, and is left out.
 async function perUnit(t, failed) {
   const stamp = ms => new Date(ms).toISOString().replace(/[-:T]/g, '').slice(0, 12), day = Math.floor(t / DAY) * DAY;
   const cap = new Map(geo.units.map(u => [u[0], u[6]])), units = {};

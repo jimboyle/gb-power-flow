@@ -33,9 +33,9 @@ const ttlFor = to => (to < Date.now() - 6 * H ? 6 * H : 5 * 60000);
 let geo = null;   // stations and the unit -> station table, from data/geo-it.json
 const stations = () => (geo ||= (g => ({ unit: g.entsoe, name: new Map(g.units.map(u => [u[0], u[5]])) }))(JSON.parse(fs.readFileSync(new URL('../data/geo-it.json', import.meta.url), 'utf8'))));
 
-// Generation by type for one zone. Not the client's generation(): that counts every consumption series as charge, and Terna
-// also reports what coal and other stations draw. Here only pumps (B10) and batteries (B25) are charge; other consumption
-// is taken off that fuel's output.
+// Generation by type for one zone. Not the client's generation(): that leaves out consumption other than pumps' (B10) and
+// batteries' (B25), and Terna also reports what coal and other stations draw. Here that is taken off the fuel's output, and
+// each quarter-hour says whether it is complete.
 async function generation(zone, from, to) {
   const all = await series(`documentType=A75&processType=A16&in_Domain=${EIC[zone]}&${span(from, to)}`, ttlFor(to));
   const rows = new Map(), count = new Map();   // time -> { gen, charge, seen }; production type -> points published
@@ -55,8 +55,8 @@ async function generation(zone, from, to) {
   return rows;
 }
 
-// Output of each unit for the UTC days touching [from, to]: unit EIC -> Map(t -> MW). Not the client's units(): that mixes a
-// pumped-storage or battery unit's consumption series into its output.
+// Output of each unit for the UTC days touching [from, to] (to's own day included, unlike the client's units()): unit EIC ->
+// Map(t -> MW), a later series overwriting an earlier one at the same moment. Each day is kept as if it ended three days on.
 async function unitOutput(from, to) {
   const days = [];
   for (let d = Math.floor(from / DAY) * DAY; d <= to; d += DAY) days.push(d);

@@ -19,9 +19,8 @@
 // eSett's own pages. Nord Pool's feed is not used: its licence forbids republishing.
 // Statnett's flow feed is a snapshot of now and is never used for a past time. Between the last few minutes and the newest
 // day eSett has published, there are no figures: 502.
-import fs from 'node:fs';
 import { dayAheadFor } from './dk.mjs';
-import { dayAhead as entsoePrices, series, latest, EIC } from './entsoe.mjs';
+import { dayAhead as entsoePrices, EIC, stationsListed } from './entsoe.mjs';
 import { bad, sum, iso, fetchRetry, soon } from './util.mjs';
 import { lastGoodMemo, statnett, flows, zoneImbalance, zoneDocs, newest } from './nordic.mjs';
 
@@ -122,30 +121,7 @@ export const UNITS = {
   'Stalon': ['46WGU0000000046R'],
   'Bastusel': ['46WGU0000000039O'],
 };
-let ids = null;
-const idOf = name => (ids ||= Object.fromEntries(JSON.parse(fs.readFileSync(new URL('../data/geo-se.json', import.meta.url), 'utf8')).units.map(u => [u[5], u[0]])))[name];
-// series() is read directly: entsoe.units() also takes in the consumption series (pumping), at the same times as output.
-// A station counts only when every one of its units has a figure in the two hours up to t.
-async function metered(t) {
-  const day = 864e5, stamp = ms => new Date(ms).toISOString().replace(/[-:T]/g, '').slice(0, 12);
-  const out = { units: {}, unitsAt: null };
-  if (t > Date.now() - 4 * day) return out;
-  const days = [...new Set([t - 2 * 36e5, t].map(x => Math.floor(x / day) * day))];
-  const all = (await Promise.all(days.map(d => series(`documentType=A73&processType=A16&in_Domain=${AREA}&periodStart=${stamp(d)}&periodEnd=${stamp(d + day)}`, 6 * 36e5)))).flat();
-  const now = new Map();   // unit EIC -> [start, MW]
-  for (const s of all) {
-    if (!s.unit || !s.in) continue;
-    const p = latest(s.points, t);
-    if (p && t - p[0] < 2 * 36e5 && !(now.get(s.unit)?.[0] > p[0])) now.set(s.unit, p);
-  }
-  for (const [name, eics] of Object.entries(UNITS)) {
-    const id = idOf(name);
-    if (!id || !eics.every(e => now.has(e))) continue;
-    out.units[id] = Math.round(eics.reduce((s, e) => s + now.get(e)[1], 0));
-    out.unitsAt = Math.max(out.unitsAt ?? 0, ...eics.map(e => now.get(e)[0]));
-  }
-  return out;
-}
+const metered = t => stationsListed('se', AREA, UNITS, t, 4 * 864e5);   // published five days after the day
 
 // ---------- prices
 // Day-ahead for SE1 and SE2, €/MWh by quarter-hour, around `asked`

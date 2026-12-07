@@ -13,8 +13,7 @@
 // empty: its hydro figure then exceeds what the run-of-river plants can make, so seems to hold Kruonis output, and no
 // pumping is given.
 
-import fs from 'node:fs';
-import { dayAhead as entsoePrices, series, latest, EIC } from './entsoe.mjs';
+import { dayAhead as entsoePrices, EIC, stationsListed } from './entsoe.mjs';
 import { bad, sum, isoMin as iso, numeric as num, fetchRetry, soon } from './util.mjs';
 
 const LITGRID = 'https://www.litgrid.eu/wp-json/litgrid-sd/v1/chart-data';
@@ -77,31 +76,7 @@ export const UNITS = {
   'Kruonis pumped storage 3': ['41WKHAE-----HA3M'],
   'Kruonis pumped storage 4': ['41WKHAE-----HA4K'],
 };
-let ids = null;
-const idOf = name => (ids ||= Object.fromEntries(JSON.parse(fs.readFileSync(new URL('../data/geo-lt.json', import.meta.url), 'utf8')).units.map(u => [u[5], u[0]])))[name];
-// series() is read directly: entsoe.units() also takes in the consumption series (pumping), at the same times as output.
-// A station counts only when every one of its units has a figure in the two hours up to t.
-async function metered(t) {
-  const day = 864e5, stamp = ms => new Date(ms).toISOString().replace(/[-:T]/g, '').slice(0, 12);
-  const none = { units: {}, unitsAt: null };
-  if (t > Date.now() - 6 * 36e5) return none;   // published about a day late
-  const days = [...new Set([t - 2 * 36e5, t].map(x => Math.floor(x / day) * day))];
-  const all = (await Promise.all(days.map(d => series(`documentType=A73&processType=A16&in_Domain=${EIC._LT}&periodStart=${stamp(d)}&periodEnd=${stamp(d + day)}`,
-    d + day < Date.now() - 6 * 36e5 ? 6 * 36e5 : 5 * 60000)))).flat();
-  const now = new Map();   // unit EIC -> [start, MW]
-  for (const s of all) {
-    if (!s.unit || !s.in) continue;
-    const p = latest(s.points, t);
-    if (p && t - p[0] < 2 * 36e5 && !(now.get(s.unit)?.[0] > p[0])) now.set(s.unit, p);
-  }
-  for (const [name, eics] of Object.entries(UNITS)) {
-    const id = idOf(name);
-    if (!id || !eics.every(e => now.has(e))) continue;
-    none.units[id] = Math.round(eics.reduce((s, e) => s + now.get(e)[1], 0));
-    none.unitsAt = Math.max(none.unitsAt ?? 0, ...eics.map(e => now.get(e)[0]));
-  }
-  return none;
-}
+const metered = t => stationsListed('lt', EIC._LT, UNITS, t, 6 * 36e5);   // published about a day late
 
 // Lithuania has one imbalance price: the same whether a party is long or short. The final price where there is one,
 // otherwise the preliminary one.

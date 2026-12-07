@@ -23,15 +23,16 @@
 //   generation(eic, from, to)                   Map t -> { gen: {fuel: MW}, charge }  (16.1.B&C, A75)
 //   flow(fromEic, toEic, from, to)              [[t, MW from -> to]]                 (12.1.G, A11 physical)
 //   imbalance(eic, from, to)                    [[t, € long, € short]]               (17.1.G, A85, zipped)
-//   units(eic, from, to)                        Map unit EIC -> { name, fuel, points: [[t, MW]] }  (16.1.A, A73)
+//   units(eic, from, to, ttl?)                  Map unit EIC -> { name, fuel, points: [[t, MW]] }  (16.1.A, A73)
 //   latest(points, t)                           the last [t, v] at or before t, or null
+//   stationsPast, stationsListed, stationsMetered   output per station on the map, from units (16.1.A; see below)
 // Times are milliseconds since the epoch; every point is the start of its period. A series ENTSO-E sends as curve type
 // A03 (a value holds until the next position) is filled out to one point per period.
 
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
-import { bad, nap } from './util.mjs';
+import { bad, nap, sum } from './util.mjs';
 
 const API = 'https://web-api.tp.entsoe.eu/api';
 const MIN = 60000;
@@ -191,7 +192,7 @@ export async function series(params, ttl = 5 * MIN) {
 }
 
 // Live windows change; past ones do not. Round the window to the hour so repeated calls share a cache entry.
-const HOUR = 60 * MIN;
+const HOUR = 60 * MIN, DAY = 24 * HOUR;
 const span = (from, to) => `periodStart=${stamp(Math.floor(from / HOUR) * HOUR)}&periodEnd=${stamp(Math.ceil(to / HOUR) * HOUR)}`;
 const ttlFor = to => (to < Date.now() - 6 * HOUR ? 6 * 60 * MIN : 5 * MIN);
 
@@ -248,12 +249,12 @@ export async function generation(eic, from, to) {
 
 // Actual output per generating unit (units of 100 MW or more). Published about an hour after real time; some TSOs
 // publish only the day after.
-// ENTSO-E answers at most one day per request here, so longer windows are fetched as whole UTC days.
-export async function units(eic, from, to) {
-  const DAY = 24 * HOUR, days = [];
+// ENTSO-E answers at most one day per request here, so longer windows are fetched as whole UTC days; ttl(day start) may
+// set how long each is kept.
+export async function units(eic, from, to, ttl = d => ttlFor(Math.min(d + DAY, to))) {
+  const days = [];
   for (let d = Math.floor(from / DAY) * DAY; d < to; d += DAY) days.push(d);
-  const all = (await Promise.all(days.map(d =>
-    series(`documentType=A73&processType=A16&in_Domain=${eic}&${span(d, d + DAY)}`, ttlFor(Math.min(d + DAY, to)))))).flat();
+  const all = (await Promise.all(days.map(d => series(`documentType=A73&processType=A16&in_Domain=${eic}&${span(d, d + DAY)}`, ttl(d))))).flat();
   const m = new Map();
   for (const s of all) {
     if (!s.unit || (!s.in && s.out)) continue;   // consumption series (pumping, charging) are not output
@@ -263,4 +264,67 @@ export async function units(eic, from, to) {
   }
   for (const u of m.values()) u.points.sort((a, b) => a[0] - b[0]);
   return m;
+}
+
+// ---- output per station on the map, from 16.1.A: { units: { station id: MW }, unitsAt }, or { units: {}, unitsAt: null }.
+// The stations are data/geo-<cc>.json's (cc: the module's country code). Three readings, by how a country is published.
+const geo = {}, geoOf = cc => (geo[cc] ||= JSON.parse(fs.readFileSync(new URL(`../data/geo-${cc}.json`, import.meta.url), 'utf8')));
+const NONE = () => ({ units: {}, unitsAt: null });
+
+// Published a day or more late (be, dk, es, gr, nl, pt), so only for moments 6 hours past. One day's document, each series
+// read on its own: its figure must cover t at the series' own resolution, and a negative one counts as 0. geo.a73 names the
+// station for a unit whose EIC code is not itself a station's id. The document gets 15 s; a slower one is left to finish
+// into the cache for the next request.
+export async function stationsPast(cc, eic, t, failed) {
+  if (!hasToken() || Date.now() - t < 6 * HOUR) return NONE();
+  const g = geoOf(cc), ids = g.ids ||= new Set(g.units.map(u => u[0])), a73 = g.a73 || {}, day = Math.floor(t / DAY) * DAY;
+  const got = series(`documentType=A73&processType=A16&in_Domain=${eic}&${span(day, day + DAY)}`, Date.now() - t > 6 * DAY ? 6 * HOUR : HOUR);
+  let timer, all;
+  try {
+    all = await Promise.race([got, new Promise((_, no) => { timer = setTimeout(no, 15000, new Error('ENTSO-E unit output is slow')); })]);
+  } catch (e) { failed.push(e.message); got.catch(() => {}); return NONE(); } finally { clearTimeout(timer); }
+  const units = {};
+  let unitsAt = null;
+  for (const s of all) {
+    const id = a73[s.unit] || s.unit, p = s.in && ids.has(id) ? latest(s.points, t) : null;   // no "in" side: consumption
+    if (!p || t - p[0] >= s.step) continue;
+    units[id] = (units[id] || 0) + Math.max(0, p[1]);
+    unitsAt = unitsAt === null ? p[0] : Math.min(unitsAt, p[0]);
+  }
+  for (const id in units) units[id] = Math.round(units[id]);
+  return { units, unitsAt };
+}
+
+// A short list of stations by their name in geo (ee, lt, lv, fi, se, no): list maps each name to its units' EICs. A station
+// counts only when every one of its units has a figure in the two hours up to t; unitsAt is the newest. Nothing for a t
+// within `lag` ms of now, for countries that publish late.
+export async function stationsListed(cc, eic, list, t, lag = 0) {
+  const out = NONE();
+  if (lag && t > Date.now() - lag) return out;
+  const got = await units(eic, t - 2 * HOUR, t + 1, d => (d + DAY < Date.now() - 6 * HOUR ? 6 * HOUR : 5 * MIN));
+  const g = geoOf(cc), idOf = g.byName ||= Object.fromEntries(g.units.map(u => [u[5], u[0]]));
+  for (const [name, eics] of Object.entries(list)) {
+    const ps = eics.map(e => got.has(e) && latest(got.get(e).points, t));
+    if (!idOf[name] || !ps.every(p => p && t - p[0] < 2 * HOUR)) continue;
+    out.units[idOf[name]] = Math.round(sum(ps.map(p => p[1])));
+    out.unitsAt = Math.max(out.unitsAt ?? 0, ...ps.map(p => p[0]));
+  }
+  return out;
+}
+
+// Every station in geo (at, cz, hu, ro, si, sk): its units are those geo.entsoe lists for it, otherwise the one that has the
+// station's own code. Each unit's latest figure in the three hours up to t; a station counts only when all of its units'
+// are within an hour of the newest, which is unitsAt. MW to one decimal.
+export async function stationsMetered(cc, eic, t) {
+  const g = geoOf(cc), got = new Map();
+  for (const [u, { points }] of await units(eic, t - 3 * HOUR, t + 1, d => (d + 6 * DAY < Date.now() ? 6 * HOUR : 30 * MIN))) {
+    const p = latest(points, t);
+    if (p && p[0] >= t - 3 * HOUR) got.set(u, p);
+  }
+  if (!got.size) return NONE();
+  const newest = Math.max(...[...got.values()].map(p => p[0])), stations = new Map(), out = {};
+  for (const [unit, id] of Object.entries(g.entsoe || {})) (stations.get(id) || stations.set(id, []).get(id)).push(unit);
+  for (const u of g.units) if (!stations.has(u[0])) stations.set(u[0], [u[0]]);
+  for (const [id, list] of stations) if (list.every(u => got.get(u)?.[0] > newest - HOUR)) out[id] = Math.round(sum(list.map(u => got.get(u)[1])) * 10) / 10;
+  return Object.keys(out).length ? { units: out, unitsAt: newest } : NONE();
 }

@@ -9,8 +9,7 @@
 // is filled later. Both are asked and merged. Typical lags: load 50 min, borders 25 min, wind 35 min, solar 20 min,
 // generation by fuel 2.5 hours (sometimes much longer).
 
-import fs from 'node:fs';
-import { hasToken, EIC, series, latest } from './entsoe.mjs';
+import { EIC, stationsPast } from './entsoe.mjs';
 import { bad, isoSec as iso, num, fetchRetry } from './util.mjs';
 
 const ELIA = 'https://opendata.elia.be/api/explore/v2.1/catalog/datasets/';
@@ -99,31 +98,9 @@ async function dayAhead(t, failed) {
 }
 
 // ---------- output per station: ENTSO-E Transparency Platform, 16.1.A (Elia's own publication; reuse allowed with the source
-// named), generating units of 100 MW or more, published three to five days after the event, so only past moments have it. geo.a73
-// (scripts/build_be.mjs) names the station for a unit whose EIC code is not itself a station's id. Not entsoe.units():
-// that adds a pumped-storage unit's consumption series to its output.
-let places = null;
-async function stationOutput(t, failed) {
-  const none = { units: {}, unitsAt: null };
-  if (!hasToken() || Date.now() - t < 6 * H) return none;
-  places ||= (g => ({ ids: new Set(g.units.map(u => u[0])), a73: g.a73 || {} }))(JSON.parse(fs.readFileSync(new URL('../data/geo-be.json', import.meta.url), 'utf8')));
-  const day = Math.floor(t / (24 * H)) * 24 * H, stamp = ms => new Date(ms).toISOString().replace(/[-:T]/g, '').slice(0, 12);
-  const got = series(`documentType=A73&processType=A16&in_Domain=${EIC._BE}&periodStart=${stamp(day)}&periodEnd=${stamp(day + 24 * H)}`, Date.now() - t > 6 * 24 * H ? 6 * H : H);
-  let timer, all;
-  try {   // a slow reply is left to finish behind: the client keeps it for the next request
-    all = await Promise.race([got, new Promise((_, no) => { timer = setTimeout(no, 15000, new Error('ENTSO-E unit output is slow')); })]);
-  } catch (e) { failed.push(e.message); got.catch(() => {}); return none; } finally { clearTimeout(timer); }
-  const units = {};
-  let unitsAt = null;
-  for (const s of all) {
-    const id = places.a73[s.unit] || s.unit, p = s.in && places.ids.has(id) ? latest(s.points, t) : null;   // no "in" side: consumption
-    if (!p || t - p[0] >= s.step) continue;
-    units[id] = (units[id] || 0) + Math.max(0, p[1]);
-    unitsAt = unitsAt === null ? p[0] : Math.min(unitsAt, p[0]);
-  }
-  for (const id in units) units[id] = Math.round(units[id]);
-  return { units, unitsAt };
-}
+// named), generating units of 100 MW or more, published three to five days after the event, so only past moments have it.
+// Read by entsoe.stationsPast(); geo.a73 (scripts/build_be.mjs) names the station for a unit whose code is not a station's.
+const stationOutput = (t, failed) => stationsPast('be', EIC._BE, t, failed);
 
 async function build(asked) {
   const failed = [], base = Math.floor(asked / QH) * QH;

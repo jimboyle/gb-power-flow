@@ -11,8 +11,7 @@
 //              Day-ahead price and per-station output: ENTSO-E Transparency Platform (12.1.D, 16.1.A), through
 //              server/entsoe.mjs; reuse allowed with the source named.
 
-import fs from 'node:fs';
-import { dayAhead, series, latest, EIC } from './entsoe.mjs';
+import { dayAhead, EIC, stationsListed } from './entsoe.mjs';
 import { bad, sum, isoSec as iso, fetchRetry, soon } from './util.mjs';
 import { statnett, flows, esett } from './nordic.mjs';
 
@@ -86,30 +85,7 @@ export const UNITS = {
   'Kymijärvi, Lahti (coal and waste-gas CHP)': ['44W-T-YT-1000247'],
   'Forssa reserve turbines': ['44W-T-KT-100000D', '44W-T-KT-100001B'],
 };
-let ids = null;
-const idOf = name => (ids ||= Object.fromEntries(JSON.parse(fs.readFileSync(new URL('../data/geo-fi.json', import.meta.url), 'utf8')).units.map(u => [u[5], u[0]])))[name];
-// series() is read directly: entsoe.units() also takes in the consumption series (pumping), at the same times as output.
-// A station counts only when every one of its units has a figure in the two hours up to t.
-async function metered(t) {
-  const day = 864e5, stamp = ms => new Date(ms).toISOString().replace(/[-:T]/g, '').slice(0, 12);
-  const out = { units: {}, unitsAt: null };
-  if (t > Date.now() - 4 * day) return out;
-  const days = [...new Set([t - 2 * 36e5, t].map(x => Math.floor(x / day) * day))];
-  const all = (await Promise.all(days.map(d => series(`documentType=A73&processType=A16&in_Domain=${EIC._FI}&periodStart=${stamp(d)}&periodEnd=${stamp(d + day)}`, 6 * 36e5)))).flat();
-  const now = new Map();   // unit EIC -> [start, MW]
-  for (const s of all) {
-    if (!s.unit || !s.in) continue;
-    const p = latest(s.points, t);
-    if (p && t - p[0] < 2 * 36e5 && !(now.get(s.unit)?.[0] > p[0])) now.set(s.unit, p);
-  }
-  for (const [name, eics] of Object.entries(UNITS)) {
-    const id = idOf(name);
-    if (!id || !eics.every(e => now.has(e))) continue;
-    out.units[id] = Math.round(eics.reduce((s, e) => s + now.get(e)[1], 0));
-    out.unitsAt = Math.max(out.unitsAt ?? 0, ...eics.map(e => now.get(e)[0]));
-  }
-  return out;
-}
+const metered = t => stationsListed('fi', EIC._FI, UNITS, t, 4 * 864e5);   // published five days after the day
 
 // Day-ahead price (fetched around `asked`) and station output (for the reply's own time), neither of which may fail a reply
 function extras(asked) {

@@ -12,8 +12,7 @@
 // than an hour behind when compared, and the daily series above are fresher.
 // AST publishes no history of the flow on each border, so a past reply has the net exchange but no borders.
 import https from 'node:https';
-import fs from 'node:fs';
-import { dayAhead as entsoePrices, series, latest, EIC } from './entsoe.mjs';
+import { dayAhead as entsoePrices, EIC, stationsListed } from './entsoe.mjs';
 import { bad, nap, sum, iso, numeric as number, soon } from './util.mjs';
 
 const AST = 'https://www.ast.lv/en/ajax/charts';
@@ -147,31 +146,7 @@ export const UNITS = {
   'Riga TEC-2, block 1': ['43W-RTEC-2-GG1-B', '43W-RTEC-2-TG1-K'],   // "Block-1, Gas Turbine, RTEC2" and its steam turbine
   'Riga TEC-2, block 2': ['43W-RTEC-2-GG2-8', '43W-RTEC-2-TG2-H'],
 };
-let ids = null;
-const idOf = name => (ids ||= Object.fromEntries(JSON.parse(fs.readFileSync(new URL('../data/geo-lv.json', import.meta.url), 'utf8')).units.map(u => [u[5], u[0]])))[name];
-// series() is read directly: entsoe.units() also takes in the consumption series (pumping), at the same times as output.
-// A station counts only when every one of its units has a figure in the two hours up to t.
-async function metered(t) {
-  const day = 864e5, stamp = ms => new Date(ms).toISOString().replace(/[-:T]/g, '').slice(0, 12);
-  const none = { units: {}, unitsAt: null };
-  if (t > Date.now() - 6 * 36e5) return none;   // published the day after
-  const days = [...new Set([t - 2 * 36e5, t].map(x => Math.floor(x / day) * day))];
-  const all = (await Promise.all(days.map(d => series(`documentType=A73&processType=A16&in_Domain=${EIC._LV}&periodStart=${stamp(d)}&periodEnd=${stamp(d + day)}`,
-    d + day < Date.now() - 6 * 36e5 ? 6 * 36e5 : 5 * 60000)))).flat();
-  const now = new Map();   // unit EIC -> [start, MW]
-  for (const s of all) {
-    if (!s.unit || !s.in) continue;
-    const p = latest(s.points, t);
-    if (p && t - p[0] < 2 * 36e5 && !(now.get(s.unit)?.[0] > p[0])) now.set(s.unit, p);
-  }
-  for (const [name, eics] of Object.entries(UNITS)) {
-    const id = idOf(name);
-    if (!id || !eics.every(e => now.has(e))) continue;
-    none.units[id] = Math.round(eics.reduce((s, e) => s + now.get(e)[1], 0));
-    none.unitsAt = Math.max(none.unitsAt ?? 0, ...eics.map(e => now.get(e)[0]));
-  }
-  return none;
-}
+const metered = t => stationsListed('lv', EIC._LV, UNITS, t, 6 * 36e5);   // published the day after
 // Imbalance price by quarter-hour: the final figure where there is one, else the preliminary. Latvia has a single price,
 // the same whether a party is long or short.
 async function imbalanceAround(at) {

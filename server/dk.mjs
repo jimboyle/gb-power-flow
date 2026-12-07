@@ -10,8 +10,7 @@
 // every moment the map can ask for, and only its recent end is fetched again.
 // Output per station: ENTSO-E Transparency Platform (below).
 
-import fs from 'node:fs';
-import { hasToken, series, latest } from './entsoe.mjs';
+import { stationsPast } from './entsoe.mjs';
 import { nap, num } from './util.mjs';
 
 // ENTSO-E files Denmark's generating units under the control area, not under DK1 and DK2
@@ -100,31 +99,9 @@ function fuelShares(rows, area, t) {
 }
 
 // ---------- output per station: ENTSO-E Transparency Platform, 16.1.A (Energinet's own publication; reuse allowed with the source
-// named), generating units of 100 MW or more, published about a day after the event, so only past moments have it. geo.a73
-// (scripts/build_dk.mjs) names the station for a unit whose EIC code is not itself a station's id. Not entsoe.units():
-// that adds a pumped-storage unit's consumption series to its output.
-let places = null;
-async function stationOutput(t, failed) {
-  const none = { units: {}, unitsAt: null };
-  if (!hasToken() || Date.now() - t < 6 * HOUR) return none;
-  places ||= (g => ({ ids: new Set(g.units.map(u => u[0])), a73: g.a73 || {} }))(JSON.parse(fs.readFileSync(new URL('../data/geo-dk.json', import.meta.url), 'utf8')));
-  const day = Math.floor(t / (24 * HOUR)) * 24 * HOUR, stamp = ms => new Date(ms).toISOString().replace(/[-:T]/g, '').slice(0, 12);
-  const got = series(`documentType=A73&processType=A16&in_Domain=${DK_CONTROL_AREA}&periodStart=${stamp(day)}&periodEnd=${stamp(day + 24 * HOUR)}`, Date.now() - t > 6 * 24 * HOUR ? 6 * HOUR : HOUR);
-  let timer, all;
-  try {   // a slow reply is left to finish behind: the client keeps it for the next request
-    all = await Promise.race([got, new Promise((_, no) => { timer = setTimeout(no, 15000, new Error('ENTSO-E unit output is slow')); })]);
-  } catch (e) { failed.push(e.message); got.catch(() => {}); return none; } finally { clearTimeout(timer); }
-  const units = {};
-  let unitsAt = null;
-  for (const s of all) {
-    const id = places.a73[s.unit] || s.unit, p = s.in && places.ids.has(id) ? latest(s.points, t) : null;   // no "in" side: consumption
-    if (!p || t - p[0] >= s.step) continue;
-    units[id] = (units[id] || 0) + Math.max(0, p[1]);
-    unitsAt = unitsAt === null ? p[0] : Math.min(unitsAt, p[0]);
-  }
-  for (const id in units) units[id] = Math.round(units[id]);
-  return { units, unitsAt };
-}
+// named), generating units of 100 MW or more, published about a day after the event, so only past moments have it.
+// Read by entsoe.stationsPast(); geo.a73 (scripts/build_dk.mjs) names the station for a unit whose code is not a station's.
+const stationOutput = (t, failed) => stationsPast('dk', DK_CONTROL_AREA, t, failed);
 
 async function denmark(want) {
   const now = Date.now(), t0 = want ?? now, base = Math.floor(t0 / QH) * QH;
