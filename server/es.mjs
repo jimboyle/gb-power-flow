@@ -12,7 +12,7 @@
 
 import fs from 'node:fs';
 import { hasToken, EIC, series, latest } from './entsoe.mjs';
-import { bad, nap, sum, isoMin as iso } from './util.mjs';
+import { bad, sum, isoMin as iso, fetchRetry } from './util.mjs';
 
 const LIVE = 'https://demanda.ree.es/WSvisionaMovilesPeninsulaRest/resources/demandaGeneracionPeninsula';
 const PRICES = 'https://apidatos.ree.es/es/datos/mercados/precios-mercados-tiempo-real';
@@ -32,14 +32,8 @@ export function stampToMs(ts) {
   return wall - (m[3] ? (m[3] === 'A' ? 2 : 1) : offset(wall - 2 * H)) * H;
 }
 
-async function get(url, parse) {   // one retry; both fit inside the page's 30 s
-  for (let i = 0; ; i++) {
-    try {
-      const r = await fetch(url, { headers: { 'User-Agent': 'power-flow map' }, signal: AbortSignal.timeout(12000) });
-      return parse(await r.text(), r.status);
-    } catch (e) { if (i) throw new Error(`${new URL(url).host}: ${e.message}`); await nap(1000); }
-  }
-}
+// one retry; both fit inside the page's 30 s
+const get = (url, parse) => fetchRetry(url, { as: async r => parse(await r.text(), r.status), label: m => `${new URL(url).host}: ${m}` });
 
 // One Madrid day of the live feed (it runs from 21:00 the evening before to 03:00 the morning after, or to now). The reply
 // is JSONP: a({...});

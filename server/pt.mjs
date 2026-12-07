@@ -15,7 +15,7 @@
 // REN's chart feed holds past days, so past times work.
 import fs from 'node:fs';
 import { hasToken, EIC, series, latest, flow, dayAhead as entsoePrices } from './entsoe.mjs';
-import { bad, nap, isoMin as iso, num } from './util.mjs';
+import { bad, isoMin as iso, num, fetchRetry } from './util.mjs';
 
 const CHART = 'https://datahub.ren.pt/service/Electricity/';
 const QH = 900000, H = 3600000;
@@ -41,21 +41,16 @@ function daysBetween(from, to) {
 const ticks = day => String(BigInt(Date.parse(day + 'T00:00:00Z')) * 10000n + 621355968000000000n);   // .NET ticks
 
 const EMPTY = { series: [], xAxis: { categories: [] } };
-async function request(url, options = {}) {   // one retry. REN's "no data for this date" replies are an empty day
-  for (let i = 0; ; i++) {
-    try {
-      const r = await fetch(url, { ...options, headers: { Accept: 'application/json', 'User-Agent': 'power-flow map' }, signal: AbortSignal.timeout(12000) });
-      // the chart feed says so with a 400 or a 404
-      if (!r.ok) {
-        if ((r.status === 400 || r.status === 404) && /no data/i.test(await r.text())) return EMPTY;
-        throw new Error('HTTP ' + r.status);
-      }
-      const j = await r.json();
-      if (!Array.isArray(j?.series) || !Array.isArray(j?.xAxis?.categories)) throw new Error('unexpected reply');
-      return j;
-    } catch (e) { if (i) throw new Error(`${e.message} from ${url.split('?')[0]}`); await nap(1000); }
+const request = (url, init) => fetchRetry(url, { init, headers: { Accept: 'application/json' }, as: async r => {   // one retry
+  // REN's chart feed says "no data for this date" with a 400 or a 404: an empty day
+  if (!r.ok) {
+    if ((r.status === 400 || r.status === 404) && /no data/i.test(await r.text())) return EMPTY;
+    throw new Error('HTTP ' + r.status);
   }
-}
+  const j = await r.json();
+  if (!Array.isArray(j?.series) || !Array.isArray(j?.xAxis?.categories)) throw new Error('unexpected reply');
+  return j;
+} });
 
 // One day of a chart feed as a Map: start of quarter-hour -> { series name: value }
 async function chartDay(feed, day, needed) {

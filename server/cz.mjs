@@ -18,7 +18,7 @@
 
 import fs from 'node:fs';
 import { EIC, load as entsoeLoad, generation as entsoeGeneration, series } from './entsoe.mjs';
-import { bad, nap, sum, isoSec as iso, memo } from './util.mjs';
+import { bad, sum, isoSec as iso, memo, fetchRetry } from './util.mjs';
 
 const CEPS = 'https://www.ceps.cz/_layouts/CepsData.asmx';
 const CEPS_NS = 'https://www.ceps.cz/CepsData/';
@@ -37,22 +37,14 @@ const pragueDay = ms => prague(ms).slice(0, 10);
 const instants = (day, hm) => [2, 1].map(o => Date.parse(`${day}T${hm}:00+0${o}:00`)).filter(x => prague(x).startsWith(`${day}T${hm}`));
 const num = v => (v !== undefined && v !== '' && Number.isFinite(+v) ? +v : null);
 
-async function request(url, options, what) {   // one retry
-  for (let i = 0; ; i++) {
-    try {
-      const r = await fetch(url, { ...options, headers: { 'User-Agent': 'power-flow map', ...options?.headers }, signal: AbortSignal.timeout(12000) });
-      if (!r.ok) throw new Error('HTTP ' + r.status);
-      return await r.text();
-    } catch (e) { if (i) throw new Error(`${e.message} from ${what}`); await nap(800); }
-  }
-}
+const request = (url, what, opts) => fetchRetry(url, { as: 'text', wait: 800, label: what, ...opts });   // one retry
 
 // One ČEPS operation between two moments: { series: {id: name}, items: [{date, value1, ...}] }. The service reads the
 // two times as Czech clock time.
 async function ceps(op, from, to, extra = '') {
   const body = '<?xml version="1.0" encoding="utf-8"?><soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/"><soap:Body>'
     + `<${op} xmlns="${CEPS_NS}"><dateFrom>${prague(from)}</dateFrom><dateTo>${prague(to)}</dateTo>${extra}</${op}></soap:Body></soap:Envelope>`;
-  const xml = await request(CEPS, { method: 'POST', headers: { 'Content-Type': 'text/xml; charset=utf-8', SOAPAction: `"${CEPS_NS}${op}"` }, body }, 'ČEPS ' + op);
+  const xml = await request(CEPS, 'ČEPS ' + op, { init: { method: 'POST', body }, headers: { 'Content-Type': 'text/xml; charset=utf-8', SOAPAction: `"${CEPS_NS}${op}"` } });
   if (!/<data\s*\/?>/.test(xml)) throw new Error('unexpected reply from ČEPS ' + op);
   const attrs = s => Object.fromEntries([...s.matchAll(/(\w+)="([^"]*)"/g)].map(m => [m[1], m[2]]));
   const series = Object.fromEntries([...xml.matchAll(/<serie ([^>]*?)\/>/g)].map(m => attrs(m[1])).map(a => [a.id, a.name]));
@@ -70,7 +62,7 @@ const days = (from, to) => { const s = new Set(); for (let x = from; x < to; x +
 
 // OTE's day-ahead prices for one delivery day as [[start, €/MWh]]. A day not yet auctioned has no lines.
 const otePrices = day => memo('cz|ote|' + day, day < pragueDay(Date.now()) ? 6 * H : 15 * 60000, async () => {
-  const j = JSON.parse(await request(OTE + day, undefined, 'OTE'));
+  const j = JSON.parse(await request(OTE + day, 'OTE'));
   const lines = j?.data?.dataLine || [];
   const quarter = lines.find(l => /^15\s?min price/i.test(l.title));
   const line = quarter || lines.find(l => /^price/i.test(l.title));
@@ -85,7 +77,7 @@ async function dayAhead(from, to, failed) {
 
 // ČNB's fixings for a month: [[date, koruna per euro]]
 const fixings = month => memo('cz|cnb|' + month, month < pragueDay(Date.now()).slice(0, 7) ? 6 * H : H, async () =>
-  JSON.parse(await request(CNB + month, undefined, 'ČNB')).rates.map(r => [r.validFor, r.rate / r.amount]));
+  JSON.parse(await request(CNB + month, 'ČNB')).rates.map(r => [r.validFor, r.rate / r.amount]));
 
 // ČEPS's estimate of the imbalance price, in euros at the last fixing up to the delivery day. A value of exactly 0 is
 // how the feed shows a quarter-hour without an estimate, so those are left out.

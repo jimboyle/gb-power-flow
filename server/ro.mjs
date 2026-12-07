@@ -15,7 +15,7 @@
 
 import fs from 'node:fs';
 import { EIC, series } from './entsoe.mjs';
-import { bad, nap, iso } from './util.mjs';
+import { bad, iso, fetchRetry } from './util.mjs';
 
 const SEN = 'https://www.transelectrica.ro/sen-filter';
 const GRAPH = 'https://www.transelectrica.ro/widget/web/tel/sen-grafic';
@@ -42,15 +42,7 @@ const offset = (ms, zone) => Date.parse(wall(ms, zone).replace(' ', 'T') + 'Z') 
 const fromWall = (zone, y, m, d, h = 0, mi = 0, s = 0) => { const g = Date.UTC(y, m - 1, d, h, mi, s); return g - offset(g - offset(g, zone), zone); };
 const RO = 'Europe/Bucharest', CET = 'Europe/Paris';
 
-async function get(url, as = 'json', tries = 2, timeout = 8000) {
-  for (let i = 1; ; i++) {
-    try {
-      const r = await fetch(url, { headers: { 'User-Agent': 'power-flow map' }, signal: AbortSignal.timeout(timeout) });
-      if (!r.ok) throw new Error('HTTP ' + r.status);
-      return as === 'json' ? await r.json() : await r.text();
-    } catch (e) { if (i >= tries) throw new Error(`${e.message} from ${url.split('?')[0]}`); await nap(500); }
-  }
-}
+const get = (url, as = 'json', tries = 2) => fetchRetry(url, { as, tries, timeout: 8000, wait: 500 });
 const optional = (p, failed, empty) => p.catch(e => { failed.push(e.message); return empty; });
 
 // ---------- the live snapshot: an array of one-key objects

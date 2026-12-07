@@ -11,7 +11,7 @@
 
 import fs from 'node:fs';
 import { hasToken, EIC, series, latest } from './entsoe.mjs';
-import { bad, nap, isoSec as iso, num } from './util.mjs';
+import { bad, isoSec as iso, num, fetchRetry } from './util.mjs';
 
 const ELIA = 'https://opendata.elia.be/api/explore/v2.1/catalog/datasets/';
 const DAY_AHEAD = 'https://griddata.elia.be/eliabecontrols.prod/interface/Interconnections/daily/auctionresultsqh/';
@@ -21,17 +21,12 @@ const BORDERS = { France: 'FR', Netherlands: 'NL', Germany: 'DE', Luxembourg: 'L
 const round = v => Math.round(v);
 const brusselsDay = ms => new Date(ms).toLocaleDateString('sv-SE', { timeZone: 'Europe/Brussels' });
 
-async function getJson(url) {   // one retry
-  for (let i = 0; ; i++) {
-    try {
-      const r = await fetch(url, { headers: { Accept: 'application/json', 'User-Agent': 'power-flow map' }, signal: AbortSignal.timeout(20000) });
-      if (!r.ok) throw new Error('HTTP ' + r.status);
-      const j = await r.json();
-      if (!Array.isArray(j)) throw new Error('unexpected reply');
-      return j;
-    } catch (e) { if (i) throw new Error(`${e.message} from ${url.split('?')[0]}`); await nap(1000); }
-  }
-}
+const getJson = url => fetchRetry(url, { timeout: 20000, headers: { Accept: 'application/json' }, as: async r => {   // one retry
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  const j = await r.json();
+  if (!Array.isArray(j)) throw new Error('unexpected reply');
+  return j;
+} });
 
 // Rows of a historical dataset and its near real-time twin between two moments, the near real-time row winning.
 // sets: [[dataset, value column], ...], historical first. keys: further columns that tell rows of one moment apart.

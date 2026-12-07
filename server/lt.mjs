@@ -15,7 +15,7 @@
 
 import fs from 'node:fs';
 import { dayAhead as entsoePrices, series, latest, EIC } from './entsoe.mjs';
-import { bad, nap, sum, isoMin as iso, numeric as num, soon } from './util.mjs';
+import { bad, sum, isoMin as iso, numeric as num, fetchRetry, soon } from './util.mjs';
 
 const LITGRID = 'https://www.litgrid.eu/wp-json/litgrid-sd/v1/chart-data';
 const BALTIC = 'https://api-baltic.transparency-dashboard.eu/api/v1/export';
@@ -32,15 +32,7 @@ function utc(stamp) {
   return null;
 }
 
-async function getJson(url) {   // one retry
-  for (let i = 0; ; i++) {
-    try {
-      const r = await fetch(url, { headers: { Accept: 'application/json', 'User-Agent': 'power-flow map' }, signal: AbortSignal.timeout(12000) });
-      if (!r.ok) throw new Error('HTTP ' + r.status);
-      return await r.json();
-    } catch (e) { if (i) throw bad(`${e.message} from ${url.split('?')[0]}`); await nap(1000); }
-  }
-}
+const getJson = url => fetchRetry(url, { headers: { Accept: 'application/json' } }).catch(e => { throw bad(e.message); });   // one retry
 
 // One Litgrid chart as a Map: moment -> { name: value or null }. `cols` gives a pattern for each column's heading, so a
 // reordered table is still read correctly. The range must span two days or more: for a single past day Litgrid answers

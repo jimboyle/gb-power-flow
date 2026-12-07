@@ -14,7 +14,7 @@
 
 import fs from 'node:fs';
 import { dayAhead as entsoePrices, series, latest, EIC } from './entsoe.mjs';
-import { bad, nap, sum, iso, num, soon } from './util.mjs';
+import { bad, sum, iso, num, fetchRetry, soon } from './util.mjs';
 
 const ELERING = 'https://dashboard.elering.ee/api';
 const STATNETT = 'https://driftsdata.statnett.no/restapi/ProductionConsumption/GetLatestDetailedOverview';
@@ -23,15 +23,7 @@ const QH = 900000, H = 3600000;
 
 const clock = ms => iso(ms).slice(11, 16) + ' UTC';
 
-async function get(url) {   // one retry
-  for (let i = 0; ; i++) {
-    try {
-      const r = await fetch(url, { headers: { Accept: 'application/json', 'User-Agent': 'power-flow map' }, signal: AbortSignal.timeout(12000) });
-      if (!r.ok) throw new Error('HTTP ' + r.status);
-      return await r.json();
-    } catch (e) { if (i) throw new Error(`${new URL(url).host}: ${e.message}`); await nap(1000); }
-  }
-}
+const get = url => fetchRetry(url, { headers: { Accept: 'application/json' }, label: m => `${new URL(url).host}: ${m}` });   // one retry
 async function elering(what, from, to) {
   const j = await get(`${ELERING}/${what}?start=${iso(from)}&end=${iso(to)}`);
   if (!j?.success || !j.data) throw new Error(`Elering ${what}: unexpected reply`);

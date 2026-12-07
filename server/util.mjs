@@ -16,6 +16,23 @@ export const iso = ms => new Date(ms).toISOString();                        // 2
 export const num = v => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 export const numeric = v => (v === '' || v == null || !Number.isFinite(+v) ? null : +v);
 
+// One request, tried again `wait` ms after a failure, `tries` times in all. `as`: 'json' or 'text', which need an OK
+// status, or a function given the response that reads it and decides what is a failure (it is tried again too). The error
+// says "<why> from <label>", the label being the URL without its query unless given; a function label writes the message.
+export async function fetchRetry(url, { as = 'json', timeout = 12000, tries = 2, wait = 1000, headers, init, label } = {}) {
+  for (let i = 1; ; i++) {
+    try {
+      const r = await fetch(url, { ...init, headers: { 'User-Agent': 'power-flow map', ...headers }, signal: AbortSignal.timeout(timeout) });
+      if (typeof as === 'function') return await as(r);
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      return await (as === 'json' ? r.json() : r.text());
+    } catch (e) {
+      if (i >= tries) throw new Error(typeof label === 'function' ? label(e.message) : `${e.message} from ${label ?? url.split('?')[0]}`);
+      await nap(wait);
+    }
+  }
+}
+
 // ENTSO-E can take over 10 s, or queue behind other countries' requests: wait at most 18 s, inside the page's 30 s. A late
 // fetch still lands in the client's cache for the next reply.
 export function soon(p, ms = 18000) {

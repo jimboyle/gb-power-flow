@@ -16,7 +16,7 @@
 import fs from 'node:fs';
 import { dayAheadFor } from './dk.mjs';
 import { dayAhead as entsoePrices, load, generation, flow, series, latest, EIC } from './entsoe.mjs';
-import { bad, nap, sum, iso, soon } from './util.mjs';
+import { bad, sum, iso, fetchRetry, soon } from './util.mjs';
 
 const STATNETT = 'https://driftsdata.statnett.no/restapi';
 const ELHUB = 'https://api.elhub.no/energy-data/v0/price-areas';                 // CC BY 4.0, at most 5 calls a second
@@ -45,18 +45,7 @@ function windShares() {
   return windShare = Object.fromEntries(ZONES.map(z => [z, cap[z].Wind / total]));
 }
 
-async function get(url) {   // one retry
-  let why;
-  for (let i = 0; i < 2; i++) {
-    if (i) await nap(1200);
-    try {
-      const r = await fetch(url, { headers: { 'User-Agent': 'Mozilla/5.0 (power-flow map)', Accept: 'application/json' }, signal: AbortSignal.timeout(20000) });
-      if (r.ok) return await r.json();
-      why = 'HTTP ' + r.status;
-    } catch (e) { why = e.message; }
-  }
-  throw new Error(`${new URL(url).host}: ${why}`);
-}
+const get = url => fetchRetry(url, { timeout: 20000, wait: 1200, headers: { 'User-Agent': 'Mozilla/5.0 (power-flow map)', Accept: 'application/json' }, label: m => `${new URL(url).host}: ${m}` });   // one retry
 // Shared cache for the requests behind a reply: concurrent callers share one fetch, a failure is not kept, and the last
 // good value (if any) is returned instead of a failure.
 const store = new Map();

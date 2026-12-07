@@ -13,7 +13,7 @@
 
 import fs from 'node:fs';
 import { dayAhead, series, latest, EIC } from './entsoe.mjs';
-import { bad, nap, sum, isoSec as iso, soon } from './util.mjs';
+import { bad, sum, isoSec as iso, fetchRetry, soon } from './util.mjs';
 
 const STATNETT = 'https://driftsdata.statnett.no/restapi';
 const FINGRID = 'https://www.fingrid.fi/api/graph';
@@ -28,18 +28,7 @@ const helsinki = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Helsinki',
 const local = t => helsinki.format(new Date(t)).replace(' ', 'T');   // "2026-12-04T21:45:00", Finnish time
 const clock = t => local(t).slice(11, 16);
 
-async function get(url, timeout = 13000, tries = 2) {
-  let why;
-  for (let i = 0; i < tries; i++) {
-    if (i) await nap(1000);
-    try {
-      const r = await fetch(url, { headers: { 'User-Agent': 'Mozilla/5.0 (power-flow map)', Accept: 'application/json' }, signal: AbortSignal.timeout(timeout) });
-      if (r.ok) return await r.json();
-      why = 'HTTP ' + r.status;
-    } catch (e) { why = e.message; }
-  }
-  throw new Error(`${new URL(url).host}: ${why}`);
-}
+const get = (url, timeout = 13000, tries = 2) => fetchRetry(url, { timeout, tries, headers: { 'User-Agent': 'Mozilla/5.0 (power-flow map)', Accept: 'application/json' }, label: m => `${new URL(url).host}: ${m}` });
 
 // ---------- Statnett: the latest national figures. Numbers are strings with spaces ("12 133").
 async function overview() {

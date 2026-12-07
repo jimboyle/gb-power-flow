@@ -22,7 +22,7 @@
 import fs from 'node:fs';
 import { dayAheadFor } from './dk.mjs';
 import { dayAhead as entsoePrices, load, generation, series, latest, EIC } from './entsoe.mjs';
-import { bad, nap, sum, iso, soon } from './util.mjs';
+import { bad, sum, iso, fetchRetry, soon } from './util.mjs';
 
 const STATNETT = 'https://driftsdata.statnett.no/restapi';
 const ESETT = 'https://api.opendata.esett.com';
@@ -40,18 +40,7 @@ const QUARTER = 9e5, HOUR = 36e5, DAY = 864e5;
 const seFmt = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Stockholm', hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
 const local = t => seFmt.format(new Date(t));   // "2026-12-04 15:00", Swedish time
 
-async function get(url) {   // one retry
-  let why;
-  for (let i = 0; i < 2; i++) {
-    if (i) await nap(1000);
-    try {
-      const r = await fetch(url, { headers: { 'User-Agent': 'Mozilla/5.0 (power-flow map)', Accept: 'application/json' }, signal: AbortSignal.timeout(12000) });
-      if (r.ok) return await r.json();
-      why = 'HTTP ' + r.status;
-    } catch (e) { why = e.message; }
-  }
-  throw new Error(`${new URL(url).host}: ${why}`);
-}
+const get = url => fetchRetry(url, { headers: { 'User-Agent': 'Mozilla/5.0 (power-flow map)', Accept: 'application/json' }, label: m => `${new URL(url).host}: ${m}` });   // one retry
 // Shared cache for the requests behind a reply: concurrent callers share one fetch, a failure is not kept, and the last
 // good value (if any) is returned instead of a failure.
 const store = new Map();

@@ -10,20 +10,12 @@
 // imbalance prices.
 import fs from 'node:fs';
 import { hasToken, EIC, series, latest, load, generation } from './entsoe.mjs';
-import { bad, nap, sum, isoSec as iso, numeric as num } from './util.mjs';
+import { bad, sum, isoSec as iso, numeric as num, fetchRetry } from './util.mjs';
 
 const RTE_MARKET = 'https://eco2mix.rte-france.com/curves/getDonneesMarche';
 const QH = 900000, H = 3600000, MIN = 60000;
 
-async function getText(url) {   // one retry
-  for (let i = 0; ; i++) {
-    try {
-      const r = await fetch(url, { headers: { 'User-Agent': 'power-flow map' }, signal: AbortSignal.timeout(12000) });
-      if (!r.ok) throw new Error('HTTP ' + r.status);
-      return await r.text();
-    } catch (e) { if (i) throw new Error(`${e.message} from ${url.split('?')[0]}`); await nap(1000); }
-  }
-}
+const getText = url => fetchRetry(url, { as: 'text' });   // one retry
 
 // ---------- load and generation: the latest quarter-hour at or before `asked`, at most three hours before it, that has
 // load and as many fuels as the fullest quarter-hour around it (the newest ones can still be filling up). null if none.
