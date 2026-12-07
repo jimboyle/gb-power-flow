@@ -6,7 +6,7 @@
 //   output per generating unit (16.1.A).
 // Typical lags: load, generation and most borders 40 to 80 minutes; the Swiss border is hourly, up to two hours. Output
 // per unit appears four to five days late. Day-ahead prices for tomorrow appear in the early afternoon.
-// No imbalance price: ENTSO-E sends it (17.1.G) as a zip file, which the shared client does not read.
+// Imbalance prices: APG's, through ENTSO-E (17.1.G, sent zipped; server/entsoe.mjs unzips it).
 // ENTSO-E has years of history, so past times work.
 import fs from 'node:fs';
 import { EIC, load, generation, flow, dayAhead, imbalance, series } from './entsoe.mjs';
