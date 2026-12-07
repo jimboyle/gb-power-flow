@@ -1,5 +1,5 @@
 // Checks Germany's geo file and server figures against SMARD's live data (docs/COUNTRY.md). No web server needed.
-//   node test/de.mjs
+//   ENTSOE_PER_MIN=40 node test/de.mjs
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import { respond } from '../server/de.mjs';

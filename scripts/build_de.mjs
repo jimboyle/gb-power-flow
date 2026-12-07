@@ -11,6 +11,7 @@
 //              turbine in operation, with its wind farm, position and capacity
 //   Capacity   SMARD's installed capacity by control area and fuel (CC BY 4.0), latest year
 //   Lines      substation and landing positions from the hand tables below (the author's knowledge, approximate)
+//   Unit codes ENTSO-E Transparency Platform, actual generation per unit (16.1.A), for two blocks SMARD gives no code
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -67,6 +68,10 @@ const COMBINED = [
   ['SEE923401813959', 'Lichterfelde', ['SEE929077603696']],   // GT and steam turbine share a code, and both series show the sum
   ['SEE937536026146', 'Marzahn', ['SEE982928435068']],
 ];
+
+// ---------- blocks SMARD's list gives no code, which ENTSO-E publishes under one (in TenneT's control area, matched on
+// the unit name and size: "Gasturbine 40" and "Gasturbine 50", 99 MW). Register number -> EIC.
+const ENTSOE_ID = { SEE987007882719: '11W0-0000-0669-G', SEE990778985312: '11W0-0000-0670-2' };
 
 // ---------- offshore wind: [MaStR wind farm name (pattern), name on the map, landing]. Landing points are where each farm's
 // export cable (or its grid operator's HVDC link) comes ashore: hand table from the author's knowledge, approximate.
@@ -160,7 +165,7 @@ async function main() {
     let name = !block ? place : norm(block).includes(norm(place.split(/[ /-]/)[0])) ? block : `${place} ${block}`;
     if (b.combined) name = b.combined;
     if (source === 'Mineralölprodukte') name += ' (oil)';
-    let id = b.blockCode || b.id; if (ids.has(id)) id = b.id; ids.add(id);
+    let id = b.blockCode || ENTSOE_ID[b.id] || b.id; if (ids.has(id)) id = b.id; ids.add(id);
     units.push([id, ...ll(p.coordinates[0], p.coordinates[1]), z, fuel, name, r1(b.power)]);
     if (b.productionId) feeds[id] = [b.productionId, p.regionId];   // SMARD meters this block (published days late)
   }

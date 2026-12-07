@@ -8,6 +8,10 @@
 // information, not commercially, naming REE as the source with the date of the data, and without distorting it.
 // No imbalance prices: REE publishes them on ESIOS, whose API needs a token (it answers some calls without one, but that
 // is undocumented), and REData has none.
+// Output per station: ENTSO-E Transparency Platform (below).
+
+import fs from 'node:fs';
+import { hasToken, EIC, series, latest } from './entsoe.mjs';
 
 const LIVE = 'https://demanda.ree.es/WSvisionaMovilesPeninsulaRest/resources/demandaGeneracionPeninsula';
 const PRICES = 'https://apidatos.ree.es/es/datos/mercados/precios-mercados-tiempo-real';
@@ -104,7 +108,35 @@ export function figures(r) {
   return { demand: round(demand), gen, charge: round(charge), borders, netImport, internal: balearic ? [['_ES', '_ES53', -balearic + 0]] : [], notes };
 }
 
+// ---------- output per station: ENTSO-E Transparency Platform, 16.1.A (REE's own publication; reuse allowed with the source
+// named), generating units of 100 MW or more, published a day and a half or so after the event, so only past moments have it. geo.a73
+// (scripts/build_es.mjs) names the station for a unit whose EIC code is not itself a station's id. Not entsoe.units():
+// that adds a pumped-storage unit's consumption series to its output.
+let places = null;
+async function stationOutput(t, failed) {
+  const none = { units: {}, unitsAt: null };
+  if (!hasToken() || Date.now() - t < 6 * H) return none;
+  places ||= (g => ({ ids: new Set(g.units.map(u => u[0])), a73: g.a73 || {} }))(JSON.parse(fs.readFileSync(new URL('../data/geo-es.json', import.meta.url), 'utf8')));
+  const day = Math.floor(t / (24 * H)) * 24 * H, stamp = ms => new Date(ms).toISOString().replace(/[-:T]/g, '').slice(0, 12);
+  const got = series(`documentType=A73&processType=A16&in_Domain=${EIC._ES}&periodStart=${stamp(day)}&periodEnd=${stamp(day + 24 * H)}`, Date.now() - t > 6 * 24 * H ? 6 * H : H);
+  let timer, all;
+  try {   // a slow reply is left to finish behind: the client keeps it for the next request
+    all = await Promise.race([got, new Promise((_, no) => { timer = setTimeout(no, 15000, new Error('ENTSO-E unit output is slow')); })]);
+  } catch (e) { failed.push(e.message); got.catch(() => {}); return none; } finally { clearTimeout(timer); }
+  const units = {};
+  let unitsAt = null;
+  for (const s of all) {
+    const id = places.a73[s.unit] || s.unit, p = s.in && places.ids.has(id) ? latest(s.points, t) : null;   // no "in" side: consumption
+    if (!p || t - p[0] >= s.step) continue;
+    units[id] = (units[id] || 0) + Math.max(0, p[1]);
+    unitsAt = unitsAt === null ? p[0] : Math.min(unitsAt, p[0]);
+  }
+  for (const id in units) units[id] = Math.round(units[id]);
+  return { units, unitsAt };
+}
+
 async function build(asked) {
+  stationOutput(asked, []);   // started now, so that a slow ENTSO-E is not waited for twice over
   const failed = [], day = madrid(Math.min(asked, Date.now())).slice(0, 10);   // the feed refuses a day to come
   // prices are asked for beside the figures, so that a slow REE still answers within the page's 30 s
   const [rows, spot] = await Promise.all([dayRows(day), dayAhead(asked, failed)]);
@@ -117,15 +149,17 @@ async function build(asked) {
   if (!row) throw bad('no REE figures in the three hours before ' + iso(asked));
   const f = figures(row), prices = spot.filter(r => r[0] >= t - 50 * H && r[0] <= t + 26 * H);
   if (!prices.length) f.notes.push('No day-ahead price from REData for this time.');
+  const stations = await stationOutput(t, failed), metered = Object.keys(stations.units).length > 0;
+  if (metered) f.notes.push('Output per station is metered for units of 100 MW or more (ENTSO-E); smaller ones share what is left by capacity.');
   const reply = {
-    t, source: 'Red Eléctrica (REE): demanda.ree.es and REData',
+    t, source: 'Red Eléctrica (REE): demanda.ree.es and REData' + (metered ? '; ENTSO-E Transparency Platform' : ''),
     zones: { _ES: { demand: f.demand, gen: f.gen, charge: f.charge } },
     national: { demand: f.demand, gen: f.gen, netImport: f.netImport, co2: null },
     borders: f.borders,
     ...(f.internal.length ? { internal: f.internal } : {}),
     prices: prices.length ? { _ES: prices } : {},
     imbalances: {},
-    units: {}, unitsAt: null,
+    ...stations,
     notes: f.notes,
   };
   return { reply, partial: failed };

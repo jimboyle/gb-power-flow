@@ -79,7 +79,15 @@ const FIX = [[/^INESCO/i, 51.235, 4.335]];
 // counts waste as Biomass, so their capacity goes there too
 const WASTE = /Beveren Sleco|Intradel|Ipalle|Siomab|ISVAG/i;
 
-const FUEL = { 'Natural Gas': 'Gas', 'Nuclear': 'Nuclear', 'Water': 'Hydro', 'Wind Offshore': 'Wind', 'Wind Onshore': 'Wind', 'Solar': 'Solar', 'Biofuels': 'Biomass', 'Other Fossil Fuels': 'Oil', 'Energy Storage': 'Storage' };
+// EIC codes Elia's list does not lend, from ENTSO-E's per-unit output (16.1.A), matched on the unit name it gives, which is
+// the same as Elia's. server/be.mjs finds a station's metered output by this code.
+const ENTSOE_EIC = {
+  'Mermaid Offshore WP': '22W20200608B---3', 'Seastar Offshore WP': '22W20200608D---U', 'Northwester 2': '22W201909151---M',
+};
+// ENTSO-E meters the four Plate-Taille units as one, "PLATE-TAILLE T"; they are drawn as one station with its code
+const PLATE_TAILLE = '22WPLATEX150208N';
+
+const FUEL = { 'Natural Gas': 'Gas','Nuclear': 'Nuclear', 'Water': 'Hydro', 'Wind Offshore': 'Wind', 'Wind Onshore': 'Wind', 'Solar': 'Solar', 'Biofuels': 'Biomass', 'Other Fossil Fuels': 'Oil', 'Energy Storage': 'Storage' };
 const fuelOf = u => FUEL[u.fueltypepublication] || (WASTE.test(u.technicalunit) ? 'Biomass' : 'Other');
 
 const KEEP = new Set(['STEG', 'BESS', 'WKK', 'KSP', 'AMB', 'SCR', 'ICO', 'ISVAG', 'VPK', 'BASF', 'EDF', 'GTA', 'CCGT', 'ESS']);
@@ -116,7 +124,7 @@ async function main() {
   for (const u of list) {
     if (!(u.technicalpmax >= 10)) continue;
     const name = u.technicalunit, off = OFFSHORE[name], fix = FIX.find(f => f[0].test(name));
-    let eic = eics.get(norm(name));
+    let eic = ENTSOE_EIC[name] || eics.get(norm(name));
     const j = (eic && jrcByEic.get(eic)) || jrcByName.get(norm(name));
     if (!eic && j && norm(j.name_g) === name.toLowerCase().replace(/[^a-z0-9]/g, '')) eic = j.eic_g;   // only an exact unit match lends its code
     const hand = HAND.find(h => h[0].test(name));
@@ -130,6 +138,12 @@ async function main() {
     const row = [eic || `BE-${++n}`, ...ll(at[0], at[1]), '_BE', fuelOf(u), off ? off[0] : niceName(name), Math.round(u.technicalpmax * 10) / 10];
     if (off) row.push(...ll(off[3][0], off[3][1]), off[3][2]);
     units.push(row);
+  }
+  const plate = units.filter(u => /^Plate-Taille \d/.test(u[5]));
+  if (plate.length) {
+    const one = [PLATE_TAILLE, ...plate[0].slice(1)];
+    one[5] = 'Plate-Taille'; one[6] = Math.round(plate.reduce((s, u) => s + u[6], 0) * 10) / 10;
+    units.splice(units.indexOf(plate[0]), plate.length, one);
   }
   for (const name of Object.keys(OFFSHORE)) if (!list.some(u => u.technicalunit === name)) console.warn('offshore farm no longer in Elia\'s list:', name);
   if (new Set(units.map(u => u[0])).size !== units.length) throw new Error('duplicate station ids');

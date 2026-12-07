@@ -1,5 +1,5 @@
-// Checks Hungary's geo file and server figures against live MAVIR and HUPX data (docs/COUNTRY.md). No web server needed.
-//   node test/hu.mjs
+// Checks Hungary's geo file and server figures against live MAVIR, HUPX and ENTSO-E data (docs/COUNTRY.md). No web server needed.
+//   ENTSOE_PER_MIN=40 node test/hu.mjs
 // It takes about three minutes and makes about seven MAVIR requests, of the 60 an hour MAVIR allows. It pauses between
 // the moments it checks, since MAVIR also turns away quick bursts.
 import fs from 'node:fs';
@@ -67,6 +67,9 @@ async function run(label, t) {
     check(now && d.t - now[0] < QH, "prices reach the figures' time");
   }
   console.log(`  imbalance prices: ${d.imbalances._HU?.length ?? 'none'}`);
+  const ids = Object.keys(d.units);
+  console.log(`  metered stations: ${ids.length}${ids.length ? ` at ${new Date(d.unitsAt).toISOString().slice(0, 16)}Z: ` + ids.map(i => `${geo.units.find(u => u[0] === i)?.[5]} ${d.units[i]}`).join(', ') : ''}`);
+  for (const id of ids) { const u = geo.units.find(u => u[0] === id); check(u && d.units[id] <= u[6] * 1.3 + 20, `metered ${u?.[5] ?? id}: ${d.units[id]} MW against ${u?.[6]} MW`); }
   for (const n of d.notes) console.log('  note:', n);
   return d;
 }
@@ -77,7 +80,8 @@ a.catch(() => {}); b.catch(() => {});
 const live = await run('Live', null);
 if (live) check(Date.now() - live.t < 3 * H, 'live figures are recent');
 await pause();
-await run('30 hours ago', Date.now() - 30 * H);
+const past = await run('30 hours ago', Date.now() - 30 * H);
+if (past) check(Object.keys(past.units).length >= 15, 'metered stations for yesterday');
 await pause();
 try { await respond(Date.parse('2010-06-01T12:00:00Z')); check(false, 'a time with no data should throw'); }
 catch (e) { console.log(`\nA time with no data: ${e.code} ${e.message}`); check(e.code === 502 && e.message.startsWith('no MAVIR'), 'no data gives 502, and not because MAVIR refused'); }

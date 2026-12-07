@@ -4,16 +4,18 @@
 //                             tikls AS" and that the information is for informational and educational purposes only.
 //     live    ajax/charts/energosystem (state of the system now) and ajax/charts/imports-exports (EE, LT, RU now)
 //     past    ajax/charts/consumptions-daily and generations-daily: a day at a time, hourly (10-minute for today)
-//   Day-ahead prices          Elering, the Estonian operator (dashboard.elering.ee; no licence statement found)
+//   Day-ahead prices,         ENTSO-E Transparency Platform (12.1.D and 16.1.A), through server/entsoe.mjs; reuse allowed
+//   per-station output        with the source named. Per-station output comes about half a day late: past times only.
 //   Imbalance prices          Baltic Transparency Dashboard, run by Elering, AST and Litgrid
 //                             (api-baltic.transparency-dashboard.eu; licence not checked)
 // AST also has ajax/charts/production and consumption (?countryCode=LV). They are not used: they are hourly, were more
 // than an hour behind when compared, and the daily series above are fresher.
 // AST publishes no history of the flow on each border, so a past reply has the net exchange but no borders.
 import https from 'node:https';
+import fs from 'node:fs';
+import { dayAhead as entsoePrices, series, latest, EIC } from './entsoe.mjs';
 
 const AST = 'https://www.ast.lv/en/ajax/charts';
-const ELERING = 'https://dashboard.elering.ee/api/nps/price';
 const BALTIC = 'https://api-baltic.transparency-dashboard.eu/api/v1/export';
 const NEIGHBOURS = [['estonia', '_EE', true], ['lithuania', '_LT', true], ['russia', 'RU', false]];   // [AST's name, to, required]
 const MIN = 60000, TEN = 10 * MIN, QH = 15 * MIN, H = 60 * MIN;
@@ -138,9 +140,47 @@ function table(ttl, load) {
 }
 // Day-ahead, Latvia, €/MWh, around the time `at`
 async function dayAheadAround(at) {
-  const j = await get(`${ELERING}?start=${iso(at - 54 * H)}&end=${iso(at + 28 * H)}`);
-  if (!j?.data?.lv?.length) throw new Error('Elering gave no Latvian day-ahead prices');
-  return j.data.lv.filter(r => Number.isFinite(r.price)).map(r => [r.timestamp * 1000, r.price]);
+  const rows = await soon(entsoePrices(EIC._LV, at - 54 * H, at + 28 * H));
+  if (!rows.length) throw new Error('ENTSO-E gave no Latvian day-ahead prices');
+  return rows;
+}
+// ---------- per-station output: ENTSO-E Transparency Platform, 16.1.A (document A73), generating units of 100 MW and over.
+// Pļaviņas is left out: ENTSO-E has only one of its generators (92 of 894 MW).
+// Station name in data/geo-lv.json -> the EICs of its generating units, matched by the unit names ENTSO-E gives.
+export const UNITS = {
+  'Riga TEC-2, block 1': ['43W-RTEC-2-GG1-B', '43W-RTEC-2-TG1-K'],   // "Block-1, Gas Turbine, RTEC2" and its steam turbine
+  'Riga TEC-2, block 2': ['43W-RTEC-2-GG2-8', '43W-RTEC-2-TG2-H'],
+};
+let ids = null;
+const idOf = name => (ids ||= Object.fromEntries(JSON.parse(fs.readFileSync(new URL('../data/geo-lv.json', import.meta.url), 'utf8')).units.map(u => [u[5], u[0]])))[name];
+// series() is read directly: entsoe.units() also takes in the consumption series (pumping), at the same times as output.
+// A station counts only when every one of its units has a figure in the two hours up to t.
+async function metered(t) {
+  const day = 864e5, stamp = ms => new Date(ms).toISOString().replace(/[-:T]/g, '').slice(0, 12);
+  const none = { units: {}, unitsAt: null };
+  if (t > Date.now() - 6 * 36e5) return none;   // published the day after
+  const days = [...new Set([t - 2 * 36e5, t].map(x => Math.floor(x / day) * day))];
+  const all = (await Promise.all(days.map(d => series(`documentType=A73&processType=A16&in_Domain=${EIC._LV}&periodStart=${stamp(d)}&periodEnd=${stamp(d + day)}`,
+    d + day < Date.now() - 6 * 36e5 ? 6 * 36e5 : 5 * 60000)))).flat();
+  const now = new Map();   // unit EIC -> [start, MW]
+  for (const s of all) {
+    if (!s.unit || !s.in) continue;
+    const p = latest(s.points, t);
+    if (p && t - p[0] < 2 * 36e5 && !(now.get(s.unit)?.[0] > p[0])) now.set(s.unit, p);
+  }
+  for (const [name, eics] of Object.entries(UNITS)) {
+    const id = idOf(name);
+    if (!id || !eics.every(e => now.has(e))) continue;
+    none.units[id] = Math.round(eics.reduce((s, e) => s + now.get(e)[1], 0));
+    none.unitsAt = Math.max(none.unitsAt ?? 0, ...eics.map(e => now.get(e)[0]));
+  }
+  return none;
+}
+// ENTSO-E can take over 10 s, or queue behind other countries' requests: wait at most 18 s, inside the page's 30 s. A late
+// fetch still lands in the client's cache for the next reply.
+function soon(p) {
+  let timer;
+  return Promise.race([p, new Promise((_, no) => { timer = setTimeout(no, 18000, new Error('ENTSO-E took over 18 s')); })]).finally(() => clearTimeout(timer));
 }
 // Imbalance price by quarter-hour: the final figure where there is one, else the preliminary. Latvia has a single price,
 // the same whether a party is long or short.
@@ -156,7 +196,7 @@ const dayAhead = table(20 * MIN, () => dayAheadAround(Date.now()));
 const imbalance = table(5 * MIN, () => imbalanceAround(Date.now()));
 
 // ---------- one reply, from a reading of AST's figures: the live snapshot (with borders) or a moment of a day's series
-function build(r, price, imb, failed) {
+function build(r, price, imb, failed, station = { units: {}, unitsAt: null }) {
   const t = Math.floor(r.at / QH) * QH;
   // AST's total can be more than its four types add to. The remainder is real output under no type, so it goes in Other.
   const rest = r.total - (r.hydro + r.thermal + r.wind + r.small);
@@ -183,7 +223,9 @@ function build(r, price, imb, failed) {
     + (netImport === null ? '.' : `, against AST's net exchange of ${Math.abs(netImport)} MW ${netImport > 0 ? 'import' : 'export'} over all borders together.`));
   const gap = made - demand + (netImport ?? demand - made);
   if (Math.abs(gap) > 0.05 * demand) notes.push(`AST's figures do not balance: production less consumption plus net import is ${gap} MW (${(100 * gap / demand).toFixed(1)}% of demand).`);
-  if (!price.length) notes.push('Day-ahead prices could not be fetched from Elering.');
+  if (!price.length) notes.push('Day-ahead prices could not be fetched from ENTSO-E.');
+  notes.push(station.unitsAt ? `Riga TEC-2's two blocks are their units' metered output (ENTSO-E) for ${clock(station.unitsAt)}; other stations share AST's totals by capacity.`
+    : 'ENTSO-E publishes per-station output about half a day late, so none is shown for this time.');
   if (!imb.length) notes.push('Imbalance prices could not be fetched from the Baltic Transparency Dashboard.');
 
   const within = (rows, ahead) => rows.filter(p => p[0] >= t - 50 * H && p[0] <= t + ahead).sort((a, b) => a[0] - b[0]);
@@ -192,13 +234,13 @@ function build(r, price, imb, failed) {
   return {
     partial: failed.length > 0,
     reply: {
-      t, source: 'AST; Elering; Baltic Transparency Dashboard',
+      t, source: 'AST; ENTSO-E Transparency Platform; Baltic Transparency Dashboard',
       zones: { _LV: { demand, gen, charge: 0 } },
       national: { demand, gen, netImport, co2: null },
       borders,
       prices: prices.length ? { _LV: prices } : {},
       imbalances: imbalances.length ? { _LV: imbalances } : {},
-      units: {}, unitsAt: null, notes,
+      ...station, notes,
     },
   };
 }
@@ -217,8 +259,9 @@ async function history(at) {
   if (!r) throw new Error('AST has no complete Latvian figures in the three hours before ' + iso(at));
   const failed = [];
   const optional = p => p.catch(e => { failed.push(e.message); return []; });
-  const [price, imb] = await Promise.all([optional(dayAheadAround(r.at)), optional(imbalanceAround(r.at))]);
-  return build(r, price, imb, failed);
+  const [price, imb, station] = await Promise.all([optional(dayAheadAround(r.at)), optional(imbalanceAround(r.at)),
+    soon(metered(Math.floor(r.at / QH) * QH)).catch(e => { failed.push(e.message); })]);
+  return build(r, price, imb, failed, station);
 }
 
 // ---------- the live reply cache: 4 minutes (1 if a price table failed); concurrent callers share one fetch; failures not kept

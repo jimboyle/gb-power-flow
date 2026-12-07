@@ -32,8 +32,10 @@ it in `entsoe.key` at the repository root (git-ignored) or set `ENTSOE_TOKEN`. I
 
 ## Europe (branch `europe`)
 
-France, Belgium, Denmark and Norway are on the same map, each from its own grid operator only (no aggregators):
-RTE (France, with 171 large units metered hourly), Elia (Belgium), Energinet (Denmark) and Statnett, Elhub and NVE (Norway).
+29 countries (78 zones) are on the same map, each from its grid operator, market operator or ENTSO-E only (no
+aggregators). Italy, Bulgaria, Cyprus and Malta run wholly on ENTSO-E; most others use their TSO for live figures and
+ENTSO-E for prices, per-station output and history where the TSO has none. Every ENTSO-E call goes through
+`server/entsoe.mjs`, which keeps the whole process under ENTSO-E's rate limit.
 The map is drawn on a Lambert azimuthal equal-area projection centred on 52°N 2°E (`scripts/eu_proj.mjs`), so Britain
 leans about 3°. Adding a country is three files and no shared edits: see `docs/COUNTRY.md`. Borders between countries are
 resolved once per pair in `src/countries.js` (metered beats scheduled); Britain's links stay with Elexon.
@@ -42,9 +44,11 @@ Rebuild order: `build_geo.py`, `build_ie.py`, `node scripts/reproject_eu.mjs`, `
 `node scripts/build_<cc>.mjs` for each country, then `python3 scripts/assemble.py`. Each country's `node test/<cc>.mjs`
 checks its server module against live data. The deploy commands above ship every country module and its data.
 
-Known limits: Norway has no history (Statnett publishes zone flows only as a snapshot), Belgium's published figures do not
-balance (the gap is shown as Other), Energinet allows about one call a minute (Denmark's module also fetches Norway's NO2
-prices), and output per station outside France is estimated until an ENTSO-E key is added.
+Known limits: ENTSO-E answers in 10–20 s a request, so after a restart the slowest countries (Italy, Austria) take a minute
+or two to warm up, and a past time not yet cached can outlast the page's 30 s timeout (a retry gets it). Per-station output
+from ENTSO-E is 13 h to 5 days late, so it shows only for past times, except in France, Poland, Hungary and Estonia.
+Belgium's published figures do not balance (the gap is shown as Other). Energinet allows about one call a minute
+(Denmark's module also fetches Norway's NO2 prices). Malta publishes only its cable flow.
 
 ## Ireland
 

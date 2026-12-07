@@ -8,7 +8,13 @@
 // The API answers with an empty 200 to a request carrying a foreign Origin header (Node's fetch sends none), and allows
 // about one call per dataset per update interval (429 otherwise). So each dataset is held here as one table covering
 // every moment the map can ask for, and only its recent end is fetched again.
+// Output per station: ENTSO-E Transparency Platform (below).
 
+import fs from 'node:fs';
+import { hasToken, series, latest } from './entsoe.mjs';
+
+// ENTSO-E files Denmark's generating units under the control area, not under DK1 and DK2
+const DK_CONTROL_AREA = '10Y1001A1001A796';
 const EDS = 'https://api.energidataservice.dk/dataset/';
 const MIN = 60000, QH = 15 * MIN, HOUR = 60 * MIN, DAY = 24 * HOUR;
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -94,6 +100,33 @@ function fuelShares(rows, area, t) {
   return null;
 }
 
+// ---------- output per station: ENTSO-E Transparency Platform, 16.1.A (Energinet's own publication; reuse allowed with the source
+// named), generating units of 100 MW or more, published about a day after the event, so only past moments have it. geo.a73
+// (scripts/build_dk.mjs) names the station for a unit whose EIC code is not itself a station's id. Not entsoe.units():
+// that adds a pumped-storage unit's consumption series to its output.
+let places = null;
+async function stationOutput(t, failed) {
+  const none = { units: {}, unitsAt: null };
+  if (!hasToken() || Date.now() - t < 6 * HOUR) return none;
+  places ||= (g => ({ ids: new Set(g.units.map(u => u[0])), a73: g.a73 || {} }))(JSON.parse(fs.readFileSync(new URL('../data/geo-dk.json', import.meta.url), 'utf8')));
+  const day = Math.floor(t / (24 * HOUR)) * 24 * HOUR, stamp = ms => new Date(ms).toISOString().replace(/[-:T]/g, '').slice(0, 12);
+  const got = series(`documentType=A73&processType=A16&in_Domain=${DK_CONTROL_AREA}&periodStart=${stamp(day)}&periodEnd=${stamp(day + 24 * HOUR)}`, Date.now() - t > 6 * 24 * HOUR ? 6 * HOUR : HOUR);
+  let timer, all;
+  try {   // a slow reply is left to finish behind: the client keeps it for the next request
+    all = await Promise.race([got, new Promise((_, no) => { timer = setTimeout(no, 15000, new Error('ENTSO-E unit output is slow')); })]);
+  } catch (e) { failed.push(e.message); got.catch(() => {}); return none; } finally { clearTimeout(timer); }
+  const units = {};
+  let unitsAt = null;
+  for (const s of all) {
+    const id = places.a73[s.unit] || s.unit, p = s.in && places.ids.has(id) ? latest(s.points, t) : null;   // no "in" side: consumption
+    if (!p || t - p[0] >= s.step) continue;
+    units[id] = (units[id] || 0) + Math.max(0, p[1]);
+    unitsAt = unitsAt === null ? p[0] : Math.min(unitsAt, p[0]);
+  }
+  for (const id in units) units[id] = Math.round(units[id]);
+  return { units, unitsAt };
+}
+
 async function denmark(want) {
   const now = Date.now(), t0 = want ?? now, base = Math.floor(t0 / QH) * QH;
   const five = await load('five', base - 3 * HOUR);
@@ -141,14 +174,18 @@ async function denmark(want) {
   if (noSplit) notes.push('No hourly fuel mix is available for part of Denmark, so power station output there is shown as Other.');
   notes.push(`Viking Link: DK1 ${viking >= 0 ? 'imported' : 'exported'} ${Math.round(Math.abs(viking))} MW ${viking >= 0 ? 'from' : 'to'} Britain. It counts in DK1's demand but not in Denmark's net import or borders here, as the map takes that cable from Elexon.`);
 
+  const failed = [], stations = await stationOutput(q.t, failed), metered = Object.keys(stations.units).length > 0;
+  if (failed.length) { console.warn('dk:', failed[0]); partial = true; }
+  if (metered) notes.push('Output per station is metered for units of 100 MW or more (ENTSO-E); smaller ones share what is left by capacity.');
+
   const reply = {
-    t: q.t, source: 'Energinet (www.energidataservice.dk), CC BY 4.0', zones,
+    t: q.t, source: 'Energinet (www.energidataservice.dk), CC BY 4.0' + (metered ? '; ENTSO-E Transparency Platform' : ''), zones,
     national: { demand: r1(natDemand), gen: natGen, netImport, co2: co2.length ? Math.round(co2.reduce((s, v) => s + v, 0) / co2.length) : null },
     borders,
     internal: [['_DK1', '_DK2', r1(dk2.ExchangeGreatBelt)]],   // Great Belt link
     prices: series(daRows, 'DayAheadPriceEUR', (t, p) => [t, p]),
     imbalances: series(imbRows, 'ImbalancePriceEUR', (t, p) => [t, p, p]),
-    units: {}, unitsAt: null, notes,   // Energinet publishes no output per station without a key
+    ...stations, notes,
   };
   return { reply, partial };
 }

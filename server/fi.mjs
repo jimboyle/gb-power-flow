@@ -8,7 +8,11 @@
 //   Fingrid's documented open data API needs a key and is not used. Statnett's flow feed is never used for a past time.
 // Prices       imbalance prices from eSett, the Nordic imbalance settlement company (api.opendata.esett.com, EXP14; free
 //              without a key; the research notes give its licence as CC0, not confirmed on eSett's own pages).
-//              No day-ahead price: the only keyless ones are Nord Pool's, whose licence forbids republishing.
+//              Day-ahead price and per-station output: ENTSO-E Transparency Platform (12.1.D, 16.1.A), through
+//              server/entsoe.mjs; reuse allowed with the source named.
+
+import fs from 'node:fs';
+import { dayAhead, series, latest, EIC } from './entsoe.mjs';
 
 const STATNETT = 'https://driftsdata.statnett.no/restapi';
 const FINGRID = 'https://www.fingrid.fi/api/graph';
@@ -83,12 +87,80 @@ async function imbalances(t) {
   return rows && rows.filter(r => r[0] >= t - 50 * HOUR && r[0] <= t + 26 * HOUR).sort((a, b) => a[0] - b[0]);
 }
 
+// ---------- per-station output: ENTSO-E Transparency Platform, 16.1.A (document A73), generating units of 100 MW and over,
+// published five days after the day, so only past times that old have it.
+// Not matched: Hanasaari and Salmisaari (closed, not on the map) and Suomenoja's gas turbine (a small part of that station).
+// Station name in data/geo-fi.json -> the EICs of its generating units, matched by the unit names ENTSO-E gives (and JRC's
+// list of unit EICs by station).
+export const UNITS = {
+  'Olkiluoto 1': ['44W-T-YV-100005U'],
+  'Olkiluoto 2': ['44W-T-YV-100006S'],
+  'Olkiluoto 3': ['44W-T-YV-100007Q'],
+  'Loviisa 1': ['44W-T-YV-1000003', '44W-T-YV-1000011'],
+  'Loviisa 2': ['44W-T-YV-100003Y', '44W-T-YV-100004W'],
+  'Vuosaari (gas CHP)': ['44W-T-YT-1000182', '44W-T-YT-1000190', '44W-T-YT-100020F'],
+  'Meri-Pori (coal)': ['44W-T-LV-100005C'],
+  'Alholmens Kraft, Pietarsaari (peat and wood CHP)': ['44W-T-YT-100021D'],
+  'Äänekoski mill (black liquor CHP)': ['44W-00000000010U'],
+  'Vaskiluoto (coal CHP)': ['44W-T-YT-1000174', '44W-T-LV-1000078'],
+  'Kemi mill (black liquor CHP)': ['44W-00000000045B'],
+  'Keljonlahti (peat CHP)': ['44W-T-YT-1000239'],
+  'Naantali (wood CHP)': ['44W-00000000009F'],
+  'Kaukas mill, Lappeenranta (wood CHP)': ['44W-T-YT-100022B'],
+  'Seinäjoki (peat CHP)': ['44W-T-YT-100011G'],
+  'Toppila, Oulu (peat CHP)': ['44W-T-YT-1000166'],
+  'Raahe steelworks (blast furnace gas CHP)': ['44W-00000000016I'],
+  'Kymijärvi, Lahti (coal and waste-gas CHP)': ['44W-T-YT-1000247'],
+  'Forssa reserve turbines': ['44W-T-KT-100000D', '44W-T-KT-100001B'],
+};
+let ids = null;
+const idOf = name => (ids ||= Object.fromEntries(JSON.parse(fs.readFileSync(new URL('../data/geo-fi.json', import.meta.url), 'utf8')).units.map(u => [u[5], u[0]])))[name];
+// series() is read directly: entsoe.units() also takes in the consumption series (pumping), at the same times as output.
+// A station counts only when every one of its units has a figure in the two hours up to t.
+async function metered(t) {
+  const day = 864e5, stamp = ms => new Date(ms).toISOString().replace(/[-:T]/g, '').slice(0, 12);
+  const out = { units: {}, unitsAt: null };
+  if (t > Date.now() - 4 * day) return out;
+  const days = [...new Set([t - 2 * 36e5, t].map(x => Math.floor(x / day) * day))];
+  const all = (await Promise.all(days.map(d => series(`documentType=A73&processType=A16&in_Domain=${EIC._FI}&periodStart=${stamp(d)}&periodEnd=${stamp(d + day)}`, 6 * 36e5)))).flat();
+  const now = new Map();   // unit EIC -> [start, MW]
+  for (const s of all) {
+    if (!s.unit || !s.in) continue;
+    const p = latest(s.points, t);
+    if (p && t - p[0] < 2 * 36e5 && !(now.get(s.unit)?.[0] > p[0])) now.set(s.unit, p);
+  }
+  for (const [name, eics] of Object.entries(UNITS)) {
+    const id = idOf(name);
+    if (!id || !eics.every(e => now.has(e))) continue;
+    out.units[id] = Math.round(eics.reduce((s, e) => s + now.get(e)[1], 0));
+    out.unitsAt = Math.max(out.unitsAt ?? 0, ...eics.map(e => now.get(e)[0]));
+  }
+  return out;
+}
+// ENTSO-E can take over 10 s, or queue behind other countries' requests: wait at most 18 s, inside the page's 30 s. A late
+// fetch still lands in the client's cache for the next reply.
+function soon(p) {
+  let timer;
+  return Promise.race([p, new Promise((_, no) => { timer = setTimeout(no, 18000, new Error('ENTSO-E took over 18 s')); })]).finally(() => clearTimeout(timer));
+}
+
+// Day-ahead price (fetched around `asked`) and station output (for the reply's own time), neither of which may fail a reply
+function extras(asked) {
+  let partial = false;
+  const miss = (what, v) => e => { partial = true; console.warn(`fi: ${what}:`, e.message); return v; };
+  const price = soon(dayAhead(EIC._FI, asked - 53 * HOUR, asked + 26 * HOUR)).catch(miss('day-ahead prices', []));
+  return async t => ({
+    prices: (await price).filter(r => r[0] >= t - 50 * HOUR && r[0] <= t + 26 * HOUR),
+    station: await soon(metered(t)).catch(miss('station output', { units: {}, unitsAt: null })),
+    partial: () => partial,
+  });
+}
+
 // ---------- the parts of a reply that live and past share
 const STANDING = [
   'No flow to or from Russia is published (trade stopped in May 2022); its line is shown without one.',
-  'No day-ahead price: no keyless source may be republished.',
 ];
-function reply(t, source, zone, netImport, into, prices, notes) {
+function reply(t, source, zone, netImport, into, imb, { prices, station }, notes) {
   const { demand, gen } = zone;
   const gap = Math.round(sum(Object.values(gen)) - demand + netImport);
   if (Math.abs(gap) > 0.05 * demand) notes.push(`These figures do not balance: production + net import − consumption = ${gap} MW (${(100 * gap / demand).toFixed(1)}% of consumption).`);
@@ -97,13 +169,15 @@ function reply(t, source, zone, netImport, into, prices, notes) {
     zones: { _FI: zone },
     national: { demand, gen, netImport, co2: null },
     borders: Object.entries(into).map(([to, mw]) => ({ zone: '_FI', to, mw, kind: 'metered' })),
-    prices: {}, imbalances: prices?.length ? { _FI: prices } : {},
-    units: {}, unitsAt: null, notes: [...notes, ...STANDING],
+    prices: prices.length ? { _FI: prices } : {}, imbalances: imb?.length ? { _FI: imb } : {},
+    ...station, notes: [...notes, station.unitsAt ? `Nuclear and the large thermal stations are their units' metered output (ENTSO-E) at ${clock(station.unitsAt)} Finnish time.`
+      : 'ENTSO-E publishes per-station output five days late, so none is shown for this time.', ...(prices.length ? [] : ['No day-ahead price from ENTSO-E for this time.']), ...STANDING],
   };
 }
 const rounded = o => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, Math.round(v)]));
 
 async function liveFigures() {
+  const more = extras(Date.now());
   const [flow, nat] = await Promise.all([snapshot(), overview()]);
   const t = flow.t;
   if (Math.abs(t - nat.t) > 3 * HOUR) throw new Error('Statnett national figures are more than three hours old');
@@ -113,10 +187,10 @@ async function liveFigures() {
   const notes = [
     `Flows are Statnett's snapshot at ${clock(t)} Finnish time. Consumption and production are Statnett's latest national figures, for ${clock(nat.t)}; Statnett says they are partly estimated.`,
     ...(nat.netImport != null ? [`Statnett's net import at the time of its national figures was ${nat.netImport} MW; the flows shown add up to ${netImport} MW.`] : []),
-    `Other is all thermal output (combined heat and power and condensing plant, whatever the fuel: ${nat.thermal} MW) plus ${nat.other} MW not specified. Statnett gives no solar figure. Thermal plants on the map share Other by capacity; none is metered.`,
+    `Other is all thermal output (combined heat and power and condensing plant, whatever the fuel: ${nat.thermal} MW) plus ${nat.other} MW not specified. Statnett gives no solar figure. Thermal plants on the map share Other by capacity.`,
   ];
-  const prices = await imbalances(t);
-  return { ...reply(t, 'Statnett; eSett', zone, netImport, into, prices, notes), partial: !prices };
+  const [imb, x] = await Promise.all([imbalances(t), more(t)]);
+  return { ...reply(t, 'Statnett; eSett; ENTSO-E Transparency Platform', zone, netImport, into, imb, x, notes), partial: !imb || x.partial() };
 }
 
 // ---------- past: Fingrid's website feeds
@@ -165,6 +239,7 @@ const NEEDED = ['Consumption', 'NuclearPower', 'HydroPower', 'WindPower', 'Cogen
 
 async function pastFigures(asked) {
   const last = Math.floor(asked / QUARTER) * QUARTER, from = last - 3 * HOUR, to = last + QUARTER;
+  const more = extras(last);
   const [system, flows] = await Promise.all([fingridSystem(from, to), fingridFlows(from, to), imbalances(last)]);   // prices fetched alongside, to save time
   let t = last;
   // a quarter-hour counts when all four flows are there and all five of its 3-minute readings
@@ -181,8 +256,8 @@ async function pastFigures(asked) {
     'Past figures are quarter-hour averages from the undocumented feeds behind Fingrid\'s website (no licence stated).',
     'Solar is Fingrid\'s estimate. Other is combined heat and power (district heating and industry) plus other and peak plant; thermal plants on the map share it by capacity. The feed shows battery discharge (Storage) but no charging.',
   ];
-  const prices = await imbalances(t);
-  return { ...reply(t, 'Fingrid (website feed); eSett', zone, sum(Object.values(into)), into, prices, notes), partial: !prices };
+  const [imb, x] = await Promise.all([imbalances(t), more(t)]);
+  return { ...reply(t, 'Fingrid (website feed); eSett; ENTSO-E Transparency Platform', zone, sum(Object.values(into)), into, imb, x, notes), partial: !imb || x.partial() };
 }
 
 // ---------- the reply cache: live 4 minutes, past moments 6 hours; concurrent callers share one fetch; failures not kept
@@ -196,7 +271,7 @@ function cached(key, ttl, build) {
     const entry = e = { at: now, ttl };
     cache.set(key, e);
     e.p = build().then(({ partial, ...v }) => {
-      if (partial) entry.ttl = 60000;   // imbalance prices failed: ask again in a minute
+      if (partial) entry.ttl = 60000;   // prices or station output failed: ask again in a minute
       return v;
     }, err => { if (cache.get(key) === entry) cache.delete(key); throw fail(err.message); });
   }

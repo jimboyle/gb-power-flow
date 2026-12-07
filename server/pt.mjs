@@ -1,17 +1,22 @@
 // Portugal's live figures (docs/COUNTRY.md), served at /api/pt. One zone, _PT: mainland Portugal.
-// Source: REN (Redes Energéticas Nacionais), the Portuguese transmission system operator, REN Data Hub, keyless.
-//   Generation, consumption and storage  datahub.ren.pt/service/Electricity/ProductionBreakdown/1354 (the feed of the
-//                                        Data Hub's own daily-balance chart), 15 minutes, about 20 to 40 minutes behind
-//   Imports and exports                  datahub.ren.pt/service/Electricity/ImportBalance/1395, likewise
-//   Day-ahead prices                     servicebus.ren.pt/datahubapi/electricity/ElectricityMarketPricesDaily (REN's
-//                                        documented API), the Portuguese price of the Iberian market, published a day ahead
-// Licence: REN states no open-data licence. The terms on www.ren.pt reserve its content and databases and require REN's
-// permission to reuse them. Ask REN before publishing these figures.
-// Imbalance prices are not shown: REN's market site reads them from a service that requires an API key.
-// Both chart feeds hold past days, so past times work.
+// Sources:
+//   Generation, consumption and storage  REN (Redes Energéticas Nacionais), the transmission system operator, REN Data Hub,
+//                                        keyless: datahub.ren.pt/service/Electricity/ProductionBreakdown/1354 (the feed of
+//                                        the Data Hub's own daily-balance chart), 15 minutes, about 20 to 40 minutes behind.
+//                                        REN states no open-data licence: the terms on www.ren.pt reserve its content and
+//                                        databases and require REN's permission to reuse them. ASK REN BEFORE PUBLISHING.
+//                                        Kept for now because REN's same figures on ENTSO-E are hourly and were 110 to 125
+//                                        minutes behind (December 2026), well over an hour worse.
+//   Border flow with Spain               ENTSO-E Transparency Platform, 12.1.G physical flows (server/entsoe.mjs)
+//   Day-ahead prices                     ENTSO-E, 12.1.D: the Portuguese price of the Iberian market
+//   Output per station                   ENTSO-E, 16.1.A (below)
+// ENTSO-E's data are REN's and the market's own publications; its terms allow reuse with the source named.
+// Imbalance prices are not shown.
+// REN's chart feed holds past days, so past times work.
+import fs from 'node:fs';
+import { hasToken, EIC, series, latest, flow, dayAhead as entsoePrices } from './entsoe.mjs';
 
 const CHART = 'https://datahub.ren.pt/service/Electricity/';
-const PRICES = 'https://servicebus.ren.pt/datahubapi/electricity/ElectricityMarketPricesDaily';
 const QH = 900000, H = 3600000;
 // REN's series -> the map's fuels. "Consumption", "Consumption + Storage" and "Import Balance" are not generation.
 const FUELS = { 'Hydro': 'Hydro', 'Wind': 'Wind', 'Solar': 'Solar', 'Natural Gas': 'Gas', 'Biomass': 'Biomass', 'Coal': 'Coal', 'Other Thermal': 'Other', 'Wave': 'Other', 'Battery Injection': 'Storage' };
@@ -23,10 +28,9 @@ const round = v => Math.round(v);
 const nap = ms => new Promise(r => setTimeout(r, ms));
 const bad = msg => Object.assign(new Error(msg), { code: 502 });
 
-// ---------- days and clock times. REN's chart days are Portuguese days; hourly prices before October 2025 are Iberian
-// market (Spanish) days.
+// ---------- days and clock times. REN's chart days are Portuguese days.
 const clockIn = zone => new Intl.DateTimeFormat('sv-SE', { timeZone: zone, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
-const LISBON = clockIn('Europe/Lisbon'), MADRID = clockIn('Europe/Madrid');
+const LISBON = clockIn('Europe/Lisbon');
 const dayOf = (fmt, ms) => fmt.format(new Date(ms)).slice(0, 10);
 function midnight(fmt, day) {   // the moment a local day starts
   const utc = Date.parse(day + 'T00:00:00Z'), probe = utc - 2 * H;
@@ -44,7 +48,7 @@ async function request(url, options = {}) {   // one retry. REN's "no data for t
   for (let i = 0; ; i++) {
     try {
       const r = await fetch(url, { ...options, headers: { Accept: 'application/json', 'User-Agent': 'power-flow map' }, signal: AbortSignal.timeout(12000) });
-      // the chart feeds say so with a 400, the documented API with a 404
+      // the chart feed says so with a 400 or a 404
       if (!r.ok) {
         if ((r.status === 400 || r.status === 404) && /no data/i.test(await r.text())) return EMPTY;
         throw new Error('HTTP ' + r.status);
@@ -74,79 +78,95 @@ async function chartDay(feed, day, needed) {
   return out;
 }
 
-// ---------- day-ahead prices, one Portuguese day at a time. A complete day is kept 6 hours, an incomplete one 15 minutes.
-const priceDays = new Map();
-function priceDay(day) {
-  let e = priceDays.get(day);
-  if (e && Date.now() - e.at < e.ttl) return e.p;
-  e = { at: Date.now(), ttl: 15 * 60000 };
-  const entry = e;
-  e.p = request(`${PRICES}?culture=en-US&date=${day}`).then(j => {   // empty when not yet published
-    const data = j.series.find(s => s.name === 'PT')?.data, labels = j.xAxis.categories;
-    if (!data?.length) return [];
-    const half = data.length / 2;
-    let rows;
-    if (data.length <= 50 && Number.isInteger(half) && labels[0] === '01:00' && data.slice(0, half).every((v, i) => v === data[half + i])) {
-      // hourly days (before October 2025): REN lists the market day's hours twice over
-      rows = data.slice(0, half).map((v, i) => [midnight(MADRID, day) + i * H, v]);
-      entry.ttl = 6 * H;
-    } else if (labels[0] === '00:00') {
-      const start = midnight(LISBON, day);
-      rows = data.map((v, i) => [start + i * QH, v]);
-      if (rows.length >= (midnight(LISBON, nextDay(day)) - start) / QH) entry.ttl = 6 * H;
-    } else throw new Error(`REN's day-ahead prices for ${day} are not laid out as expected`);
-    return rows.filter(r => num(r[1]) !== null);
-  }).catch(err => { if (priceDays.get(day) === entry) priceDays.delete(day); throw err; });
-  priceDays.set(day, e);
-  if (priceDays.size > 200) priceDays.delete(priceDays.keys().next().value);
-  return e.p;
+// ---------- from ENTSO-E: the flow with Spain (+ into Portugal) and the day-ahead price
+async function spanishFlow(base, failed) {
+  const from = base - 3 * H, to = base + QH;
+  try {
+    const [into, out] = await Promise.all([flow(EIC._ES, EIC._PT, from, to), flow(EIC._PT, EIC._ES, from, to)]);
+    const back = new Map(out), rows = into.filter(r => back.has(r[0])).map(r => [r[0], r[1] - back.get(r[0])]);
+    // 15-minute figures now, hourly in earlier years: a value stands for one period of the series' own length
+    const step = rows.length > 1 ? Math.min(...rows.slice(1).map((r, i) => r[0] - rows[i][0])) : H;
+    return k => { const p = latest(rows, k); return p && k - p[0] < step ? p[1] : null; };
+  } catch (e) { failed.push(e.message); return () => null; }
 }
 async function dayAhead(t, failed) {
-  const got = await Promise.all(daysBetween(t - 50 * H, t + 26 * H).map(d => priceDay(d).catch(e => { failed.push(e.message); return []; })));
-  const rows = new Map(got.flat());
-  return [...rows].filter(r => r[0] >= t - 50 * H && r[0] <= t + 26 * H).sort((a, b) => a[0] - b[0]);
+  // wide enough for any moment up to three hours before the one given
+  try { return await entsoePrices(EIC._PT, t - 53 * H, t + 26 * H); }
+  catch (e) { failed.push(e.message); return []; }
+}
+
+// ---------- output per station: ENTSO-E Transparency Platform, 16.1.A (REN's own publication; reuse allowed with the source
+// named), generating units of 100 MW or more, published two to four days after the event, so only past moments have it. geo.a73
+// (scripts/build_pt.mjs) names the station for a unit whose EIC code is not itself a station's id. Not entsoe.units():
+// that adds a pumped-storage unit's consumption series to its output.
+let places = null;
+async function stationOutput(t, failed) {
+  const none = { units: {}, unitsAt: null };
+  if (!hasToken() || Date.now() - t < 6 * H) return none;
+  places ||= (g => ({ ids: new Set(g.units.map(u => u[0])), a73: g.a73 || {} }))(JSON.parse(fs.readFileSync(new URL('../data/geo-pt.json', import.meta.url), 'utf8')));
+  const day = Math.floor(t / (24 * H)) * 24 * H, stamp = ms => new Date(ms).toISOString().replace(/[-:T]/g, '').slice(0, 12);
+  const got = series(`documentType=A73&processType=A16&in_Domain=${EIC._PT}&periodStart=${stamp(day)}&periodEnd=${stamp(day + 24 * H)}`, Date.now() - t > 6 * 24 * H ? 6 * H : H);
+  let timer, all;
+  try {   // a slow reply is left to finish behind: the client keeps it for the next request
+    all = await Promise.race([got, new Promise((_, no) => { timer = setTimeout(no, 15000, new Error('ENTSO-E unit output is slow')); })]);
+  } catch (e) { failed.push(e.message); got.catch(() => {}); return none; } finally { clearTimeout(timer); }
+  const units = {};
+  let unitsAt = null;
+  for (const s of all) {
+    const id = places.a73[s.unit] || s.unit, p = s.in && places.ids.has(id) ? latest(s.points, t) : null;   // no "in" side: consumption
+    if (!p || t - p[0] >= s.step) continue;
+    units[id] = (units[id] || 0) + Math.max(0, p[1]);
+    unitsAt = unitsAt === null ? p[0] : Math.min(unitsAt, p[0]);
+  }
+  for (const id in units) units[id] = Math.round(units[id]);
+  return { units, unitsAt };
 }
 
 async function build(asked) {
+  stationOutput(asked, []);   // started now, so that a slow ENTSO-E is not waited for twice over
   const base = Math.floor(asked / QH) * QH, days = daysBetween(base - 3 * H, base);
-  const [prodDays, flowDays] = await Promise.all([
+  const failed = [], priced = dayAhead(base, failed);
+  const [prodDays, flowAt] = await Promise.all([
     Promise.all(days.map(d => chartDay('ProductionBreakdown/1354', d, NEEDED))),
-    Promise.all(days.map(d => chartDay('ImportBalance/1395', d, ['Imports', 'Exports']))),
+    spanishFlow(base, failed),
   ]);
-  const prod = new Map(prodDays.flatMap(m => [...m])), flows = new Map(flowDays.flatMap(m => [...m]));
-  // a quarter-hour has data when consumption and every main series are filled and there is an import or an export figure
-  const complete = k => {
-    const p = prod.get(k), f = flows.get(k);
-    return p && f && p.Consumption > 0 && NEEDED.every(n => p[n] !== null && p[n] !== undefined) && (num(f.Imports) !== null || num(f.Exports) !== null);
-  };
-  const t = [...prod.keys()].filter(k => k <= base && k >= base - 3 * H && complete(k)).sort((a, b) => b - a)[0];
+  const prod = new Map(prodDays.flatMap(m => [...m]));
+  // a quarter-hour has data when consumption and every main series are filled
+  const complete = k => { const p = prod.get(k); return p.Consumption > 0 && NEEDED.every(n => p[n] !== null && p[n] !== undefined); };
+  const times = [...prod.keys()].filter(k => k <= base && k >= base - 3 * H && complete(k)).sort((a, b) => b - a);
+  // the newest with a flow as well; with no flow at all, the newest REN has
+  const t = times.find(k => flowAt(k) !== null) ?? times[0];
   if (t === undefined) throw bad('no REN figures in the three hours before ' + iso(asked));
 
-  const p = prod.get(t), f = flows.get(t), demand = round(p.Consumption), gen = {};
+  const p = prod.get(t), demand = round(p.Consumption), gen = {};
   for (const [series, fuel] of Object.entries(FUELS)) if (num(p[series]) !== null) gen[fuel] = (gen[fuel] || 0) + Math.max(0, p[series]);
   for (const fuel in gen) gen[fuel] = round(gen[fuel]);
   const charge = Math.max(0, round(p['Consumption + Storage'] - p.Consumption));
-  // REN gives imports as positive figures and exports as negative ones, one of the two in each quarter-hour
-  const netImport = round(Math.abs(f.Imports || 0) - Math.abs(f.Exports || 0));
+  const netImport = flowAt(t) === null ? null : round(flowAt(t)) + 0;
 
-  const failed = [], prices = await dayAhead(t, failed);
+  const [spot, stations] = await Promise.all([priced, stationOutput(t, failed)]);
+  const prices = spot.filter(r => r[0] >= t - 50 * H && r[0] <= t + 26 * H);
   const notes = [
     'Mainland Portugal only: the Azores and Madeira are separate island systems.',
     "Pumping and battery charging are REN's consumption with storage less its consumption.",
-    'Spain is the only border; the flow is the net of REN\'s imports and exports.',
-    'No imbalance prices: REN offers them only through a service that needs a key.',
+    "Spain is the only border; the flow is the net of the two directions on ENTSO-E.",
+    'No imbalance prices.',
   ];
-  const gap = round(Object.values(gen).reduce((s, v) => s + v, 0) - charge - demand + netImport);
-  if (Math.abs(gap) > 0.05 * demand) notes.push(`REN's figures do not balance: supply less demand is ${gap} MW (${(100 * gap / demand).toFixed(1)}% of demand).`);
+  if (netImport === null) notes.push('ENTSO-E has no flow with Spain for this time, or could not be read.');
+  else {
+    const gap = round(Object.values(gen).reduce((s, v) => s + v, 0) - charge - demand + netImport);
+    if (Math.abs(gap) > 0.05 * demand) notes.push(`These figures do not balance: supply less demand is ${gap} MW (${(100 * gap / demand).toFixed(1)}% of demand).`);
+  }
+  if (Object.keys(stations.units).length) notes.push('Output per station is metered for units of 100 MW or more (ENTSO-E); smaller ones share what is left by capacity.');
 
   const reply = {
-    t, source: 'REN (Data Hub)',
+    t, source: 'REN (Data Hub), ENTSO-E Transparency Platform',
     zones: { _PT: { demand, gen, charge } },
     national: { demand, gen, netImport, co2: null },
-    borders: [{ zone: '_PT', to: 'ES', mw: netImport, kind: 'metered' }],
+    borders: netImport === null ? [] : [{ zone: '_PT', to: 'ES', mw: netImport, kind: 'metered' }],
     prices: prices.length ? { _PT: prices } : {},
     imbalances: {},
-    units: {}, unitsAt: null,
+    ...stations,
     notes,
   };
   return { reply, partial: failed };

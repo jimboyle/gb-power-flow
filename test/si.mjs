@@ -1,5 +1,5 @@
 // Checks Slovenia's geo file and server figures against live data (docs/COUNTRY.md). No web server needed.
-//   node test/si.mjs
+//   ENTSOE_PER_MIN=40 node test/si.mjs
 import fs from 'node:fs';
 import { respond } from '../server/si.mjs';
 
@@ -64,6 +64,9 @@ async function run(label, t, settled = false) {
     check(rows.every((r, i) => r[0] >= d.t - 50 * H && r[0] <= d.t + 26 * H && (!i || r[0] > rows[i - 1][0])), `${name} in order and in the window`);
     check(now && d.t - now[0] < H, `${name} reach the figures' time`);
   }
+  const ids = Object.keys(d.units);
+  console.log(`  metered stations: ${ids.length}${ids.length ? ` at ${new Date(d.unitsAt).toISOString().slice(0, 16)}Z: ` + ids.map(i => `${geo.units.find(u => u[0] === i)?.[5]} ${d.units[i]}`).join(', ') : ''}`);
+  for (const id of ids) { const u = geo.units.find(u => u[0] === id); check(u && d.units[id] <= u[6] * 1.3 + 20, `metered ${u?.[5] ?? id}: ${d.units[id]} MW against ${u?.[6]} MW`); }
   for (const n of d.notes) console.log('  note:', n);
   return d;
 }
@@ -74,6 +77,8 @@ a.catch(() => {}); b.catch(() => {});
 const live = await run('Live', null);
 if (live) check(Date.now() - live.t < 4 * H, 'live figures are recent');
 await run('30 hours ago', Date.now() - 30 * H);
+const week = await run('6 days ago (output per unit is out by then)', Date.now() - 6 * 24 * H);
+if (week) check(Object.keys(week.units).length >= 4, 'metered stations for a six-day-old time');
 await run('A settled month', Date.parse('2026-10-20T12:30:00Z'), true);
 // the 25-hour day: BSP's quarter-hours (with 9B to 12B) must land where Borzen's UTC times put the same prices
 const autumn = await run('The autumn clock change', Date.parse('2026-10-25T12:30:00Z'), true);

@@ -1,109 +1,105 @@
-// Slovakia's live figures (docs/COUNTRY.md), served at /api/sk. One zone, _SK. Prices only: demand and gen are null.
-// Source: OKTE, the Slovak market operator (no key; no licence or reuse terms found, its site says "All rights
-// reserved"). API described at https://www.okte.sk/en/api-documentation/
-//   isot.okte.sk/api/v1/dam/results   day-ahead price, € per MWh, quarter-hours (hours before October 2025), known the
-//                                     afternoon before
-//   iszo.okte.sk/api/v1/SystemImbalance, evaluationType=preliminarydaily
-//                                     imbalance settlement price (one price, long or short), and the settlement's metered
-//                                     totals; published the next day or later
-// Why there are no live figures: SEPS, the transmission system operator, shows load, generation and measured border
-// flows only on its Damas Energy public view (https://dae.sepsas.sk/), which refused or timed out every connection when
-// this was written (December 2026). The spreadsheets on www.sepsas.sk are monthly totals.
-// OKTE's metered totals (tmc: consumption, tms: supply, MWh in the quarter-hour) are quoted in a note but not used as
-// demand and gen: they come a day or more late, have no split by fuel (the map would draw it all as "Other" and every
-// station idle), and leave out what power stations use before the grid. Their difference, tmc - tms, matched SEPS's
-// monthly metered net import to about 1 GWh for July and October 2026.
-// No border flows here: the Czech, Polish and Hungarian operators meter those borders, and OKTE gives only the
-// day-ahead market's share of them.
+// Slovakia's live figures (docs/COUNTRY.md), served at /api/sk. One zone, _SK.
+// Source: ENTSO-E Transparency Platform (server/entsoe.mjs), where SEPS (the transmission system operator) and the market
+// publish under EU Regulation 543/2013; reuse is allowed with the source named.
+//   load (6.1.A), generation by type (16.1.B&C), physical flow on each border (12.1.G), day-ahead price (12.1.D) and
+//   output per generating unit (16.1.A).
+// Typical lags: load, generation and the Czech, Hungarian and Polish borders 40 to 70 minutes; the Ukrainian border is
+// hourly, up to two hours. Output per unit appears the next day. Day-ahead prices for tomorrow appear in the early
+// afternoon. No imbalance price: ENTSO-E sends it (17.1.G) as a zip file, which the shared client does not read.
+// ENTSO-E has years of history, so past times work.
+import fs from 'node:fs';
+import { EIC, load, generation, flow, dayAhead, series } from './entsoe.mjs';
 
-const DAM = 'https://isot.okte.sk/api/v1/dam/results';
-const SETTLEMENT = 'https://iszo.okte.sk/api/v1/SystemImbalance';
-const QH = 900000, H = 3600000;
+const QH = 900000, H = 3600000, MIN = 60000, DAY = 24 * H;
+const NEIGHBOURS = { CZ: EIC._CZ, PL: EIC._PL, HU: EIC._HU, UA: EIC.UA };
 
-const iso = ms => new Date(ms).toISOString().slice(0, 19) + 'Z';
-const num = v => (typeof v === 'number' && Number.isFinite(v) ? v : null);
-const nap = ms => new Promise(r => setTimeout(r, ms));
 const bad = msg => Object.assign(new Error(msg), { code: 502 });
-const day = ms => new Date(ms).toLocaleDateString('sv-SE', { timeZone: 'Europe/Bratislava' });
-// the moment a Slovak calendar day starts (UTC+1 in winter, UTC+2 in summer)
-function midnight(d) {
-  const utc = Date.parse(d + 'T00:00:00Z');
-  return [2 * H, H].map(o => utc - o).find(t => day(t) === d && day(t - 1) !== d) ?? utc - H;
+const iso = ms => new Date(ms).toISOString().slice(0, 16) + 'Z';
+const sum = a => a.reduce((s, v) => s + v, 0);
+const stamp = ms => new Date(ms).toISOString().replace(/[-:T]/g, '').slice(0, 12);
+
+// the value of the period (quarter-hour or hour) that contains t, or undefined
+function covering(points, t) {
+  let i = points.length - 1;
+  while (i >= 0 && points[i][0] > t) i--;
+  if (i < 0) return undefined;
+  const near = points[i - 1] || points[i + 1], step = near ? Math.min(H, Math.abs(points[i][0] - near[0])) : H;
+  return t - points[i][0] < step ? points[i][1] : undefined;
 }
 
-async function getJson(url) {   // one retry
-  for (let i = 0; ; i++) {
-    try {
-      const r = await fetch(url, { headers: { Accept: 'application/json', 'User-Agent': 'power-flow map' }, signal: AbortSignal.timeout(12000) });
-      if (!r.ok) throw new Error('HTTP ' + r.status);
-      const j = await r.json();
-      if (!Array.isArray(j)) throw new Error('unexpected reply');
-      return j;
-    } catch (e) { if (i) throw new Error(`${e.message} from ${url.split('?')[0]}`); await nap(800); }
+// ---------- output per generating unit (16.1.A). Read through series() rather than the client's units(), which mixes a
+// pumped set's consumption into its output. A station is given only when every unit of it has a figure.
+let geo = null;
+async function metered(t) {
+  geo ||= JSON.parse(fs.readFileSync(new URL('../data/geo-sk.json', import.meta.url), 'utf8'));
+  const days = new Set([Math.floor((t - 3 * H) / DAY) * DAY, Math.floor(t / DAY) * DAY]);
+  const docs = await Promise.all([...days].map(d => series(`documentType=A73&processType=A16&in_Domain=${EIC._SK}&periodStart=${stamp(d)}&periodEnd=${stamp(d + DAY)}`, d + 6 * DAY < Date.now() ? 6 * H : 30 * MIN)));
+  const got = new Map();   // unit -> its latest [time, MW] in the three hours up to t
+  for (const s of docs.flat()) {
+    if (!s.unit || (!s.in && s.out)) continue;
+    for (const [at, v] of s.points) if (at <= t && at >= t - 3 * H && !(got.get(s.unit)?.[0] > at)) got.set(s.unit, [at, v]);
   }
-}
-// Requests shared between replies: both publications change at most a few times a day, so a reply is kept 15 minutes.
-// A failure is not kept.
-const kept = new Map();
-function memo(url) {
-  for (const [k, e] of kept) if (Date.now() - e.at >= 15 * 60000) kept.delete(k);
-  let e = kept.get(url);
-  if (!e) { e = { at: Date.now(), p: getJson(url) }; kept.set(url, e); e.p.catch(() => { if (kept.get(url) === e) kept.delete(url); }); }
-  return e.p;
+  if (!got.size) return { units: {}, unitsAt: null };
+  const newest = Math.max(...[...got.values()].map(p => p[0])), stations = new Map(), units = {};
+  // a station's units: those geo.entsoe lists for it, otherwise the one that has the station's own code
+  for (const [unit, id] of Object.entries(geo.entsoe || {})) (stations.get(id) || stations.set(id, []).get(id)).push(unit);
+  for (const u of geo.units) if (!stations.has(u[0])) stations.set(u[0], [u[0]]);
+  for (const [id, list] of stations) if (list.every(u => got.get(u)?.[0] > newest - H)) units[id] = Math.round(sum(list.map(u => got.get(u)[1])) * 10) / 10;
+  return Object.keys(units).length ? { units, unitsAt: newest } : { units: {}, unitsAt: null };
 }
 
-// day-ahead as [[start, €/MWh]], in order, for the delivery days that cover two moments
-async function dayAhead(from, to) {
-  const rows = await memo(`${DAM}?deliveryDayFrom=${day(from)}&deliveryDayTo=${day(to)}`);
-  return rows.filter(r => num(r.price) !== null).map(r => [Date.parse(r.deliveryStart), r.price]).sort((a, b) => a[0] - b[0]);
-}
-// the preliminary settlement as [[start, period figures]], in order; days not yet evaluated are absent
-async function settlement(from, to) {
-  const days = await memo(`${SETTLEMENT}?dateFrom=${day(from)}&dateTo=${day(to)}&evaluationType=preliminarydaily`);
-  // periods are quarter-hours counted from Slovak midnight: 96 a day, 92 or 100 when the clocks change
-  return days.flatMap(d => (d.periods || []).map(p => [midnight(d.date) + (p.period - 1) * QH, p])).sort((a, b) => a[0] - b[0]);
-}
-
-async function build(asked, now) {
-  const failed = [], base = Math.floor(asked / QH) * QH;
-  // asked for around the quarter-hour wanted, so it also covers a figure up to three hours earlier
-  const [priceRows, settled] = await Promise.all([
-    dayAhead(base - 53 * H, base + 26 * H),
-    settlement(base - 53 * H, Math.max(base - 53 * H, Math.min(base + 26 * H, now))).catch(e => { failed.push(e.message); return []; }),
+async function build(asked) {
+  const base = Math.floor(asked / QH) * QH, from = base - 4 * H, to = base + QH;
+  const names = Object.keys(NEIGHBOURS);
+  const [loads, made, ...flows] = await Promise.all([
+    load(EIC._SK, from, to), generation(EIC._SK, from, to),
+    ...names.flatMap(n => [flow(NEIGHBOURS[n], EIC._SK, from, to), flow(EIC._SK, NEIGHBOURS[n], from, to)]),
   ]);
-  const t = priceRows.map(r => r[0]).filter(s => s <= base && base - s <= 3 * H).at(-1);
-  if (t === undefined) throw bad('no OKTE day-ahead price in the three hours before ' + iso(asked));
-  const inWindow = r => r[0] >= t - 50 * H && r[0] <= t + 26 * H;
-  const prices = priceRows.filter(inWindow);
-  const imbalances = settled.filter(r => inWindow(r) && num(r[1].isp) !== null).map(([s, p]) => [s, p.isp, p.isp]);
+  const flowsAt = k => names.map((n, i) => { const into = covering(flows[2 * i], k), out = covering(flows[2 * i + 1], k); return into === undefined || out === undefined ? null : [n, Math.round(into - out)]; });
+  // a quarter-hour whose generation lacks some of the fuels the others have is still being published
+  const fuels = Math.max(0, ...[...made.values()].map(g => Object.keys(g.gen).length));
+  const whole = k => made.has(k) && Object.keys(made.get(k).gen).length === fuels;
+  // the latest quarter-hour with load and all four borders; one that has generation too is preferred
+  const usable = [];
+  for (let k = base; k >= base - 3 * H; k -= QH) if (covering(loads, k) !== undefined && flowsAt(k).every(Boolean)) usable.push(k);
+  const t = usable.find(whole) ?? usable[0];
+  if (t === undefined) throw bad('no ENTSO-E load and border flows for Slovakia in the three hours before ' + iso(asked));
 
-  const notes = [
-    "No Slovak demand or generation is shown: the grid operator SEPS publishes them on its Damas Energy public view, which could not be reached.",
-    'Border flows with Czechia, Hungary and Poland are the figures those countries\' grid operators meter. None is shown for Ukraine.',
-  ];
-  const p = settled.find(r => r[0] === t)?.[1];
-  if (p && num(p.tmc) !== null && num(p.tms) !== null) {
-    const use = Math.round(p.tmc * 4), made = Math.round(p.tms * 4), net = use - made;
-    notes.push(`OKTE's preliminary settlement metering for this quarter-hour: ${use} MW taken from the grids and ${made} MW fed into them, so a net ${net >= 0 ? 'import' : 'export'} of ${Math.abs(net)} MW over all borders. It has no split by fuel and leaves out power stations' own use.`);
+  const demand = Math.round(covering(loads, t));
+  let gen = null, charge = 0;
+  if (whole(t)) {
+    const g = made.get(t);
+    gen = Object.fromEntries(Object.entries(g.gen).map(([f, v]) => [f, Math.max(0, Math.round(v))]));
+    charge = Math.round(g.charge);
   }
-  if (failed.length) notes.push("OKTE's imbalance settlement did not answer, so no imbalance price is shown.");
-  else if (imbalances.length) notes.push("The imbalance price is OKTE's preliminary daily settlement, published the next day or later.");
-  else notes.push("OKTE has not yet published an imbalance price for this period (its preliminary settlement comes the next day or later).");
+  const borders = flowsAt(t).map(([to_, mw]) => ({ zone: '_SK', to: to_, mw, kind: 'metered' }));
+  const netImport = sum(borders.map(b => b.mw));
+
+  const failed = [];
+  const optional = (p, empty) => p.catch(e => { failed.push(e.message); return empty; });
+  const [price, station] = await Promise.all([optional(dayAhead(EIC._SK, t - 50 * H, t + 26 * H).then(r => r.filter(p => p[0] >= t - 50 * H && p[0] <= t + 26 * H)), []), optional(metered(t), { units: {}, unitsAt: null })]);
+
+  const notes = [];
+  if (gen) {
+    const gap = sum(Object.values(gen)) - charge - demand + netImport;
+    if (Math.abs(gap) > 0.05 * demand) notes.push(`These figures do not balance: generation less pumping plus imports, less load, is ${gap} MW (${(100 * gap / demand).toFixed(1)}% of load). Recent figures may still be revised.`);
+  } else notes.push('No complete generation by type on ENTSO-E for this time.');
+  notes.push('No imbalance price is shown for Slovakia.');
 
   const reply = {
-    t, source: 'OKTE',
-    zones: { _SK: { demand: null, gen: null, charge: 0 } },
-    national: null,
-    borders: [],
-    prices: { _SK: prices },
-    imbalances: imbalances.length ? { _SK: imbalances } : {},
-    units: {}, unitsAt: null,
+    t, source: 'SEPS via ENTSO-E Transparency Platform',
+    zones: { _SK: { demand, gen, charge } },
+    national: { demand, gen, netImport, co2: null },
+    borders,
+    prices: price.length ? { _SK: price } : {},
+    imbalances: {},
+    ...station,
     notes,
   };
   return { reply, partial: failed };
 }
 
-// Past times are kept 6 hours, live ones 4 minutes. A reply with a failed request in it is not kept.
+// Past times are kept 6 hours, live and recent ones 4 minutes. A reply with any failed request in it is not kept.
 const cache = new Map();
 let lastLive = null;
 export function respond(t) {
@@ -111,11 +107,11 @@ export function respond(t) {
   for (const [k, e] of cache) if (e.done && now - e.at >= e.ttl) cache.delete(k);
   let e = cache.get(key);
   if (!e) {
-    e = { at: now, ttl: live ? 4 * 60000 : 6 * H, done: false };
+    e = { at: now, ttl: !live && key < now - 6 * H ? 6 * H : 4 * 60000, done: false };
     const entry = e, drop = () => { if (cache.get(key) === entry) cache.delete(key); };
-    e.p = build(live ? now : t, now).then(({ reply, partial }) => {
+    e.p = build(live ? now : t).then(({ reply, partial }) => {
       entry.done = true;
-      if (partial.length) { console.warn('sk:', partial.join('; ')); drop(); }
+      if (partial.length) { console.warn('sk:', [...new Set(partial)].join('; ')); drop(); }
       if (live) lastLive = reply;
       return reply;
     }, err => { drop(); throw bad(err.message); });

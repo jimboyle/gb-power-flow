@@ -2,7 +2,7 @@
 //   node test/dk.mjs
 // Exits 1 if any check fails.
 import fs from 'node:fs';
-import { respond } from '../server/dk.mjs';
+import { respond, dayAheadFor } from '../server/dk.mjs';
 
 const FUELS = ['Wind', 'Solar', 'Hydro', 'Gas', 'Nuclear', 'Biomass', 'Oil', 'Coal', 'Storage', 'Other'];
 const failures = [];
@@ -72,5 +72,22 @@ async function run(title, t) {
 const live = await run('live', null);
 if (live) check(Date.now() - live.t < 60 * 60000, 'live figures are less than an hour old');
 await run('30 hours ago', Date.now() - 30 * 36e5);
+// ---------- output per station, a week ago (ENTSO-E publishes it days late)
+try {
+  const asked = Date.now() - 8 * 24 * 3600e3;
+  let d = await respond(asked);
+  if (!Object.keys(d.units).length) { await new Promise(r => setTimeout(r, 20000)); d = await respond(asked); }   // a slow ENTSO-E
+  const got = Object.entries(d.units);
+  const name = id => geo.units.find(u => u[0] === id);
+  console.log(`\nStations metered a week ago: ${got.length}, ${Math.round(got.reduce((s, u) => s + u[1], 0))} MW, from ${d.unitsAt ? new Date(d.unitsAt).toISOString().slice(0, 16) + 'Z' : '-'}`);
+  console.log('  ' + got.filter(u => u[1] > 0).map(([id, mw]) => `${name(id)?.[5]} ${mw}`).join(', '));
+  check(got.length >= 8 && d.unitsAt <= d.t, 'stations metered for a time a week ago');
+  for (const [id, mw] of got) check(name(id) && mw >= 0 && mw <= name(id)[6] * 1.25 + 10, `metered station ${name(id)?.[5] ?? id}: ${mw} MW against capacity ${name(id)?.[6]}`);
+  check(Object.keys(geo.a73 || {}).every(k => name(geo.a73[k])), 'every unit code points at a drawn station');
+} catch (e) { check(false, 'stations a week ago: ' + e.message); }
+
+const no2 = await dayAheadFor('NO2', Date.now() - 24 * 36e5, Date.now());
+console.log(`NO2 day-ahead prices for server/no.mjs: ${no2.length}`);
+check(no2.length > 80 && no2.every(r => r.length === 2 && Number.isFinite(r[1])), 'dayAheadFor still gives NO2 prices');
 console.log(failures.length ? `\n${failures.length} check(s) failed` : '\nall checks passed');
 process.exitCode = failures.length ? 1 : 0;

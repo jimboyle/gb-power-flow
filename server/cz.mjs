@@ -1,15 +1,23 @@
 // Czechia's live figures (docs/COUNTRY.md), served at /api/cz. One zone, _CZ.
-// Sources, all without a key:
+// Sources:
+//   ENTSO-E Transparency Platform (server/entsoe.mjs), where ČEPS publishes under EU Regulation 543/2013 (reuse allowed
+//     with the source named): load (6.1.A) and generation by type (16.1.B&C), which balance to about 1% of demand, and
+//     output per generating unit (16.1.A). Load about half an hour behind, generation by type about 75 minutes; output
+//     per unit one to two days. Needs the server's token. Without it, or when ENTSO-E has nothing, the load and
+//     generation come from ČEPS's own service below (which leaves about 6% of demand unaccounted for).
 //   ČEPS, the transmission system operator: its SOAP data service, https://www.ceps.cz/_layouts/CepsData.asmx (no
 //     licence statement found). Quarter-hour means of generation by plant type, load with and without pumping, and the
 //     physical flow to each neighbouring operator; the estimated imbalance price in koruna. Load and flows come by the minute, about 7 minutes behind; generation by
-//     type comes in whole quarter-hours, about 30 to 45 minutes after each one starts, and sets the lag of the reply.
+//     type comes in whole quarter-hours, about 30 to 45 minutes after each one starts. No key.
 //   OTE, the market operator: day-ahead price in euros, from the data behind the chart on https://www.ote-cr.cz (no
 //     licence statement found). Quarter-hours since October 2025, hours before.
 //   ČNB, the Czech National Bank: the daily koruna/euro fixing, https://api.cnb.cz (no licence statement found).
 // ČEPS keeps years of history, so past times work.
 // Flow sign: ČEPS gives a positive flow INTO Czechia. Checked on 2026-12-04 against PSE's measurement of the Polish
 // border and OKTE's flow to Slovakia, which agree in direction.
+
+import fs from 'node:fs';
+import { EIC, load as entsoeLoad, generation as entsoeGeneration, series } from './entsoe.mjs';
 
 const CEPS = 'https://www.ceps.cz/_layouts/CepsData.asmx';
 const CEPS_NS = 'https://www.ceps.cz/CepsData/';
@@ -114,10 +122,34 @@ async function imbalance(from, to, failed) {
   } catch (e) { failed.push(e.message); return []; }
 }
 
+// ---------- output per generating unit (ENTSO-E 16.1.A). Read through series() rather than the client's units(), which
+// mixes a pumped set's consumption into its output. A station is given only when every unit of it has a figure.
+let geo = null;
+async function metered(t) {
+  geo ||= JSON.parse(fs.readFileSync(new URL('../data/geo-cz.json', import.meta.url), 'utf8'));
+  const DAY = 24 * H, stamp = ms => new Date(ms).toISOString().replace(/[-:T]/g, '').slice(0, 12);
+  const days = new Set([Math.floor((t - 3 * H) / DAY) * DAY, Math.floor(t / DAY) * DAY]);
+  const docs = await Promise.all([...days].map(d => series(`documentType=A73&processType=A16&in_Domain=${EIC._CZ}&periodStart=${stamp(d)}&periodEnd=${stamp(d + DAY)}`, d + 6 * DAY < Date.now() ? 6 * H : H / 2)));
+  const got = new Map();   // unit -> its latest [time, MW] in the three hours up to t
+  for (const s of docs.flat()) {
+    if (!s.unit || (!s.in && s.out)) continue;
+    for (const [at, v] of s.points) if (at <= t && at >= t - 3 * H && !(got.get(s.unit)?.[0] > at)) got.set(s.unit, [at, v]);
+  }
+  if (!got.size) return { units: {}, unitsAt: null };
+  const newest = Math.max(...[...got.values()].map(p => p[0])), stations = new Map(), units = {};
+  // a station's units: those geo.entsoe lists for it, otherwise the one that has the station's own code
+  for (const [unit, id] of Object.entries(geo.entsoe || {})) (stations.get(id) || stations.set(id, []).get(id)).push(unit);
+  for (const u of geo.units) if (!stations.has(u[0])) stations.set(u[0], [u[0]]);
+  for (const [id, list] of stations) if (list.every(u => got.get(u)?.[0] > newest - H)) units[id] = Math.round(list.reduce((a, u) => a + got.get(u)[1], 0) * 10) / 10;
+  return Object.keys(units).length ? { units, unitsAt: newest } : { units: {}, unitsAt: null };
+}
+
 async function build(asked) {
   const failed = [], base = Math.floor(asked / QH) * QH, from = base - 3 * H, to = base + 2 * QH;
-  const [load, made, flow] = await Promise.all([
+  const [load, made, flow, [eLoad, eMade]] = await Promise.all([
     quarters('Load', from, to), quarters('Generation', from, to, '<para1>all</para1>'), quarters('CrossborderPowerFlows', from, to),
+    Promise.all([entsoeLoad(EIC._CZ, from, to).then(r => new Map(r)), entsoeGeneration(EIC._CZ, from, to)])
+      .catch(e => { failed.push(e.message); return [new Map(), new Map()]; }),
   ]);
   const complete = t => {
     const l = load.get(t), g = made.get(t), f = flow.get(t);
@@ -127,35 +159,49 @@ async function build(asked) {
   // Load and flows show a running quarter-hour as the mean so far: take one only once the next has begun, or well after
   // it ended. Generation by type appears only in whole quarter-hours.
   const closed = t => [load, flow].every(m => [...m.keys()].some(k => k > t)) || Date.now() - (t + QH) > 30 * 60000;
-  const t = [...load.keys()].sort((a, b) => b - a).find(k => k >= from && k <= base && complete(k) && closed(k));
-  if (t === undefined) throw bad('no complete ČEPS load, generation and border flows in the three hours before ' + iso(asked));
+  // ENTSO-E's load and generation with ČEPS's border flows. A quarter-hour whose generation lacks some of the fuels the
+  // others have is still being published.
+  const fuels = Math.max(0, ...[...eMade.values()].map(x => Object.keys(x.gen).length));
+  const flowsDone = k => Object.keys(BORDERS).every(n => flow.get(k)?.[n + ' Actual'] != null) && ([...flow.keys()].some(x => x > k) || Date.now() - (k + QH) > 30 * 60000);
+  let t = [...eMade.keys()].sort((a, b) => b - a).find(k => k >= from && k <= base && eLoad.has(k) && Object.keys(eMade.get(k).gen).length === fuels && flowsDone(k));
+  const own = t === undefined;   // ČEPS's figures throughout
+  if (own) t = [...load.keys()].sort((a, b) => b - a).find(k => k >= from && k <= base && complete(k) && closed(k));
+  if (t === undefined) throw bad('no complete load, generation and border flows from ENTSO-E or ČEPS in the three hours before ' + iso(asked));
 
-  const l = load.get(t), g = made.get(t), f = flow.get(t);
-  const demand = Math.round(l.Load), charge = Math.max(0, Math.round(l['Load including pumping'] - l.Load));
-  const gen = {};
-  for (const [k, fuel] of Object.entries(FUEL)) gen[fuel] = (gen[fuel] || 0) + Math.max(0, g[k]);
+  const f = flow.get(t), g = made.get(t);
+  let demand, charge, gen = {};
+  if (own) {
+    const l = load.get(t);
+    demand = Math.round(l.Load); charge = Math.max(0, Math.round(l['Load including pumping'] - l.Load));
+    for (const [k, fuel] of Object.entries(FUEL)) gen[fuel] = (gen[fuel] || 0) + Math.max(0, g[k]);
+  } else {
+    const e = eMade.get(t);
+    demand = Math.round(eLoad.get(t)); charge = Math.round(e.charge);
+    for (const [fuel, v] of Object.entries(e.gen)) gen[fuel] = Math.max(0, v);
+  }
   for (const k in gen) gen[k] = Math.round(gen[k]);
   const borders = Object.entries(BORDERS).map(([name, zone]) => ({ zone: '_CZ', to: zone, mw: Math.round(f[name + ' Actual']), kind: 'metered' }));
   const netImport = sum(borders.map(b => b.mw));
 
-  const [prices, imbalances] = await Promise.all([dayAhead(t - 50 * H, t + 26 * H, failed), imbalance(t - 50 * H, t + 26 * H, failed)]);
+  const [prices, imbalances, station] = await Promise.all([dayAhead(t - 50 * H, t + 26 * H, failed), imbalance(t - 50 * H, t + 26 * H, failed),
+    metered(t).catch(e => { failed.push(e.message); return { units: {}, unitsAt: null }; })]);
 
-  const notes = ["Generation is ČEPS's by plant type. Coal is all its steam plants, which includes some biomass and gas firing; Other is its \"alternative\" and works (autoproducer) plants; Hydro includes pumped storage while generating."];
+  const notes = own ? ["ENTSO-E's figures are not available for this time, so these are ČEPS's by plant type. Coal is all its steam plants, which includes some biomass and gas firing; Other is its \"alternative\" and works (autoproducer) plants; Hydro includes pumped storage while generating."] : [];
   const gap = Math.round(sum(Object.values(gen)) - charge - demand + netImport);
   if (Math.abs(gap) > 0.05 * demand) {
-    notes.push(`These figures do not balance: supply less demand is ${gap} MW (${(100 * gap / demand).toFixed(1)}% of demand), as published by ČEPS.`
-      + (gap < 0 && !g.ApPP ? ' Its column for works (autoproducer) plants reads zero, so some generation may be missing from the figures by type.' : ''));
+    notes.push(`These figures do not balance: supply less demand is ${gap} MW (${(100 * gap / demand).toFixed(1)}% of demand), from the figures as published.`
+      + (own && gap < 0 && !g.ApPP ? ' Its column for works (autoproducer) plants reads zero, so some generation may be missing from the figures by type.' : ''));
   }
   if (imbalances.length) notes.push("The imbalance price is ČEPS's early estimate, not the settled price, turned from koruna into euros at the Czech National Bank's rate. Quarter-hours without an estimate are left out.");
 
   const reply = {
-    t, source: 'ČEPS; day-ahead: OTE; exchange rate: Czech National Bank',
+    t, source: `${own ? 'ČEPS' : 'ČEPS via ENTSO-E Transparency Platform and its own service'}; day-ahead: OTE; exchange rate: Czech National Bank`,
     zones: { _CZ: { demand, gen, charge } },
     national: { demand, gen, netImport, co2: null },
     borders,
     prices: prices.length ? { _CZ: prices } : {},
     imbalances: imbalances.length ? { _CZ: imbalances } : {},
-    units: {}, unitsAt: null,
+    ...station,
     notes,
   };
   return { reply, partial: failed };

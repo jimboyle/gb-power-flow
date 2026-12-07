@@ -7,6 +7,7 @@
 //              the corrections in the hand tables below. Transelectrica publishes no station register with places.
 //   Capacity   Eurostat nrg_inf_epc, net maximum electrical capacity, latest year (CC BY 4.0)
 //   Lines      hand table below
+//   Unit codes ENTSO-E Transparency Platform, actual generation per unit (16.1.A), for server/ro.mjs's metered output
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -37,6 +38,14 @@ const MOVE = {
   '30UHIDRLOTR2---7': [45.447, 23.768],   // Lotru unit 2, with units 1 and 3
 };
 
+// ---------- JRC unit code -> the code ENTSO-E publishes that unit's output under (same unit, matched on ENTSO-E's unit
+// name: CETBrazi BRAZ5 and BRAZ6, CHE Lotru LOTR2, CNE U1 and U2). Every other station already carries ENTSO-E's code.
+// Unmatched: "CECC Mintia" (30W-MINTIA-----Z), a new gas plant not drawn here.
+const ENTSOE_ID = {
+  '30UBRAZBRAZ5---T': '30WBRAZBRAZ5---1', '30UBRAZBRAZ6---O': '30WBRAZBRAZ6---X', '30UHIDRLOTR2---7': '30WHIDRLOTR2---G',
+  '30UCERNCERN1---P': '30WCERNCERN1---Y', '30UCERNCERN2---K': '30WCERNCERN2---T',
+};
+
 const FUEL = t => (/^Hydro/.test(t) ? 'Hydro' : /^Wind/.test(t) ? 'Wind' : /Nuclear/.test(t) ? 'Nuclear' : /Solar/.test(t) ? 'Solar' : /Gas$/i.test(t) && !/Coal/i.test(t) ? 'Gas' : /coal|lignite/i.test(t) ? 'Coal' : /Oil/i.test(t) ? 'Oil' : 'Other');
 
 function jrcRows() {
@@ -64,7 +73,7 @@ async function main() {
     // a unit's own capacity; a few rows give more for the unit than for the plant (Petrom Brazi), then the plant's
     const mw = Math.min(+r.capacity_g, +r.capacity_p || Infinity);
     const at = MOVE[id] || [+r.lat, +r.lon];
-    return [id, ...ll(at[0], at[1]), '_RO', FUEL(r.type_g), perPlant[r.name_p] > 1 && no ? `${plant} ${no.slice(-1 * (no.includes('+') ? 3 : 1))}` : plant, Math.round(mw * 10) / 10];
+    return [ENTSOE_ID[id] || id, ...ll(at[0], at[1]), '_RO', FUEL(r.type_g), perPlant[r.name_p] > 1 && no ? `${plant} ${no.slice(-1 * (no.includes('+') ? 3 : 1))}` : plant, Math.round(mw * 10) / 10];
   }).sort((a, b) => a[5].localeCompare(b[5], 'en'));
   if (new Set(units.map(u => u[0])).size !== units.length) throw new Error('duplicate station ids');
 

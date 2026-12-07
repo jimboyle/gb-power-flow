@@ -4,14 +4,19 @@
 // terms of use (https://www.admie.gr/en/terms-and-services) state no reuse licence; the site is marked (c) IPTO.
 //   File SystemRealizationSCADA: one old-style .xls per Greek calendar day, hourly, uncertified SCADA readings of load,
 //   pumping, the five borders, the cables to Crete, and the output of each thermal and hydro station, each renewable
-//   plant and each battery. IPTO publishes a day at about 06:05 the next morning, so there are never live figures.
-// No day-ahead price: the market operator HEnEx forbids redistributing its data without written consent.
+//   plant and each battery. IPTO publishes a day at about 06:05 the next morning.
+// For times IPTO has not published yet: ENTSO-E Transparency Platform (server/entsoe.mjs; IPTO's own publication there;
+// reuse allowed with the source named): load and generation by quarter-hour, about 40 minutes behind; physical flows by
+// hour, two to four hours behind; output per station days later. Its generation is wider than IPTO's file: it takes in
+// solar on the distribution network.
+// Day-ahead price, for every time: ENTSO-E, 12.1.D (the market operator HEnEx's auction). HEnEx's own site is not used.
 // IPTO's site blocks quick bursts of requests (HTTP 403, "Web Page Blocked"), so requests go one at a time with a pause
 // between them, a day's file is fetched once and kept, and after a block the site is left alone for five minutes.
 import fs from 'node:fs';
+import { hasToken, EIC, series, latest, load, generation, flow, dayAhead as entsoePrices } from './entsoe.mjs';
 
 const ADMIE = 'https://www.admie.gr/';
-const H = 3600000, GAP = 5000, QUIET = 300000, KEEP = 6 * H, ASK_AGAIN = 10 * 60000;
+const QH = 900000, H = 3600000, GAP = 5000, QUIET = 300000, KEEP = 6 * H, ASK_AGAIN = 10 * 60000;
 const PUBLISHED = 6 * H;   // a day's file is not asked for before this long after the day ends (it appears about 06:05)
 
 const nap = ms => new Promise(r => setTimeout(r, ms));
@@ -191,59 +196,172 @@ function metered(rows) {
   return { units, unknown };
 }
 
-async function build(asked) {
-  const base = Math.floor(asked / H) * H, oldest = base - 3 * H;
-  const wanted = [...new Set([athensDay(base), athensDay(oldest)])];
-  let found = null, early = false;
+// ---------- IPTO's latest hour at or before `base` (at most three hours before it) among the given Greek days
+async function iptoHour(base, wanted) {
   for (const day of wanted) {
-    if (Date.now() < athensMidnight(nextDay(day)) + PUBLISHED) { early = true; continue; }
+    if (Date.now() < athensMidnight(nextDay(day)) + PUBLISHED) continue;
     const file = await dayFile(day);
     if (!file) continue;
     for (let i = file.count - 1; i >= 0; i--) {
       const t = file.start + i * H;
-      if (t <= base && t >= oldest && file.total['ΣΥΝΟΛΙΚΟ ΦΟΡΤΙΟ'][i] > 1000) { found = { file, i, t }; break; }
+      if (t <= base && t >= base - 3 * H && file.total['ΣΥΝΟΛΙΚΟ ΦΟΡΤΙΟ'][i] > 1000) return { file, i, t };
     }
-    if (found) break;
   }
-  if (!found) throw bad(early ? `Greece publishes the day before: IPTO's file for a day appears about 06:05 Greek time the next morning, so there are no figures yet for ${clock(asked)} (Greek time).`
-    : `IPTO lists no realization file with figures for ${clock(asked)} (Greek time).`);
+  return null;
+}
+
+async function dayAhead(t, failed) {
+  try { return (await entsoePrices(EIC._GR, t - 50 * H, t + 26 * H)).filter(r => r[0] >= t - 50 * H && r[0] <= t + 26 * H); }
+  catch (e) { failed.push(e.message); return []; }
+}
+
+// ---------- output per station: ENTSO-E Transparency Platform, 16.1.A (IPTO's own publication; reuse allowed with the source
+// named), generating units of 100 MW or more, published half a day or more after the event, so only past moments have it. geo.a73
+// (scripts/build_gr.mjs) names the station for a unit whose EIC code is not itself a station's id. Not entsoe.units():
+// that adds a pumped-storage unit's consumption series to its output.
+let places = null;
+async function stationOutput(t, failed) {
+  const none = { units: {}, unitsAt: null };
+  if (!hasToken() || Date.now() - t < 6 * H) return none;
+  places ||= (g => ({ ids: new Set(g.units.map(u => u[0])), a73: g.a73 || {} }))(JSON.parse(fs.readFileSync(new URL('../data/geo-gr.json', import.meta.url), 'utf8')));
+  const day = Math.floor(t / (24 * H)) * 24 * H, stamp = ms => new Date(ms).toISOString().replace(/[-:T]/g, '').slice(0, 12);
+  const got = series(`documentType=A73&processType=A16&in_Domain=${EIC._GR}&periodStart=${stamp(day)}&periodEnd=${stamp(day + 24 * H)}`, Date.now() - t > 6 * 24 * H ? 6 * H : H);
+  let timer, all;
+  try {   // a slow reply is left to finish behind: the client keeps it for the next request
+    all = await Promise.race([got, new Promise((_, no) => { timer = setTimeout(no, 15000, new Error('ENTSO-E unit output is slow')); })]);
+  } catch (e) { failed.push(e.message); got.catch(() => {}); return none; } finally { clearTimeout(timer); }
+  const units = {};
+  let unitsAt = null;
+  for (const s of all) {
+    const id = places.a73[s.unit] || s.unit, p = s.in && places.ids.has(id) ? latest(s.points, t) : null;   // no "in" side: consumption
+    if (!p || t - p[0] >= s.step) continue;
+    units[id] = (units[id] || 0) + Math.max(0, p[1]);
+    unitsAt = unitsAt === null ? p[0] : Math.min(unitsAt, p[0]);
+  }
+  for (const id in units) units[id] = Math.round(units[id]);
+  return { units, unitsAt };
+}
+
+// ---------- ENTSO-E, for what IPTO has not published yet
+const BORDERS = { AL: EIC.AL, MK: EIC.MK, BG: EIC._BG, TR: EIC.TR, IT: EIC.IT };
+
+async function recent(asked, failed) {
+  const base = Math.floor(asked / QH) * QH, from = base - 3 * H, started = Date.now();
+  const balance = Promise.all([load(EIC._GR, from, base + QH), generation(EIC._GR, from, base + QH)]);
+  // The flows and prices are asked for at the same time. ENTSO-E can take 10 s a request, and the page waits 30 s: what is
+  // not in after 24 s is left out of this reply, which is then not kept (the client keeps the late answer for the next one).
+  const early = p => { p.catch(() => {}); return p; };
+  const spot = early(entsoePrices(EIC._GR, base - 53 * H, base + 26 * H));
+  const flows = Object.entries(BORDERS).map(([to, eic]) => [to, early(Promise.all([flow(eic, EIC._GR, base - 8 * H, base + H), flow(EIC._GR, eic, base - 8 * H, base + H)]))]);
+  const within = p => new Promise((ok, no) => {
+    const timer = setTimeout(no, Math.max(0, started + 24000 - Date.now()), new Error('ENTSO-E is slow'));
+    p.then(ok, no).finally(() => clearTimeout(timer));
+  });
+  const [demandRows, genRows] = await balance;
+  const byTime = new Map(demandRows);
+  const times = [...genRows.keys()].filter(t => t >= from && t <= base && byTime.has(t)).sort((a, b) => b - a);
+  const fuels = t => Object.keys(genRows.get(t).gen).length, most = Math.max(0, ...times.map(fuels));
+  const t = times.find(x => fuels(x) === most);   // the newest quarter-hours can still be filling up
+  if (t === undefined) return null;
+  const demand = Math.round(byTime.get(t)), g = genRows.get(t), charge = Math.round(g.charge);
+  const gen = Object.fromEntries(Object.entries(g.gen).map(([f, v]) => [f, Math.max(0, Math.round(v))]));
+
+  // flows are hourly and later than the rest: each border's newest hour, if it ended no more than three hours before t
+  const older = [];
+  const got = await Promise.all(flows.map(async ([to, both]) => {
+    try {
+      const [into, out] = await within(both);
+      const back = new Map(out), p = latest(into.filter(r => back.has(r[0])), t);
+      if (!p || t - p[0] > 4 * H) return null;
+      if (t - p[0] >= H) older.push(`${to} ${clock(p[0]).slice(11)}`);
+      return { zone: '_GR', to, mw: Math.round(p[1] - back.get(p[0])) + 0, kind: 'metered' };
+    } catch (e) { failed.push(e.message); return null; }
+  }));
+  const borders = got.filter(Boolean), whole = borders.length === Object.keys(BORDERS).length;
+  const netImport = whole ? borders.reduce((s, b) => s + b.mw, 0) : null;
+
+  const notes = [
+    "IPTO's daily file for this time is not out yet (it appears the next morning): these are IPTO's figures on the ENTSO-E Transparency Platform. Unlike the daily file used for older times, they count solar on the distribution network.",
+  ];
+  if (older.length) notes.push(`Border flows come later than load and generation: these are for the hour starting (Greek time) ${older.join(', ')}.`);
+  if (!whole) notes.push(`No flow yet for: ${Object.keys(BORDERS).filter(k => !borders.some(b => b.to === k)).join(', ')}.`);
+  const gap = Math.round(Object.values(gen).reduce((s, v) => s + v, 0) - charge - demand + borders.reduce((s, b) => s + b.mw, 0));
+  if (Math.abs(gap) > 0.05 * demand) notes.push(`These figures do not balance: supply less demand is ${gap} MW (${(100 * gap / demand).toFixed(1)}% of demand).`);
+
+  const [all, stations] = await Promise.all([within(spot).catch(e => { failed.push(e.message); return []; }), stationOutput(t, failed)]);
+  const prices = all.filter(r => r[0] >= t - 50 * H && r[0] <= t + 26 * H);
+  if (Object.keys(stations.units).length) notes.push('Output per station is metered for units of 100 MW or more (ENTSO-E); smaller ones share what is left by capacity.');
+  return {
+    t, source: 'IPTO via ENTSO-E Transparency Platform',
+    zones: { _GR: { demand, gen, charge } },
+    national: { demand, gen, netImport, co2: null },
+    borders,
+    prices: prices.length ? { _GR: prices } : {}, imbalances: {},
+    ...stations,
+    notes,
+  };
+}
+
+// IPTO's file where it covers the moment asked; ENTSO-E for newer moments; the day before's file only if ENTSO-E fails
+async function build(asked) {
+  const base = Math.floor(asked / H) * H, failed = [];
+  let found = null, iptoError = null;
+  const tryIpto = days => iptoHour(base, days).catch(e => { iptoError = e.message; return null; });
+  found = await tryIpto([athensDay(base)]);
+  if (!found && hasToken()) {
+    const reply = await recent(asked, failed).catch(e => { failed.push(e.message); return null; });
+    if (reply) return { reply, partial: failed };
+  }
+  if (!found && athensDay(base - 3 * H) !== athensDay(base)) found = await tryIpto([athensDay(base - 3 * H)]);
+  if (!found) throw bad(`no Greek figures for ${clock(asked)} (Greek time): IPTO lists no realization file with them${[iptoError, ...failed].filter(Boolean).map(m => '; ' + m).join('')}.`);
 
   const { file, i, t } = found, f = figures(file, i), { units, unknown } = metered(f.stations);
   const charge = Math.round(f.pumping + f.batteryIn), netImport = f.borders.reduce((s, b) => s + b.mw, 0);
   const notes = [
-    'Greece publishes the day before: these are IPTO\'s hourly SCADA readings, not certified metering, and there are no live figures.',
+    "These are IPTO's hourly SCADA readings from its daily file, not certified metering.",
     'IPTO\'s figures cover plants on the transmission system. Solar panels and other small generators on the distribution network, much of Greece\'s solar, are in neither generation nor demand.',
     `Demand is IPTO's net load (pumping taken out). It includes ${Math.abs(f.crete)} MW ${f.crete >= 0 ? 'sent to' : 'received from'} Crete over the cable links; Crete's own generation and demand are not in these figures.`,
     'IPTO lists renewable plants one by one: those tagged PV count as solar, BM as biomass, CG (cogeneration) as gas, small hydro as hydro, and all untagged ones as wind.',
-    'No day-ahead price: the Greek market operator, HEnEx, does not allow its prices to be republished without consent.',
   ];
   if (unknown.length) notes.push(`Not on the map's station list, so shared between other stations: ${unknown.map(u => `${u.name} ${Math.round(u.mw)} MW`).join(', ')}.`);
   if (f.off.length) notes.push(`IPTO's plant rows do not add up to its own subtotals for: ${f.off.join(', ')}.`);
   const gap = Math.round(Object.values(f.gen).reduce((s, v) => s + v, 0) - charge - f.demand + netImport);
   if (Math.abs(gap) > 0.05 * f.demand) notes.push(`These figures do not balance: supply less demand is ${gap} MW (${(100 * gap / f.demand).toFixed(1)}% of demand).`);
 
-  return {
-    t, source: 'IPTO (ADMIE)',
+  const prices = await dayAhead(t, failed);
+  const reply = {
+    t, source: 'IPTO (ADMIE)' + (prices.length ? ', ENTSO-E Transparency Platform' : ''),
     zones: { _GR: { demand: f.demand, gen: f.gen, charge } },
     national: { demand: f.demand, gen: f.gen, netImport, co2: null },
     borders: f.borders,
-    prices: {}, imbalances: {},
+    prices: prices.length ? { _GR: prices } : {}, imbalances: {},
     units, unitsAt: null,
     notes,
   };
+  return { reply, partial: failed };
 }
 
-// Past times are kept 6 hours. A failure is never kept. Live requests normally fail without asking IPTO anything, because
-// today's file does not exist yet, so there is no last good live reply to fall back on.
+// Past times are kept 6 hours, live and recent ones 4 minutes. A failure, or a reply with a failed request in it, is not kept.
 const cache = new Map();
+let lastLive = null;
 export function respond(t) {
-  const now = Date.now(), live = t == null, key = live ? 'live' : Math.floor(t / H) * H;
+  const now = Date.now(), live = t == null, key = live ? 'live' : Math.floor(t / QH) * QH;
   for (const [k, e] of cache) if (now - e.at >= e.ttl) cache.delete(k);
   let e = cache.get(key);
   if (!e) {
-    const entry = { at: now, ttl: live ? 4 * 60000 : KEEP };
-    entry.p = build(live ? now : t).catch(err => { if (cache.get(key) === entry) cache.delete(key); throw bad(err.message); });
-    cache.set(key, e = entry);
+    e = { at: now, ttl: !live && key < now - 3 * H ? KEEP : 4 * 60000, done: false };
+    const entry = e, drop = () => { if (cache.get(key) === entry) cache.delete(key); };
+    e.p = build(live ? now : t).then(({ reply, partial }) => {
+      entry.done = true;
+      if (partial.length) { console.warn('gr:', [...new Set(partial)].join('; ')); drop(); }
+      if (live) lastLive = reply;
+      return reply;
+    }, err => { drop(); throw bad(err.message); });
+    cache.set(key, e);
   }
-  return e.p;
+  if (!live || e.done || !lastLive || now - lastLive.t > 3 * H) return e.p;
+  // refreshing the live figures: after 4 s, or if it fails, answer with the last good ones
+  const last = lastLive;
+  let timer;
+  return Promise.race([e.p, new Promise(r => { timer = setTimeout(r, 4000, last); })]).catch(() => last).finally(() => clearTimeout(timer));
 }

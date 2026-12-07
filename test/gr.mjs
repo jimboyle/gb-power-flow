@@ -1,4 +1,4 @@
-// Checks Greece's geo file and server figures against IPTO's live files (docs/COUNTRY.md). No web server needed.
+// Checks Greece's geo file and server figures against IPTO's files and ENTSO-E (docs/COUNTRY.md). No web server needed.
 //   node test/gr.mjs
 import fs from 'node:fs';
 import { respond, iptoFile, readXls, athensMidnight } from '../server/gr.mjs';
@@ -29,13 +29,21 @@ check(Object.values(geo.ipto).every(id => geo.units.some(u => u[0] === id)), 'ev
 for (const to of NEIGHBOURS) check(Math.abs(geo.lines.filter(l => l.to === to).reduce((s, l) => s + l.share, 0) - 1) < 1e-9, `lines to ${to}, shares adding to 1`);
 
 // ---------- server
-async function run(label, t) {
+async function run(label, t, live) {
   const start = Date.now();
   let d;
-  try { d = await respond(t); } catch (e) { check(false, `${label}: ${e.code} ${e.message}`); return; }
+  try {
+    d = await respond(live ? null : t);
+    // a slow ENTSO-E: the first reply leaves out what was late, and the next one has it
+    for (let i = 0; live && i < 2 && (d.national.netImport === null || !d.prices._GR); i++) {
+      console.log('  first reply lacks late items; asking again');
+      await new Promise(r => setTimeout(r, 20000));
+      d = await respond(null);
+    }
+  } catch (e) { check(false, `${label}: ${e.code} ${e.message}`); return; }
   const lag = (t - d.t) / 60000;
   console.log(`\n${label}: asked ${stamp(t)}, figures for ${stamp(d.t)} (${Math.round(lag)} min before), took ${Date.now() - start} ms, source ${d.source}`);
-  check(d.t % H === 0 && d.t <= t && t - d.t <= 4 * H, 'time within three hours before the one asked');
+  check(d.t % (H / 4) === 0 && d.t <= t && t - d.t <= 4 * H, 'time within three hours before the one asked');
   for (const [z, q] of Object.entries(d.zones)) {
     console.log(`  ${z}: demand ${q.demand} MW, charge ${q.charge} MW`);
     console.log('    gen:', Object.entries(q.gen).map(([f, v]) => `${f} ${v}`).join(', '));
@@ -56,18 +64,19 @@ async function run(label, t) {
   check(NEIGHBOURS.every(c => d.borders.some(b => b.to === c)), 'all five borders');
   console.log('  stations metered:', Object.keys(d.units).length, '-', Object.entries(d.units).filter(u => u[1] > 0).map(([id, mw]) => `${geo.units.find(u => u[0] === id)?.[5]} ${mw}`).join(', '));
   for (const [id, mw] of Object.entries(d.units)) { const u = geo.units.find(x => x[0] === id); check(u && mw >= 0 && mw <= u[6] * 1.25 + 10, `station ${u?.[5] ?? id}: ${mw} MW against capacity ${u?.[6]}`); }
-  console.log(`  prices: ${Object.keys(d.prices).length ? 'present' : 'none (HEnEx terms)'}`);
-  check(!Object.keys(d.prices).length, 'no HEnEx prices');
+  const rows = d.prices._GR || [], now = rows.filter(r => r[0] <= d.t).at(-1);
+  console.log(`  day-ahead prices: ${rows.length}; at the figures' time €${now?.[1]}/MWh`);
+  check(rows.length > 40 && now && d.t - now[0] < H && rows.every((r, i) => r[0] >= d.t - 50 * H && r[0] <= d.t + 26 * H && (!i || r[0] > rows[i - 1][0])), 'prices in order, in the window and reaching the time shown');
   for (const n of d.notes) console.log('  note:', n);
   return d;
 }
 
-// live: today's file does not exist yet, so the right answer is 502
+// live: IPTO has no file for today, so the figures come from ENTSO-E
 const a = respond(null), b = respond(null);
 check(a === b, 'two calls for the same moment share one fetch');
-b.catch(() => {});
-try { const d = await a; check(false, `live should give 502, got figures for ${stamp(d.t)}`); }
-catch (e) { console.log(`\nLive: ${e.code} ${e.message}`); check(e.code === 502 && e.message.includes('day before'), 'live gives 502, saying Greece publishes the day before'); }
+a.catch(() => {}); b.catch(() => {});
+const live = await run('Live', Date.now(), true);
+if (live) check(Date.now() - live.t < 3 * H && live.source.includes('ENTSO-E'), 'live figures are recent, from ENTSO-E');
 
 const asked = Date.now() - 30 * H, past = await run('30 hours ago', asked);
 

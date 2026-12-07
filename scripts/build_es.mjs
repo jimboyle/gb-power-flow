@@ -81,6 +81,13 @@ const HAND = [
   ['Gecama', 'Wind', 312, 39.720, -2.180], ['El Andévalo', 'Wind', 292, 37.620, -7.250], ['Maranchón', 'Wind', 208, 41.050, -2.210],
 ];
 
+// ---------- ENTSO-E per-unit output (16.1.A) for the hand-table plants: station name -> unit code, matched on the unit name
+// ENTSO-E gives (PIZARRO, NBALBOA, UF MULA, TALASOL, RODRI, GECAMA). The code becomes the station's id.
+const HAND_EIC = {
+  'Francisco Pizarro': '18W000000000N9F7', 'Núñez de Balboa': '18W000000000H02A', 'Mula': '18W000000000F3CQ',
+  'Talasol': '18W000000000JQVE', 'Don Rodrigo': '18W000000000AI2L', 'Gecama': '18W000000000NXBH',
+};
+
 const FUEL = { 'Nuclear': 'Nuclear', 'Fossil Gas': 'Gas', 'Fossil Hard coal': 'Coal', 'Fossil Brown coal/Lignite': 'Coal', 'Solar': 'Solar', 'Wind Onshore': 'Wind',
   'Biomass': 'Biomass', 'Waste': 'Other', 'Fossil Coal-derived gas': 'Other', 'Geothermal': 'Other', 'Hydro Water Reservoir': 'Hydro', 'Hydro Pumped Storage': 'Hydro', 'Hydro Run-of-river and poundage': 'Hydro' };
 
@@ -134,6 +141,7 @@ function main() {
 
   // ---------- stations of 10 MW or more
   const units = [], ids = new Set();
+  const a73 = {};   // a generator's EIC code -> the station it is drawn in, where they differ (server/es.mjs)
   const groups = stations();
   const stationCodes = new Map(); for (const g of groups) { const p = g.rows[0].eic_p; stationCodes.set(p, (stationCodes.get(p) || 0) + 1); }
   for (const g of groups) {
@@ -144,10 +152,11 @@ function main() {
     let id = g.rows.length > 1 && stationCodes.get(plant) === 1 ? plant : first;
     if (ids.has(id)) id = first;
     ids.add(id);
+    for (const r of g.rows) if (r.eic_g !== id) a73[r.eic_g] = id;
     units.push([id, ...ll(g.lat, g.lon), '_ES', g.fuel, nameOf(g.rows), Math.round(mw)]);
   }
   const fromJrc = units.length;
-  HAND.forEach(([name, fuel, mw, lat, lon], i) => units.push([`ES-${i + 1}`, ...ll(lat, lon), '_ES', fuel, name, mw]));
+  HAND.forEach(([name, fuel, mw, lat, lon], i) => units.push([HAND_EIC[name] || `ES-${i + 1}`, ...ll(lat, lon), '_ES', fuel, name, mw]));
   if (new Set(units.map(u => u[0])).size !== units.length) throw new Error('duplicate station ids');
   units.sort((a, b) => b[6] - a[6]);
 
@@ -172,7 +181,7 @@ function main() {
   const lines = B.map(([to, label, share, a, b, c, d]) => { const [x1, y1] = ll(a, b), [x2, y2] = ll(c, d); return { zone: '_ES', to, label, share, x1, y1, x2, y2 }; });
 
   const cap = Object.fromEntries(Object.entries(CAP).map(([f, v]) => [f, Math.round(v)]));
-  const geo = { cc: 'es', name: 'Spain', view, zones, links: [], units, cap: { _ES: cap }, lines };
+  const geo = { cc: 'es', name: 'Spain', view, zones, links: [], units, cap: { _ES: cap }, lines, a73 };
   fs.writeFileSync(path.join(ROOT, 'data', 'geo-es.json'), JSON.stringify(geo));
 
   console.log(`Spain: rings mainland ${main.length}, Balearic ${balearic.length}, Canary ${canary.length}; view ${view.join(' ')} km`);

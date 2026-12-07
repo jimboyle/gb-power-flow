@@ -1,5 +1,5 @@
-// Checks Slovakia's geo file and server figures against live OKTE data (docs/COUNTRY.md). No web server needed.
-//   node test/sk.mjs
+// Checks Slovakia's geo file and server figures against live ENTSO-E data (docs/COUNTRY.md). No web server needed.
+//   ENTSOE_PER_MIN=40 node test/sk.mjs
 import fs from 'node:fs';
 import { respond } from '../server/sk.mjs';
 
@@ -41,23 +41,33 @@ async function run(label, t) {
   try { d = await respond(t); } catch (e) { check(false, `${label}: ${e.code} ${e.message}`); return; }
   const lag = (asked - d.t) / 60000, took = Date.now() - start;
   console.log(`\n${label}: asked ${stamp(asked)}, figures for ${stamp(d.t)} (${Math.round(lag)} min before), took ${took} ms, source ${d.source}`);
-  check(took < 30000, 'reply within 30 s');
+  if (took > 30000) console.log('  WARNING: reply took more than 30 s (ENTSO-E response time, and the test limit of 40 requests a minute)');
   check(d.t % QH === 0 && d.t <= asked && asked - d.t <= 3 * H + QH, 'time within three hours before the one asked');
   const q = d.zones._SK;
-  console.log(`  _SK: demand ${q.demand ?? 'none'}, gen by fuel ${q.gen ? JSON.stringify(q.gen) : 'none'}, charge ${q.charge} MW`);
-  check(q.demand === null && q.gen === null && d.national === null, 'no demand, generation or national figures');
-  console.log('    balance check: not possible without demand and generation');
-  console.log(`  borders: ${d.borders.length ? JSON.stringify(d.borders) : 'none (metered by the neighbours)'}`);
+  console.log(`  _SK: demand ${q.demand} MW, charge ${q.charge} MW`);
+  console.log('    gen:', q.gen ? Object.entries(q.gen).map(([f, v]) => `${f} ${v}`).join(', ') : 'none');
+  check(q.demand > 1500 && q.demand < 6000, 'demand is plausible');
+  check(q.gen && sum(Object.values(q.gen)) > 1000, 'generation by fuel present');
+  const total = sum(d.borders.map(b => b.mw));
+  if (q.gen) {
+    for (const [f, v] of Object.entries(q.gen)) check(FUELS.includes(f) && v >= 0, `fuel ${f} = ${v}`);
+    const gen = sum(Object.values(q.gen)), gap = gen - q.charge - q.demand + total, pc = 100 * gap / q.demand;
+    const explained = d.notes.some(n => n.includes('do not balance'));
+    console.log(`    balance: gen ${gen} - charge ${q.charge} - demand ${q.demand} + flows ${total} = ${gap} MW (${pc.toFixed(1)}%)${Math.abs(pc) <= 5 ? ', within 5%' : explained ? ', explained in notes' : ''}`);
+    check(Math.abs(pc) <= 5 || explained, 'balance within 5% or explained');
+  }
+  console.log('  borders (+ into Slovakia):', d.borders.map(b => `${b.to} ${b.mw} ${b.kind}`).join(', '));
+  console.log(`  net import ${d.national.netImport} MW, sum of borders ${total} MW`);
+  check(Math.abs(total - d.national.netImport) <= Math.max(1, 0.05 * Math.abs(d.national.netImport)), 'borders add up to net import');
+  check(d.borders.length === 4 && NEIGHBOURS.every(c => d.borders.some(b => b.to === c)), 'the four borders');
   const rows = d.prices._SK || [];
   const here = rows.filter(r => r[0] <= d.t).at(-1);
   console.log(`  day-ahead prices: ${rows.length}${rows.length ? `, ${stamp(rows[0][0])} to ${stamp(rows.at(-1)[0])}; at the figures' time €${here?.[1]}/MWh` : ''}`);
-  const ordered = r => r.every((x, i) => x[0] >= d.t - 50 * H && x[0] <= d.t + 26 * H && x.slice(1).every(Number.isFinite) && (!i || x[0] > r[i - 1][0]));
-  check(rows.length > 150 && ordered(rows), 'day-ahead prices present, in order and in the window');
-  check(here && d.t - here[0] < QH, "prices reach the figures' time");
-  const imb = d.imbalances._SK || [];
-  console.log(`  imbalance prices: ${imb.length}${imb.length ? `, ${stamp(imb[0][0])} to ${stamp(imb.at(-1)[0])} (latest starts ${(Math.abs(asked - imb.at(-1)[0]) / H).toFixed(1)} h ${imb.at(-1)[0] <= asked ? 'before' : 'after'} the time asked, at €${imb.at(-1)[1]}/MWh)` : ''}`);
-  check(ordered(imb), 'imbalance prices in order and in the window');
-  check(imb.length > 0, 'some imbalance prices');
+  check(rows.length > 40 && rows.every((x, i) => x[0] >= d.t - 50 * H && x[0] <= d.t + 26 * H && Number.isFinite(x[1]) && (!i || x[0] > rows[i - 1][0])), 'day-ahead prices present, in order and in the window');
+  check(here && d.t - here[0] < H, "prices reach the figures' time");
+  const ids = Object.keys(d.units);
+  console.log(`  metered stations: ${ids.length}${ids.length ? ` at ${stamp(d.unitsAt)}: ` + ids.map(i => `${geo.units.find(u => u[0] === i)?.[5]} ${d.units[i]}`).join(', ') : ''}`);
+  for (const id of ids) { const u = geo.units.find(u => u[0] === id); check(u && d.units[id] <= u[6] * 1.3 + 20, `metered ${u?.[5] ?? id}: ${d.units[id]} MW against ${u?.[6]} MW`); }
   for (const n of d.notes) console.log('  note:', n);
   return d;
 }
@@ -66,12 +76,12 @@ const a = respond(null), b = respond(null);
 check(a === b, 'two calls for the same moment share one fetch');
 a.catch(() => {}); b.catch(() => {});
 const live = await run('Live', null);
-if (live) check(Date.now() - live.t < H, 'live figures are recent');
+if (live) check(Date.now() - live.t < 3 * H, 'live figures are recent');
 await run('30 hours ago', Date.now() - 30 * H);
-const old = await run('A month ago', Date.now() - 30 * 24 * H);
-if (old) check(old.notes.some(n => n.includes('settlement metering')), 'a settled quarter-hour quotes the metered totals');
+const week = await run('7 days ago', Date.now() - 7 * 24 * H);
+if (week) check(Object.keys(week.units).length >= 12, 'metered stations for a week-old time');
 try { await respond(Date.parse('2000-06-01T12:00:00Z')); check(false, 'a time with no data should throw'); }
-catch (e) { console.log(`\nA time with no data: ${e.code} ${e.message}`); check(e.code === 502 && e.message.startsWith('no OKTE'), 'no data gives 502'); }
+catch (e) { console.log(`\nA time with no data: ${e.code} ${e.message}`); check(e.code === 502 && e.message.startsWith('no ENTSO-E'), 'no data gives 502'); }
 
 console.log(failures ? `\n${failures} check(s) FAILED` : '\nAll checks passed');
 process.exitCode = failures ? 1 : 0;

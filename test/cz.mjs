@@ -1,6 +1,6 @@
-// Checks Czechia's geo file and server figures against live data from ČEPS, OTE and ČNB (docs/COUNTRY.md). No web server
+// Checks Czechia's geo file and server figures against live data from ENTSO-E, ČEPS, OTE and ČNB (docs/COUNTRY.md). No web server
 // needed.
-//   node test/cz.mjs
+//   ENTSOE_PER_MIN=40 node test/cz.mjs
 import fs from 'node:fs';
 import { respond } from '../server/cz.mjs';
 
@@ -67,6 +67,9 @@ async function run(label, t) {
     check(rows.every((r, i) => r[0] >= d.t - 50 * H && r[0] <= d.t + 26 * H && (!i || r[0] > rows[i - 1][0])), `${name} in order and in the window`);
     check(now && d.t - now[0] <= slack, `${name} reach the figures' time`);
   }
+  const ids = Object.keys(d.units);
+  console.log(`  metered stations: ${ids.length}${ids.length ? ` at ${new Date(d.unitsAt).toISOString().slice(0, 16)}Z: ` + ids.map(i => `${geo.units.find(u => u[0] === i)?.[5]} ${d.units[i]}`).join(', ') : ''}`);
+  for (const id of ids) { const u = geo.units.find(u => u[0] === id); check(u && d.units[id] <= u[6] * 1.3 + 20, `metered ${u?.[5] ?? id}: ${d.units[id]} MW against ${u?.[6]} MW`); }
   for (const n of d.notes) console.log('  note:', n);
   return d;
 }
@@ -75,8 +78,10 @@ const a = respond(null), b = respond(null);
 check(a === b, 'two calls for the same moment share one fetch');
 a.catch(() => {}); b.catch(() => {});
 const live = await run('Live', null);
-if (live) check(Date.now() - live.t < H, 'live figures are recent');
+if (live) check(Date.now() - live.t < 2 * H, 'live figures are recent');
 await run('30 hours ago', Date.now() - 30 * H);
+const old = await run('4 days ago (output per unit is out by then)', Date.now() - 96 * H);
+if (old) check(Object.keys(old.units).length >= 8, 'metered stations for a four-day-old time');
 await run('The night the clocks went back', Date.parse('2026-10-25T01:20:00Z'));
 try { await respond(Date.parse('2001-06-01T12:00:00Z')); check(false, 'a time with no data should throw'); }
 catch (e) { console.log(`\nA time with no data: ${e.code} ${e.message}`); check(e.code === 502, 'no data gives 502'); }

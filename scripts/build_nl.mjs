@@ -69,10 +69,15 @@ const CHANGES = [
   ['Sloecentrale unit 10', { name: 'Sloe 10' }, 'JRC (name only)'],
   ['GDFSUEZ_NL_EC-22', { name: 'Bergum EC-22' }, "JRC (position); the name Bergum is from the author's knowledge"],
   ['MK11 50kV', { name: 'Merwedekanaal 11' }, 'JRC (name only)'],
-  ['ENECOGEN-U10', { name: 'Enecogen 10' }, 'JRC (name only)'],
-  ['ENECOGEN-U20', { name: 'Enecogen 20' }, 'JRC (name only)'],
+  ['ENECOGEN-U10', { name: 'Enecogen', mw: 844 }, "ENTSO-E 16.1.A meters both units as one, \"ENECOGEN-U10\" (918 MW seen): drawn as one station of JRC's two 422 MW"],
+  ['ENECOGEN-U20', { drop: true }, 'Counted in the row above'],
   ['Westereems 2 Tennet', { name: 'Westereems wind farm' }, 'JRC (name only)'],
 ];
+// ---------- ENTSO-E per-unit output (16.1.A) whose unit code is not a station's id: unit EIC -> station id, for
+// server/nl.mjs. REC-A, REC-B and REC-X are the three units of the Rijnmond Energy Center, JRC's "Rijnmond I" (matched on
+// the names ENTSO-E gives).
+const A73 = { '49W0000000001136': '49W000000000057R', '49W0000000001144': '49W000000000057R', '49W0000000001152': '49W000000000057R' };
+
 const FUEL = { 'Fossil Gas': 'Gas', 'Fossil Hard coal': 'Coal', 'Nuclear': 'Nuclear', 'Wind Onshore': 'Wind' };
 
 function jrcRows() {
@@ -153,7 +158,7 @@ async function main() {
   ];
   const lines = B.map(([to, label, share, a, b, c, d]) => { const [x1, y1] = ll(a, b), [x2, y2] = ll(c, d); return { zone: '_NL', to, label, share, x1, y1, x2, y2 }; });
 
-  const geo = { cc: 'nl', name: 'Netherlands', view, zones: { _NL: { name: 'Netherlands', d: pathOf(rings), cx, cy, slug: 'netherlands' } }, links: [], units, cap: { _NL: cap }, lines };
+  const geo = { cc: 'nl', name: 'Netherlands', view, zones: { _NL: { name: 'Netherlands', d: pathOf(rings), cx, cy, slug: 'netherlands' } }, links: [], units, cap: { _NL: cap }, lines, a73: A73 };
   fs.mkdirSync(path.join(ROOT, 'data'), { recursive: true });
   fs.writeFileSync(path.join(ROOT, 'data', 'geo-nl.json'), JSON.stringify(geo));
 

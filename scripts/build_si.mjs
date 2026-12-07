@@ -7,6 +7,7 @@
 //                 source named (Eurostat copyright policy, CC BY 4.0)
 //   Stations      JRC Open Power Plants Database 2019 (inputs/eu/jrc; (c) European Union, CC BY 4.0), then the hand table
 //                 below for stations it lacks
+//   Unit codes    ENTSO-E Transparency Platform, actual generation per unit (16.1.A), for server/si.mjs's metered output
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -35,6 +36,11 @@ const HAND = [
 // units in JRC that have closed since 2019 (author's knowledge): Trbovlje's lignite unit and Šoštanj unit 4
 const CLOSED = /^(TET 4|TEŠ 4)$/;
 const NAMES = { NEK: 'Krško nuclear (half is Croatia\'s)', TEB: 'TE Brestanica PB1–PB5', 'TEŠ': 'TE Šoštanj units 5 and 6', 'Energetika Ljubljana': 'TE-TOL Ljubljana', 'ČHE Avče': 'ČHE Avče (pumped storage)' };
+// ---------- ENTSO-E generating unit EIC -> the station it belongs to, by JRC plant name. Where a station is one published
+// unit it takes that unit's code as its id; the others are summed. All six units ENTSO-E lists are matched. Brestanica's
+// blocks 4 and 5 are most of PB1–PB5 (the first three are too small to be published).
+const ENTSOE_ONE = { NEK: '28W-G-000000041W', 'ČHE Avče': '28W-G-000000123U' };
+const ENTSOE_MANY = { '28W-G-0000000130': 'TEB', '28W-G-000000014Z': 'TEB', '28W-G-000000055L': 'TEŠ', '28W-G-000000121Y': 'TEŠ' };
 const JRC_FUEL = t => (/^Hydro/.test(t) ? 'Hydro' : t === 'Nuclear' ? 'Nuclear' : t === 'Fossil Gas' ? 'Gas' : /coal/i.test(t) ? 'Coal' : 'Other');
 
 // ---------- border lines: [to, label, share, own substation lat, lon, far substation lat, lon]. Substations and shares are
@@ -109,13 +115,16 @@ async function main() {
     if (out > 3) throw new Error(`${name} is ${out.toFixed(1)} km outside Slovenia`);
     units.push([id, ...ll(lat, lon), '_SI', fuel, name, Math.round(mw * 10) / 10]);
   };
-  const plants = new Map();
+  const plants = new Map(), entsoe = {};
   for (const r of jrcRows()) if (!CLOSED.test(r.name_g)) (plants.get(r.eic_p) || plants.set(r.eic_p, []).get(r.eic_p)).push(r);
   for (const [eic, list] of plants) {
     const r = list[0];
-    place(eic, NAMES[r.name_p] || r.name_p, JRC_FUEL(r.type_g), list.reduce((s, u) => s + +u.capacity_g, 0), +r.lat, +r.lon);
+    const id = ENTSOE_ONE[r.name_p] || eic;
+    for (const [unit, plant] of Object.entries(ENTSOE_MANY)) if (plant === r.name_p) entsoe[unit] = id;
+    place(id, NAMES[r.name_p] || r.name_p, JRC_FUEL(r.type_g), list.reduce((s, u) => s + +u.capacity_g, 0), +r.lat, +r.lon);
   }
   const fromJrc = units.length;
+  if (Object.keys(entsoe).length !== Object.keys(ENTSOE_MANY).length) throw new Error('an ENTSO-E unit has lost its station');
   HAND.forEach(([name, fuel, mw, lat, lon], i) => place(`SI-${i + 1}`, name, fuel, mw, lat, lon));
   if (new Set(units.map(u => u[0])).size !== units.length) throw new Error('duplicate station ids');
   for (const fuel of new Set(units.map(u => u[4]))) {
@@ -133,7 +142,7 @@ async function main() {
     return { zone: '_SI', to, label, share, x1, y1, x2, y2 };
   });
 
-  const geo = { cc: 'si', name: 'Slovenia', view, zones: { _SI: { name: 'Slovenia', d: pathOf(rings), cx, cy, slug: 'slovenia' } }, links: [], units, cap: { _SI: cap }, lines };
+  const geo = { cc: 'si', name: 'Slovenia', view, zones: { _SI: { name: 'Slovenia', d: pathOf(rings), cx, cy, slug: 'slovenia' } }, links: [], units, cap: { _SI: cap }, lines, entsoe };
   fs.mkdirSync(path.join(ROOT, 'data'), { recursive: true });
   fs.writeFileSync(path.join(ROOT, 'data', 'geo-si.json'), JSON.stringify(geo));
 

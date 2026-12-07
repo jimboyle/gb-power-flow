@@ -1,7 +1,7 @@
 // Checks Latvia's geo file and server figures against live data (docs/COUNTRY.md). No web server needed.
 //   node test/lv.mjs
 import fs from 'node:fs';
-import { respond } from '../server/lv.mjs';
+import { respond, UNITS } from '../server/lv.mjs';
 
 const H = 3600000, QH = 900000;
 const FUELS = ['Wind', 'Hydro', 'Gas', 'Nuclear', 'Solar', 'Biomass', 'Oil', 'Coal', 'Storage', 'Other'];
@@ -28,6 +28,8 @@ for (const to of ['_EE', '_LT', 'RU']) {
   const same = geo.lines.filter(l => l.to === to);
   check(same.length && Math.abs(same.reduce((s, l) => s + l.share, 0) - 1) < 1e-9, `lines to ${to}, shares adding to 1`);
 }
+
+check(Object.keys(UNITS).every(n => geo.units.some(u => u[5] === n)), 'every station named in the unit table is on the map');
 
 // ---------- server
 function show(label, asked, d, ms, isLive) {
@@ -66,6 +68,10 @@ function show(label, asked, d, ms, isLive) {
     check(rows.every((r, i) => r[0] >= d.t - 50 * H && r[0] <= d.t + ahead && (!i || r[0] > rows[i - 1][0])), `${name} in order and in the window`);
     check(now && d.t - now[0] <= 3 * H, `${name} reach within three hours of the figures' time`);
   }
+  const byId = new Map(geo.units.map(u => [u[0], u]));
+  console.log(`  metered stations${d.unitsAt ? ` (${stamp(d.unitsAt)})` : ''}: ${Object.entries(d.units).map(([id, v]) => `${byId.get(id)?.[5]} ${v}`).join(', ') || 'none'}`);
+  check(Object.entries(d.units).every(([id, v]) => byId.has(id) && v >= 0 && v <= 1.25 * byId.get(id)[6] + 20), 'metered stations are on the map and within capacity');
+  check(!d.unitsAt || (d.unitsAt <= d.t && d.t - d.unitsAt < 2 * H), 'station figures are for the time of the reply');
   for (const n of d.notes) console.log('  note:', n);
 }
 
@@ -85,7 +91,8 @@ const t30 = Date.now() - 30 * H, c = respond(t30), c2 = respond(t30);
 check(c === c2, 'two calls for the same past moment share one fetch');
 c.catch(() => {}); c2.catch(() => {});
 await run('30 hours ago', t30);
-await run('A week ago', Date.now() - 7 * 24 * H);
+const week = await run('A week ago', Date.now() - 7 * 24 * H);
+if (week) check(Object.keys(week.units).length > 0, 'a week-old reply has metered stations');
 await run('Recent past, 90 minutes ago', Date.now() - 1.5 * H);
 // before AST's series, and in the future: nothing to give
 for (const [label, t] of [['January 1990', Date.parse('1990-01-01T12:00:00Z')], ['Two days ahead', Date.now() + 48 * H]]) {

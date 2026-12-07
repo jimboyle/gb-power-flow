@@ -48,6 +48,8 @@ Every newer country is three new files, and no edits to shared files:
   say so in your final message.
 - **Figures that do not add up** are reported in `notes`. The map closes each country's gap itself, showing a
   shortfall as Other generation and a surplus as demand. Don't fudge the published figures to make them balance.
+- **ENTSO-E** is read only through `server/entsoe.mjs` (see its header: token, zone codes, fuels, rate limit). Never
+  call the API another way, never print the token, and run tests with `ENTSOE_PER_MIN=40` when several share it.
 - **Cold starts:** the first reply after a server restart must arrive within the page's 30 s timeout. Cache whatever
   is slow, and refresh it behind the reply.
 

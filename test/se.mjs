@@ -1,9 +1,12 @@
 // Checks data/geo-se.json and server/se.mjs against live data and prints a short report (docs/COUNTRY.md).
 //   node test/se.mjs
 import fs from 'node:fs';
-import { respond } from '../server/se.mjs';
+import { respond, UNITS } from '../server/se.mjs';
 import { parsePath, area } from '../scripts/eu_proj.mjs';
 
+// At the request cap (ENTSOE_PER_MIN) the ENTSO-E client waits on a timer that does not hold node open, and with no web
+// server here node would quit mid-test: this one holds it.
+const alive = setInterval(() => {}, 1000);
 const HOUR = 36e5, ZONES = ['_SE1', '_SE2', '_SE3', '_SE4'];
 const FUELS = 'Wind Hydro Gas Nuclear Solar Biomass Oil Coal Storage Other'.split(' ');
 let failed = 0;
@@ -46,7 +49,9 @@ function report(r) {
     const gen = sum(Object.values(Z.gen)), b = sum(r.borders.filter(x => x.zone === z).map(x => x.mw));
     const i = sum(r.internal.map(([a, c, v]) => (c === z ? v : a === z ? -v : 0)));
     const gap = gen - Z.charge - Z.demand + b + i, pc = 100 * gap / Z.demand;
-    console.log(`${z} ${mw(Z.demand)} ${mw(gen)}  | ${Object.entries(Z.gen).map(([f, v]) => `${f} ${v}`).join(', ').padEnd(52)}| ${mw(b)} ${mw(i)}   ${mw(gap)} ${pc.toFixed(1)}%${Z.est ? '  est' : ''}${Z.t ? `  (national figures ${when(Z.t)})` : ''}`);
+    console.log(`${z} ${mw(Z.demand)} ${mw(gen)}  | ${Object.entries(Z.gen).map(([f, v]) => `${f} ${v}`).join(', ').padEnd(52)}| ${mw(b)} ${mw(i)}   ${mw(gap)} ${pc.toFixed(1)}%${Z.est ? '  est' : ''}${Z.t ? `  (zone figures ${when(Z.t)}, ${Math.round((Date.now() - Z.t) / 60000)} min old)` : ''}`);
+    check(!Z.t || (Z.t < r.t && r.t - Z.t <= 3 * HOUR), `${z} figures are at most three hours before the flows`);
+    check(!Z.est || r.notes.some(n => n.startsWith('ENTSO-E has no usable') || n.startsWith('ENTSO-E did not answer')), `${z} is estimated only as the fallback, and a note says so`);
     check(Math.abs(pc) <= 5 || balanceNotes.includes(z.slice(1)), `${z} balances within 5% or the gap is in the notes`);
     check(Object.entries(Z.gen).every(([f, v]) => FUELS.includes(f) && v >= 0), `${z} has known fuels, none negative`);
     for (const f of ['Hydro', 'Wind', 'Nuclear']) check((Z.gen[f] || 0) <= 1.05 * (g.cap[z][f] || 0) + 1, `${z} ${f} ${Z.gen[f]} MW within installed capacity ${g.cap[z][f] || 0}`);
@@ -64,12 +69,15 @@ function report(r) {
   console.log(`zone production adds to ${built} MW; national production ${published} MW (${off.toFixed(1)}%). National production + net import − demand: ${Math.round(supply)} MW`);
   check(Math.abs(off) <= 5 || balanceNotes, 'zone production matches national production within 5%, or a note says why');
   const span = a => (a.length ? `${a.length} (${when(a[0][0])} to ${when(a.at(-1)[0])})` : '0');
-  for (const z of ['_SE3', '_SE4']) {
+  for (const z of ZONES) {
     const a = r.prices[z] || [];
     console.log(`day-ahead ${z}: ${span(a)}`);
     check(a.some(p => Math.abs(p[0] - r.t) < HOUR), `${z} day-ahead price covering the moment`);
+    check(a.every(p => p[0] >= r.t - 50 * HOUR && p[0] <= r.t + 26 * HOUR), `${z} day-ahead prices in the window`);
   }
-  check(!r.prices._SE1 && !r.prices._SE2, 'no day-ahead for SE1 or SE2');
+  const byId = new Map(g.units.map(u => [u[0], u]));
+  console.log(`metered stations${r.unitsAt ? ` (${when(r.unitsAt)})` : ''}: ${Object.entries(r.units).map(([id, v]) => `${byId.get(id)?.[5]} ${v}`).join(', ') || 'none'}`);
+  check(Object.entries(r.units).every(([id, v]) => byId.has(id) && v >= 0 && v <= 1.25 * byId.get(id)[6] + 20), 'metered stations are on the map and within capacity');
   for (const z of ZONES) {
     const a = r.imbalances[z] || [];
     console.log(`imbalance ${z}: ${span(a)}`);
@@ -79,6 +87,7 @@ function report(r) {
 }
 
 geoReport();
+check(Object.keys(UNITS).every(n => g.units.some(u => u[5] === n)), 'every station named in the unit table is on the map');
 
 // Statnett sends four of Sweden's cables with the sign reversed, and server/se.mjs turns them round. Energinet meters the
 // two Danish ones too: both must tell the same story, or Statnett has changed its feed.
@@ -100,13 +109,16 @@ async function run(label, t, mayBeMissing) {
     let r = await respond(t);
     console.log(`first reply in ${((Date.now() - start) / 1000).toFixed(1)} s`);
     check(Date.now() - start < 30000, 'first reply within 30 s');
-    for (let i = 0; i < 3 && !(r.prices._SE3 && r.prices._SE4); i++) {
-      console.log('no day-ahead price yet (Energinet limits the call rate): asking again in 65 s');
+    const old = t != null && Date.now() - t > 144 * HOUR;   // old enough for station output
+    for (let i = 0; i < 3 && !(ZONES.every(z => r.prices[z]) && (!old || r.unitsAt)); i++) {
+      console.log('a day-ahead price or the station output is missing (Energinet limits the call rate, ENTSO-E can be slow): asking again in 65 s');
       await new Promise(done => setTimeout(done, 65000));
       r = await respond(t);
     }
     if (t != null) check(r.t <= t && t - r.t <= 3 * HOUR, `the reply is for the time asked, got ${when(r.t)}`);
     report(r);
+    if (t == null) check(ZONES.every(z => !r.zones[z].est), 'live zone figures are measured, not estimated');
+    if (t != null && Date.now() - t > 144 * HOUR) check(Object.keys(r.units).length > 5, 'a week-old reply has metered stations');
     if (t == null) await againstDenmark(r);
   } catch (e) {
     console.log(`  ${e.code || ''}: ${e.message}`);
@@ -115,7 +127,8 @@ async function run(label, t, mayBeMissing) {
 }
 await run('live: respond(null)', null);
 await run('past: respond(now - 30 h)', Date.now() - 30 * HOUR, true);   // may be too recent for eSett: 502 is then right
-await run('past: respond(now - 5 days)', Date.now() - 120 * HOUR);
+await run('past: respond(now - 7 days)', Date.now() - 168 * HOUR);
 
 console.log(failed ? `\n${failed} check(s) failed` : '\nall checks passed');
 process.exitCode = failed ? 1 : 0;
+clearInterval(alive);

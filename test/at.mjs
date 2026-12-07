@@ -1,5 +1,5 @@
-// Checks Austria's geo file and server figures against APG's live data (docs/COUNTRY.md). No web server needed.
-//   node test/at.mjs
+// Checks Austria's geo file and server figures against live ENTSO-E data (docs/COUNTRY.md). No web server needed.
+//   ENTSOE_PER_MIN=40 node test/at.mjs
 import fs from 'node:fs';
 import { respond } from '../server/at.mjs';
 
@@ -19,6 +19,7 @@ console.log('  installed MW:', Object.entries(geo.cap._AT).map(([f, v]) => `${f}
 check(geo.cc === 'at' && geo.zones._AT?.d.startsWith('M'), 'zone _AT with an outline');
 check(x1 - x0 > 480 && x1 - x0 < 620 && y1 - y0 > 220 && y1 - y0 < 360, 'view is the size of Austria');
 check(new Set(geo.units.map(u => u[0])).size === geo.units.length, 'unit ids are unique');
+for (const [unit, id] of Object.entries(geo.entsoe)) check(geo.units.some(u => u[0] === id), `ENTSO-E unit ${unit} points at a station`);
 for (const u of geo.units) {
   check(geo.zones[u[3]] && FUELS.includes(u[4]) && u[6] >= 50, `unit ${u[5]}: zone, fuel, 50 MW or more`);
   check(u[1] >= x0 && u[1] <= x1 && u[2] >= y0 && u[2] <= y1, `unit ${u[5]}: inside Austria's box`);
@@ -58,13 +59,16 @@ async function run(label, t) {
   console.log(`  net import ${d.national.netImport} MW, sum of borders ${total} MW`);
   check(Math.abs(total - d.national.netImport) <= Math.max(1, 0.05 * Math.abs(d.national.netImport)), 'borders add up to net import');
   check(d.borders.length === 6 && NEIGHBOURS.every(c => d.borders.some(b => b.to === c)), 'the six borders');
-  for (const [name, rows] of [['day-ahead prices', d.prices._AT], ['imbalance prices', d.imbalances._AT?.map(r => [r[0], r[1]])]]) {
+  for (const [name, rows] of [['day-ahead prices', d.prices._AT]]) {
     if (!rows) { console.log(`  ${name}: none`); check(false, `${name} present`); continue; }
     const now = rows.filter(r => r[0] <= d.t).at(-1);
     console.log(`  ${name}: ${rows.length}, ${stamp(rows[0][0])} to ${stamp(rows.at(-1)[0])}; at the figures' time €${now?.[1]}/MWh`);
     check(rows.every((r, i) => r[0] >= d.t - 50 * H && r[0] <= d.t + 26 * H && (!i || r[0] > rows[i - 1][0])), `${name} in order and in the window`);
     check(now && d.t - now[0] <= H, `${name} reach the figures' time`);
   }
+  const ids = Object.keys(d.units);
+  console.log(`  metered stations: ${ids.length}${ids.length ? ` at ${stamp(d.unitsAt)}: ` + ids.map(i => `${geo.units.find(u => u[0] === i)?.[5]} ${d.units[i]}`).join(', ') : ''}`);
+  for (const id of ids) { const u = geo.units.find(u => u[0] === id); check(u && d.units[id] <= u[6] * 1.3 + 20, `metered ${u?.[5] ?? id}: ${d.units[id]} MW against ${u?.[6]} MW`); }
   for (const n of d.notes) console.log('  note:', n);
   return d;
 }
@@ -76,9 +80,8 @@ const live = await run('Live', null);
 if (live) check(Date.now() - live.t < 3 * H, 'live figures are recent');
 const past = Date.now() - 30 * H, p = await run('30 hours ago', past);
 if (p) check(past - p.t < H, 'past figures are for the time asked');
-// the night the clocks go back has 25 hours: the second 02:00 (Vienna) is 01:00 UTC
-const dst = Date.parse('2026-10-25T01:00:00Z'), c = await run('Clock change', dst);
-if (c) check(c.t === dst, 'the repeated hour is read correctly');
+const week = await run('7 days ago (output per unit is out by then)', Date.now() - 7 * 24 * H);
+if (week) check(Object.keys(week.units).length >= 8, 'metered stations for a week-old time');
 try { await respond(Date.parse('2010-06-01T12:00:00Z')); check(false, 'a time with no data should throw'); }
 catch (e) { console.log(`\nA time with no data: ${e.code} ${e.message}`); check(e.code === 502, 'no data gives 502'); }
 

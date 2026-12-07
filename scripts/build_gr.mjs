@@ -16,22 +16,23 @@ import { iptoFile, readDay } from '../server/gr.mjs';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 // ---------- stations: [name, fuel, JRC unit names, IPTO row names (a trailing "(GT1)", "(ST)" … is ignored), extra]
-// extra: { mw, at: [lat, lon] } for what JRC lacks or has wrong. Source of every such value, and of every fuel that differs
+// extra: { mw, at: [lat, lon] } for what JRC lacks or has wrong, and { eic } for the code of ENTSO-E's per-unit output
+// (matched on the unit name it gives: AG_NIKOLAOS2, KOMOTINI_POWER, PTOLEMAIDA5). Source of every such value, and of every fuel that differs
 // from JRC's: the author's knowledge of the plant and the town or dam it stands at; capacities nominal, positions
 // approximate (a few km). Not checked against a register.
 const S = [
   ['Agios Dimitrios', 'Coal', ['AG_DIMITRIOS1', 'AG_DIMITRIOS2', 'AG_DIMITRIOS3', 'AG_DIMITRIOS4', 'AG_DIMITRIOS5'], ['ΑΓ. ΔΗΜΗΤΡΙΟΣ 1', 'ΑΓ. ΔΗΜΗΤΡΙΟΣ 2', 'ΑΓ. ΔΗΜΗΤΡΙΟΣ 3', 'ΑΓ. ΔΗΜΗΤΡΙΟΣ 4', 'ΑΓ. ΔΗΜΗΤΡΙΟΣ 5']],
   ['Megalopoli 4', 'Coal', ['MEGALOPOLI4'], ['ΜΕΓΑΛΟΠΟΛΗ 4']],
-  ['Ptolemaida 5', 'Coal', [], ['ΠΤΟΛΕΜΑΙΔΑ 5'], { mw: 615, at: [40.488, 21.722] }],
+  ['Ptolemaida 5', 'Coal', [], ['ΠΤΟΛΕΜΑΙΔΑ 5'], { mw: 615, at: [40.488, 21.722], eic: '29WGU-PTOLEM--VN' }],
   ['Thessaloniki (Elpedison)', 'Gas', ['ELPEDISON_THESS'], ['ELPEDISON_THESS']],
   ['Thisvi (Elpedison)', 'Gas', ['ELPEDISON_THISVI'], ['ELPEDISON_THISVI']],
   ['Korinthos Power', 'Gas', ['KORINTHOS_POWER'], ['KORINTHOS_POWER']],
   ['Agios Nikolaos (Protergia CC)', 'Gas', ['PROTERGIA_CC'], ['PROTERGIA_CC']],
-  ['Agios Nikolaos 2 (Metlen)', 'Gas', [], ['AG_NIKOLAOS2'], { mw: 826, at: [38.362, 22.702] }],
+  ['Agios Nikolaos 2 (Metlen)', 'Gas', [], ['AG_NIKOLAOS2'], { mw: 826, at: [38.362, 22.702], eic: '29WGU-AGNIKOLII6' }],
   ['Aluminium of Greece cogeneration', 'Gas', ['ALOUMINIO'], ['ΑΛΟΥΜΙΝΙΟ']],
   ['Aliveri 5', 'Gas', ['ALIVERI5'], ['ΑΛΙΒΕΡΙ 5']],
   ['Heron (Thiva)', 'Gas', ['HERON_CC', 'HERON1', 'HERON2', 'HERON3'], ['ΘΗΣ ΗΡΩΝ']],
-  ['Komotini Power', 'Gas', [], ['KOMOTINI_POWER'], { mw: 877, at: [41.075, 25.440] }],
+  ['Komotini Power', 'Gas', [], ['KOMOTINI_POWER'], { mw: 877, at: [41.075, 25.440], eic: '29WGU-THERMOKOM4' }],
   ['Komotini', 'Gas', ['KOMOTINI'], ['ΚΟΜΟΤΗΝΗ']],
   ['Lavrio 4', 'Gas', ['LAVRIO4'], ['ΛΑΥΡΙΟ 4']],
   ['Lavrio 5', 'Gas', ['LAVRIO5'], ['ΛΑΥΡΙΟ 5']],
@@ -101,13 +102,15 @@ async function main() {
   const { day, buf } = await realization(), file = readDay(buf, day);
   const rows = ['lignite', 'oil', 'gas', 'hydro'].flatMap(s => (file.units[s] || []).map(u => u.name));
   const units = [], ipto = {}, cap = {}, unused = [];
+  const a73 = {};   // a generating unit's EIC code -> its station, where they differ (ENTSO-E per-unit output)
   let n = 0, fromJrc = 0;
   for (const [name, fuel, jrcNames, iptoNames, extra = {}] of S) {
     const js = jrcNames.map(x => { const r = jrc.get(x); if (!r) throw new Error('not in JRC: ' + x); return r; });
     const mw = extra.mw ?? Math.round(js.reduce((s, r) => s + +r.capacity_g, 0)), [lat, lon] = extra.at ?? [+js[0].lat, +js[0].lon];
     const mine = rows.filter(r => iptoNames.includes(r) || iptoNames.includes(base(r)));
     if (!mine.length) { unused.push(name); continue; }   // IPTO no longer reports it: taken as closed
-    const id = js.length ? js.map(r => r.eic_g).sort()[0] : `GR-${++n}`;
+    const id = js.length ? js.map(r => r.eic_g).sort()[0] : extra.eic ?? `GR-${++n}`;
+    for (const r of js) if (r.eic_g !== id) a73[r.eic_g] = id;
     if (js.length) fromJrc++;
     for (const r of mine) ipto[r] = id;
     // the other spellings stay known, for older files
@@ -134,7 +137,7 @@ async function main() {
   const lines = B.map(([to, label, share, a, b, c, d]) => { const [x1, y1] = ll(a, b), [x2, y2] = ll(c, d); return { zone: '_GR', to, label, share, x1, y1, x2, y2 }; });
 
   // ipto: IPTO's row name -> station id, which server/gr.mjs reads
-  const geo = { cc: 'gr', name: 'Greece', view, zones, links: [], units, cap: { _GR: cap }, lines, ipto };
+  const geo = { cc: 'gr', name: 'Greece', view, zones, links: [], units, cap: { _GR: cap }, lines, ipto, a73 };
   fs.writeFileSync(path.join(ROOT, 'data', 'geo-gr.json'), JSON.stringify(geo));
 
   console.log(`Greece: rings mainland ${main.length}, islands ${all.length - main.length}; view ${view.join(' ')} km`);

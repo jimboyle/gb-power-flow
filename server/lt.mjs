@@ -1,15 +1,20 @@
 // Lithuania's live figures (docs/COUNTRY.md), served at /api/lt. One zone, _LT.
 // Sources:
 //   Litgrid, the Lithuanian transmission system operator: the chart data behind www.litgrid.eu (generation by type, load,
-//     physical border flows, day-ahead price). No key. It is undocumented, can change without notice, and no licence is
+//     physical border flows). No key. It is undocumented, can change without notice, and no licence is
 //     stated for it (Litgrid's separate Open API is CC BY 4.0, but it is not live).
 //   Baltic Transparency Dashboard, run jointly by Elering, AST and Litgrid (api-baltic.transparency-dashboard.eu):
 //     imbalance prices. No key; no licence statement found.
+//   ENTSO-E Transparency Platform, through server/entsoe.mjs (reuse allowed with the source named): the day-ahead price
+//     (12.1.D) and per-station output (16.1.A), which comes about a day late, so only past times have it.
 // Typical lag: about 35 minutes. Timestamps are Lithuanian local time, taken here as the start of each quarter-hour.
 // Past times work back to 30 December 2024, where Litgrid's generation by type begins (older times answer 502). On the
 // autumn clock change the repeated local hour appears only once. On many days Litgrid leaves the pumped-storage column
 // empty: its hydro figure then exceeds what the run-of-river plants can make, so seems to hold Kruonis output, and no
 // pumping is given.
+
+import fs from 'node:fs';
+import { dayAhead as entsoePrices, series, latest, EIC } from './entsoe.mjs';
 
 const LITGRID = 'https://www.litgrid.eu/wp-json/litgrid-sd/v1/chart-data';
 const BALTIC = 'https://api-baltic.transparency-dashboard.eu/api/v1/export';
@@ -68,8 +73,53 @@ const LOAD = { load: /^Actual national electricity load$/i };
 const FLOWS = { LV: /Actual flow.*Latvia/i, PL: /Actual flow.*Poland/i, SE: /Actual flow.*Sweden/i };
 
 async function dayAhead(t) {
-  const m = await chart(8716, t - 50 * H, t + 26 * H, { price: /Nord Pool Lithuania/i });
-  return [...m].map(([at, r]) => [at, r.price]).filter(r => r[1] !== null && r[0] >= t - 50 * H && r[0] <= t + 26 * H).sort((a, b) => a[0] - b[0]);
+  const rows = await entsoePrices(EIC._LT, t - 50 * H, t + 26 * H);
+  return rows.filter(r => r[0] >= t - 50 * H && r[0] <= t + 26 * H);
+}
+
+// ---------- per-station output: ENTSO-E Transparency Platform, 16.1.A (document A73), generating units of 100 MW and over.
+// Kaunas hydro is not among them.
+// Station name in data/geo-lt.json -> the EICs of its generating units, matched by the unit names ENTSO-E gives.
+export const UNITS = {
+  'Lietuvos elektrinė 7 (Elektrėnai)': ['41WLE-------TG7K'],        // LE TG-7
+  'Lietuvos elektrinė 8 (Elektrėnai)': ['41WLE-------TG8I'],        // LE TG-8
+  'Lietuvos elektrinė 9 (Elektrėnai CCGT)': ['41WLE-------TG9G'],   // LE TG-9
+  'Kaunas CHP': ['41WKTE------TG2V'],                               // KTE
+  'Kruonis pumped storage 1': ['41WKHAE-----HA1Q'],                 // KHAE HA1 to HA4, output only
+  'Kruonis pumped storage 2': ['41WKHAE-----HA2O'],
+  'Kruonis pumped storage 3': ['41WKHAE-----HA3M'],
+  'Kruonis pumped storage 4': ['41WKHAE-----HA4K'],
+};
+let ids = null;
+const idOf = name => (ids ||= Object.fromEntries(JSON.parse(fs.readFileSync(new URL('../data/geo-lt.json', import.meta.url), 'utf8')).units.map(u => [u[5], u[0]])))[name];
+// series() is read directly: entsoe.units() also takes in the consumption series (pumping), at the same times as output.
+// A station counts only when every one of its units has a figure in the two hours up to t.
+async function metered(t) {
+  const day = 864e5, stamp = ms => new Date(ms).toISOString().replace(/[-:T]/g, '').slice(0, 12);
+  const none = { units: {}, unitsAt: null };
+  if (t > Date.now() - 6 * 36e5) return none;   // published about a day late
+  const days = [...new Set([t - 2 * 36e5, t].map(x => Math.floor(x / day) * day))];
+  const all = (await Promise.all(days.map(d => series(`documentType=A73&processType=A16&in_Domain=${EIC._LT}&periodStart=${stamp(d)}&periodEnd=${stamp(d + day)}`,
+    d + day < Date.now() - 6 * 36e5 ? 6 * 36e5 : 5 * 60000)))).flat();
+  const now = new Map();   // unit EIC -> [start, MW]
+  for (const s of all) {
+    if (!s.unit || !s.in) continue;
+    const p = latest(s.points, t);
+    if (p && t - p[0] < 2 * 36e5 && !(now.get(s.unit)?.[0] > p[0])) now.set(s.unit, p);
+  }
+  for (const [name, eics] of Object.entries(UNITS)) {
+    const id = idOf(name);
+    if (!id || !eics.every(e => now.has(e))) continue;
+    none.units[id] = Math.round(eics.reduce((s, e) => s + now.get(e)[1], 0));
+    none.unitsAt = Math.max(none.unitsAt ?? 0, ...eics.map(e => now.get(e)[0]));
+  }
+  return none;
+}
+// ENTSO-E can take over 10 s, or queue behind other countries' requests: wait at most 18 s, inside the page's 30 s. A late
+// fetch still lands in the client's cache for the next reply.
+function soon(p) {
+  let timer;
+  return Promise.race([p, new Promise((_, no) => { timer = setTimeout(no, 18000, new Error('ENTSO-E took over 18 s')); })]).finally(() => clearTimeout(timer));
 }
 
 // Lithuania has one imbalance price: the same whether a party is long or short. The final price where there is one,
@@ -108,7 +158,8 @@ async function build(asked) {
   const netImport = sum(borders.map(b => b.mw));
 
   const optional = p => p.catch(e => { failed.push(e.message); return []; });
-  const [prices, imbalances] = await Promise.all([optional(dayAhead(t)), optional(imbalance(t))]);
+  const [prices, imbalances, station] = await Promise.all([optional(soon(dayAhead(t))), optional(imbalance(t)),
+    soon(metered(t)).catch(e => { failed.push(e.message); return { units: {}, unitsAt: null }; })]);
 
   const notes = [
     "Gas is Litgrid's figure for thermal plants on the transmission grid, which it does not split by fuel; the large ones it lists burn gas. Other is its \"other sources\", whatever the fuel.",
@@ -117,6 +168,9 @@ async function build(asked) {
   notes.push(t < SPLIT
     ? 'Lithuania was then still linked to Belarus and Kaliningrad. Litgrid\'s feed gives no flows over those lines, so borders and net import leave them out.'
     : 'There are no flows with Belarus or Kaliningrad: those lines have been disconnected since February 2025, and Litgrid gives none.');
+  notes.push(station.unitsAt ? "The Elektrėnai units, Kaunas CHP and Kruonis are metered output (ENTSO-E); other stations share Litgrid's totals by capacity."
+    : 'ENTSO-E publishes per-station output about a day late, so none is shown for this time.');
+  if (!prices.length) notes.push('No day-ahead price from ENTSO-E for this time.');
   if (g.pumped === null) notes.push("Litgrid gives no separate pumped-storage figure for this time: any Kruonis output appears to be within its hydro figure, and any pumping is not counted.");
   const supplied = sum(Object.values(gen)), gap = supplied - charge - demand + netImport;
   if (Math.abs(gap) > 0.05 * demand) notes.push(`These figures do not balance: supply less demand is ${gap} MW (${(100 * gap / demand).toFixed(1)}% of demand).`
@@ -127,13 +181,13 @@ async function build(asked) {
   }
 
   const reply = {
-    t, source: 'Litgrid; imbalance prices: Baltic Transparency Dashboard',
+    t, source: 'Litgrid; ENTSO-E Transparency Platform; imbalance prices: Baltic Transparency Dashboard',
     zones: { _LT: { demand, gen, charge } },
     national: { demand, gen, netImport, co2: null },
     borders,
     prices: prices.length ? { _LT: prices } : {},
     imbalances: imbalances.length ? { _LT: imbalances } : {},
-    units: {}, unitsAt: null,
+    ...station,
     notes,
   };
   return { reply, partial: failed };

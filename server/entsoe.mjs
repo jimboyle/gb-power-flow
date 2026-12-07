@@ -79,19 +79,20 @@ export const FUEL = {
 
 // ---- requests: at most 16 at once (ENTSO-E answers in 10–20 s however few are sent, so waiting in line is what costs) and PER_MIN a minute for the whole process (ENTSOE_PER_MIN overrides it, e.g. when
 // several test processes share one token); the same request shares one fetch
-const PER_MIN = +process.env.ENTSOE_PER_MIN || 300;
+const PER_MIN = +process.env.ENTSOE_PER_MIN || 300, PARALLEL = +process.env.ENTSOE_PARALLEL || 16;
 let active = 0, sent = [];
 const queue = [];
 async function slot() {
   for (;;) {
     const now = Date.now();
     sent = sent.filter(s => now - s < MIN);
-    if (active < 16 && sent.length < PER_MIN) { active++; sent.push(now); return; }
-    await new Promise(r => queue.push(r));
+    if (active < PARALLEL && sent.length < PER_MIN) { active++; sent.push(now); return; }
+    // wake when a request finishes, or after a second to check the per-minute count again (a live timer, so a script
+    // waiting here does not exit)
+    await new Promise(r => { const tm = setTimeout(r, 1000); queue.push(() => { clearTimeout(tm); r(); }); });
   }
 }
 function release() { active--; queue.shift()?.(); }
-setInterval(() => { while (queue.length) queue.shift()(); }, 1000).unref();   // waiters check again
 
 const stamp = ms => new Date(ms).toISOString().replace(/[-:T]/g, '').slice(0, 12);   // yyyyMMddHHmm, UTC
 

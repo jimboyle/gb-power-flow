@@ -1,7 +1,7 @@
 // Checks Lithuania's geo file and server figures against Litgrid's live data (docs/COUNTRY.md). No web server needed.
 //   node test/lt.mjs
 import fs from 'node:fs';
-import { respond } from '../server/lt.mjs';
+import { respond, UNITS } from '../server/lt.mjs';
 
 const H = 3600000, QH = 900000;
 const FUELS = ['Wind', 'Hydro', 'Gas', 'Nuclear', 'Solar', 'Biomass', 'Oil', 'Coal', 'Storage', 'Other'];
@@ -28,6 +28,8 @@ for (const to of ['_LV', '_PL', '_SE4', 'BY', 'RU']) {
   const same = geo.lines.filter(l => l.to === to);
   check(same.length && Math.abs(same.reduce((s, l) => s + l.share, 0) - 1) < 1e-9, `lines to ${to}, shares adding to 1`);
 }
+
+check(Object.keys(UNITS).every(n => geo.units.some(u => u[5] === n)), 'every station named in the unit table is on the map');
 
 // ---------- server
 async function run(label, t) {
@@ -63,6 +65,10 @@ async function run(label, t) {
     check(rows.every((r, i) => r[0] >= d.t - 50 * H && r[0] <= d.t + 26 * H && (!i || r[0] > rows[i - 1][0])), `${name} in order and in the window`);
     check(now && d.t - now[0] <= H, `${name} reach the figures' time`);
   }
+  const byId = new Map(geo.units.map(u => [u[0], u]));
+  console.log(`  metered stations${d.unitsAt ? ` (${stamp(d.unitsAt)})` : ''}: ${Object.entries(d.units).map(([id, v]) => `${byId.get(id)?.[5]} ${v}`).join(', ') || 'none'}`);
+  check(Object.entries(d.units).every(([id, v]) => byId.has(id) && v >= 0 && v <= 1.25 * byId.get(id)[6] + 20), 'metered stations are on the map and within capacity');
+  check(!d.unitsAt || (d.unitsAt <= d.t && d.t - d.unitsAt < 2 * H), 'station figures are for the time of the reply');
   for (const n of d.notes) console.log('  note:', n);
   return d;
 }
@@ -73,6 +79,8 @@ a.catch(() => {}); b.catch(() => {});
 const live = await run('Live', null);
 if (live) check(Date.now() - live.t < 3 * H, 'live figures are recent');
 await run('30 hours ago', Date.now() - 30 * H);
+const older = await run('Three days ago', Date.now() - 72 * H);
+if (older) check(Object.keys(older.units).length > 0, 'a three-day-old reply has metered stations');
 try { await respond(Date.parse('2005-06-01T12:00:00Z')); check(false, 'a time with no data should throw'); }
 catch (e) { console.log(`\nA time with no data: ${e.code} ${e.message}`); check(e.code === 502, 'no data gives 502'); }
 

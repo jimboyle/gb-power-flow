@@ -1,11 +1,16 @@
 // Belgium's live figures (docs/COUNTRY.md), served at /api/be. One zone, _BE.
 // Source: Elia, the Belgian transmission system operator. Open data under the Elia Open Data Licence (CC BY 4.0),
 // https://opendata.elia.be. Day-ahead prices come from the feed behind Elia's own website (griddata.elia.be; no licence
-// stated for it).
+// stated for it). Output per station: ENTSO-E Transparency Platform (below).
+// ENTSO-E's load and generation for Belgium are not used: tried in December 2026 over 190 hours they balanced no better
+// than Elia's open data (median gap 5.6% of load), and its generation is hourly and about as late.
 //
 // Elia's "near real-time" datasets hold only the current Belgian day; each has a "historical" twin for earlier days that
 // is filled later. Both are asked and merged. Typical lags: load 50 min, borders 25 min, wind 35 min, solar 20 min,
 // generation by fuel 2.5 hours (sometimes much longer).
+
+import fs from 'node:fs';
+import { hasToken, EIC, series, latest } from './entsoe.mjs';
 
 const ELIA = 'https://opendata.elia.be/api/explore/v2.1/catalog/datasets/';
 const DAY_AHEAD = 'https://griddata.elia.be/eliabecontrols.prod/interface/Interconnections/daily/auctionresultsqh/';
@@ -101,6 +106,33 @@ async function dayAhead(t, failed) {
     .filter(r => r[0] >= t - 50 * H && r[0] <= t + 26 * H).sort((a, b) => a[0] - b[0]);
 }
 
+// ---------- output per station: ENTSO-E Transparency Platform, 16.1.A (Elia's own publication; reuse allowed with the source
+// named), generating units of 100 MW or more, published three to five days after the event, so only past moments have it. geo.a73
+// (scripts/build_be.mjs) names the station for a unit whose EIC code is not itself a station's id. Not entsoe.units():
+// that adds a pumped-storage unit's consumption series to its output.
+let places = null;
+async function stationOutput(t, failed) {
+  const none = { units: {}, unitsAt: null };
+  if (!hasToken() || Date.now() - t < 6 * H) return none;
+  places ||= (g => ({ ids: new Set(g.units.map(u => u[0])), a73: g.a73 || {} }))(JSON.parse(fs.readFileSync(new URL('../data/geo-be.json', import.meta.url), 'utf8')));
+  const day = Math.floor(t / (24 * H)) * 24 * H, stamp = ms => new Date(ms).toISOString().replace(/[-:T]/g, '').slice(0, 12);
+  const got = series(`documentType=A73&processType=A16&in_Domain=${EIC._BE}&periodStart=${stamp(day)}&periodEnd=${stamp(day + 24 * H)}`, Date.now() - t > 6 * 24 * H ? 6 * H : H);
+  let timer, all;
+  try {   // a slow reply is left to finish behind: the client keeps it for the next request
+    all = await Promise.race([got, new Promise((_, no) => { timer = setTimeout(no, 15000, new Error('ENTSO-E unit output is slow')); })]);
+  } catch (e) { failed.push(e.message); got.catch(() => {}); return none; } finally { clearTimeout(timer); }
+  const units = {};
+  let unitsAt = null;
+  for (const s of all) {
+    const id = places.a73[s.unit] || s.unit, p = s.in && places.ids.has(id) ? latest(s.points, t) : null;   // no "in" side: consumption
+    if (!p || t - p[0] >= s.step) continue;
+    units[id] = (units[id] || 0) + Math.max(0, p[1]);
+    unitsAt = unitsAt === null ? p[0] : Math.min(unitsAt, p[0]);
+  }
+  for (const id in units) units[id] = Math.round(units[id]);
+  return { units, unitsAt };
+}
+
 async function build(asked) {
   const failed = [], base = Math.floor(asked / QH) * QH;
   const [loadRows, flowRows] = await Promise.all([
@@ -117,10 +149,11 @@ async function build(asked) {
   const netImport = borders.reduce((s, b) => s + b.mw, 0);
   const gbRow = flows.get(t).find(r => /^united ?kingdom$/i.test(r.controlarea)), gbIn = gbRow ? round(-gbRow.v) : null;
 
-  const [g, prices, imbRows] = await Promise.all([
+  const [g, prices, imbRows, stations] = await Promise.all([
     generation(t, failed),
     dayAhead(t, failed),
     optional(merged([['ods134', 'imbalanceprice'], ['ods162', 'imbalanceprice']], t - 50 * H, t + 26 * H, [], failed), failed),
+    stationOutput(t, failed),
   ]);
   // Belgium has one imbalance price: the same whether a party is long or short
   const imbalances = imbRows.sort((a, b) => a.t - b.t).map(r => [r.t, r.v, r.v]);
@@ -135,7 +168,7 @@ async function build(asked) {
       for (const f of fresh) gen[f] = now[f];
       notes.push(`${fresh.length ? `${fresh.join(' and ')} ${fresh.length > 1 ? 'are' : 'is'} Elia's regional figures for ${clock(t)}; the other fuels` : 'All fuels'} are from Elia's latest generation-by-fuel figures, at ${clock(g.at)}${old.length && fresh.length ? ` (so is ${old.join(' and ')}, not yet published for ${clock(t)})` : ''}.`);
     }
-    for (const f in gen) gen[f] = round(gen[f]);
+    for (const f in gen) gen[f] = Math.max(0, round(gen[f]));   // a still wind farm can read a few MW below zero
     charge = round(charge);
   } else notes.push('No generation by fuel from Elia for the 36 hours before this time (not published, or the request failed).');
 
@@ -151,14 +184,17 @@ async function build(asked) {
     if (!charge) notes.push("Elia's generation figures show no pumping or battery charging, so none is given.");
   }
 
+  const metered = Object.keys(stations.units).length > 0;
+  if (metered) notes.push('Output per station is metered for units of 100 MW or more (ENTSO-E); smaller ones share what is left by capacity.');
+
   const reply = {
-    t, source: 'Elia (open data, CC BY 4.0)',
+    t, source: 'Elia (open data, CC BY 4.0)' + (metered ? ', ENTSO-E Transparency Platform' : ''),
     zones: { _BE: { demand: round(demand), gen, charge, ...(est ? { est: true } : {}) } },
     national: { demand: round(demand), gen, netImport, co2: null },
     borders,
     prices: prices.length ? { _BE: prices } : {},
     imbalances: imbalances.length ? { _BE: imbalances } : {},
-    units: {}, unitsAt: null,
+    ...stations,
     notes,
   };
   return { reply, partial: failed };

@@ -127,14 +127,28 @@ const FARMS = [
   ['45W000000000024S', 'Horns Rev 2', '_DK1', ['06E2FF64'], 55.735, 8.17, 'Blåbjerg coast'],            // approximate: Energinet's Blåbjerg station route to Endrup
   ['DK-4', 'Horns Rev 3', '_DK1', ['1449BBFF'], 55.765, 8.17, 'Houstrup Strand'],                       // Vattenfall Horns Rev 3 newsletter 1
   ['45W000000000022W', 'Anholt', '_DK1', ['CE2B6FF3'], 56.435, 10.92, 'Grenå north'],                   // Energistyrelsen Anholt project documents
-  ['DK-5', 'Vesterhav Nord', '_DK1', ['0B053315'], 56.53, 8.12, 'Vejlby Klit'],                         // Miljøstyrelsen permit for the onshore works
-  ['DK-6', 'Vesterhav Syd', '_DK1', ['7E4E68D7'], 56.11, 8.12, 'Søndervig coast'],                      // approximate: landing point not confirmed from a publisher
+  ['45W000000000208I', 'Vesterhav Nord', '_DK1', ['0B053315'], 56.53, 8.12, 'Vejlby Klit'],                         // Miljøstyrelsen permit for the onshore works
+  ['45W000000000207K', 'Vesterhav Syd', '_DK1', ['7E4E68D7'], 56.11, 8.12, 'Søndervig coast'],                      // approximate: landing point not confirmed from a publisher
   ['DK-7', 'Thor', '_DK1', ['9FF2FEBA'], 56.43, 8.125, 'Tuskær'],                                       // offshorewind.biz, 13 March 2020; turbines connected during 2026
-  ['DK-8', 'Kriegers Flak', '_DK2', ['17470F01', '826CB46A'], 55.25, 12.37, 'Rødvig'],                  // offshorewind.biz, export cable landfall 2017
+  ['45W000000000126K', 'Kriegers Flak', '_DK2', ['17470F01', '826CB46A'], 55.25, 12.37, 'Rødvig'],                  // offshorewind.biz, export cable landfall 2017
   ['45W000000000019L', 'Rødsand 1 (Nysted)', '_DK2', ['B0848D6C'], 54.66, 11.72, 'Lolland south coast'], // approximate: grid connection at Energinet's Radsted station
   ['45W000000000021Y', 'Rødsand 2', '_DK2', ['8E6EA078'], 54.655, 11.66, 'Lolland south coast'],         // approximate, as above
   ['DK-9', 'Middelgrunden', '_DK2', ['743E77AA', 'A2470AFA'], 55.6852, 12.6245, 'Amagerværket'],         // Energinet connection point AMV
 ];
+
+// ---------- ENTSO-E per-unit output (16.1.A, control area Denmark): unit EIC -> station id where they differ, matched on the
+// unit name ENTSO-E gives, for server/dk.mjs
+const A73 = {
+  '45W000000000029I': '45W0000000000102', '45W000000000030X': '45W0000000000102',   // Avedoerevaerket 1 and 2
+  '45W000000000038H': '45W000000000016R',                                           // Nordjyllandsvaerket 3
+  '45W000000000036L': '45W000000000015T',                                           // Studstrupvaerket 3
+  '45W000000000035N': '45W000000000014V',                                           // Fynsvaerket 7 (the gas block)
+  '45W000000000031V': '45W0000000000110',                                           // Skaerbaekvaerket 3 (the gas block)
+  '45W000000000113T': '45W000000000013X',                                           // Amagervaerket 4
+  '45W000000000026O': '45W000000000009O', '45W000000000027M': '45W000000000009O',   // Kyndbyvaerket 21 and 22
+  '45W000000000044M': '45W000000000019L', '45W000000000045K': '45W000000000021Y',   // Roedsand 1 and 2
+  '45W000000000047G': '45W000000000023U', '45W000000000048E': '45W000000000024S',   // Horns Rev A and B
+};
 
 async function main() {
   // ---- zones
@@ -219,7 +233,7 @@ async function main() {
   const geo = {
     cc: 'dk', name: 'Denmark', view: bb.map(Math.round), zones,
     links: [['_DK1', '_DK2', 0.6, 'Great Belt link (Funen – Zealand)']],
-    units, cap, lines,
+    units, cap, lines, a73: A73,
   };
   fs.writeFileSync(path.join(ROOT, 'data', 'geo-dk.json'), JSON.stringify(geo));
   console.log(`Denmark: ${Object.keys(zones).length} zones, ${units.length} stations (${Math.round(units.reduce((s, u) => s + u[6], 0))} MW), ${lines.length} border lines; wind and solar capacity as of ${month.slice(0, 7)}`);

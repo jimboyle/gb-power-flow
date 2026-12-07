@@ -1,9 +1,12 @@
 // Checks data/geo-no.json and server/no.mjs against live data and prints a short report (docs/COUNTRY.md).
 //   node test/no.mjs
 import fs from 'node:fs';
-import { respond } from '../server/no.mjs';
+import { respond, UNITS } from '../server/no.mjs';
 import { parsePath } from '../scripts/eu_proj.mjs';
 
+// At the request cap (ENTSOE_PER_MIN) the ENTSO-E client waits on a timer that does not hold node open, and with no web
+// server here node would quit mid-test: this one holds it.
+const alive = setInterval(() => {}, 1000);
 const HOUR = 36e5, ZONES = ['_NO1', '_NO2', '_NO3', '_NO4', '_NO5'];
 const FUELS = 'Wind Hydro Gas Nuclear Solar Biomass Oil Coal Storage Other'.split(' ');
 let failed = 0;
@@ -12,9 +15,12 @@ const sum = a => a.reduce((s, v) => s + v, 0);
 const when = t => new Date(t).toISOString().slice(0, 16) + 'Z';
 const mw = v => String(Math.round(v)).padStart(6);
 
+let byId;
 function geoReport() {
   const g = JSON.parse(fs.readFileSync(new URL('../data/geo-no.json', import.meta.url), 'utf8'));
   const count = f => g.units.filter(u => u[4] === f).length;
+  check(Object.keys(UNITS).every(n => g.units.filter(u => u[5] === n).length === 1), 'every station named in the unit table is one station on the map');
+  byId = new Map(g.units.map(u => [u[0], u]));
   console.log(`geo: ${Object.keys(g.zones).length} zones, ${g.units.length} stations (hydro ${count('Hydro')}, wind ${count('Wind')}, gas ${count('Gas')}), ${g.lines.length} lines`);
   check(ZONES.every(z => g.zones[z]?.d && g.cap[z]), 'five zones with outlines and capacity');
   check(new Set(g.units.map(u => u[0])).size === g.units.length, 'station ids are unique');
@@ -33,7 +39,7 @@ function geoReport() {
   for (const l of g.lines) console.log(`  line ${l.zone} – ${l.to.padEnd(3)} share ${l.share}  ${l.label}`);
 }
 
-function report(r) {
+function report(r, isLive = true) {
   console.log(`moment ${when(r.t)}, ${Math.round((Date.now() - r.t) / 60000)} min ago. ${r.source}`);
   const gbNote = r.notes.map(n => /North Sea Link: (\d+) MW (to|from) Great Britain/.exec(n)).find(Boolean);
   check(gbNote, 'a note gives the North Sea Link flow');
@@ -45,8 +51,10 @@ function report(r) {
     const i = sum(r.internal.map(([a, c, v]) => (c === z ? v : a === z ? -v : 0)));
     const raw = gen - Z.charge - Z.demand + b + i, gap = raw - (z === '_NO2' ? gbOut : 0), pc = 100 * gap / Z.demand;
     console.log(`${z} ${mw(Z.demand)} ${mw(gen)} | ${Object.entries(Z.gen).map(([f, v]) => `${f} ${v}`).join(', ').padEnd(37)}| ${mw(b)} ${mw(i)}   ${mw(gap)} ${pc.toFixed(1)}%${z === '_NO2' ? ` (before North Sea Link: ${Math.round(raw)})` : ''}${Z.est ? '  est' : ''}`);
-    check(Math.abs(pc) <= 5, `${z} balances within 5%`);
-    check(Z.est === true && Object.entries(Z.gen).every(([f, v]) => FUELS.includes(f) && v >= 0), `${z} is marked estimated, with known fuels, none negative`);
+    check(Math.abs(pc) <= 5 || r.notes.some(n => n.includes('do not balance') && n.includes(z.slice(1))), `${z} balances within 5%, or the gap is in the notes`);
+    check(!Z.est && Object.entries(Z.gen).every(([f, v]) => FUELS.includes(f) && v >= 0), `${z} is measured, not estimated, with known fuels, none negative`);
+    check(!Z.t || (Z.t < r.t && r.t - Z.t <= 3 * HOUR), `${z} figures are at most three hours before the flows`);
+    if (Z.t) console.log(`       zone figures ${when(Z.t)}, ${Math.round((Date.now() - Z.t) / 60000)} min old`);
   }
   const N = r.national, bs = sum(r.borders.map(x => x.mw));   // net import leaves out North Sea Link, as the borders do (docs/COUNTRY.md)
   console.log(`national: demand ${N.demand}, gen ${JSON.stringify(N.gen)}, net import ${N.netImport}`);
@@ -60,9 +68,14 @@ function report(r) {
   const built = sum(ZONES.map(z => sum(Object.values(r.zones[z].gen)))), published = sum(Object.values(N.gen));
   console.log(`zone production adds to ${built} MW; Statnett's published national production is ${published} MW (${(100 * (built / published - 1)).toFixed(1)}%)`);
   check(Math.abs(built / published - 1) <= 0.05, 'zone production matches published national production within 5%');
-  const da = r.prices._NO2 || [], span = a => (a.length ? `${a.length} (${when(a[0][0])} to ${when(a.at(-1)[0])})` : '0');
-  console.log(`day-ahead NO2: ${span(da)}`);
-  check(da.some(p => Math.abs(p[0] - r.t) < HOUR) && Object.keys(r.prices).length === 1, 'day-ahead price for NO2 only, covering the moment');
+  const span = a => (a.length ? `${a.length} (${when(a[0][0])} to ${when(a.at(-1)[0])})` : '0');
+  for (const z of ZONES) {
+    const da = r.prices[z] || [];
+    console.log(`day-ahead ${z}: ${span(da)}`);
+    check(da.some(p => Math.abs(p[0] - r.t) < HOUR) && da.every(p => p[0] >= r.t - 50 * HOUR && p[0] <= r.t + 26 * HOUR), `${z} day-ahead prices in the window, covering the moment`);
+  }
+  console.log(`metered stations${r.unitsAt ? ` (${when(r.unitsAt)})` : ''}: ${Object.entries(r.units).map(([id, v]) => `${byId.get(id)?.[5]} ${v}`).join(', ') || 'none'}`);
+  check(Object.entries(r.units).every(([id, v]) => byId.has(id) && v >= 0 && v <= 1.25 * byId.get(id)[6] + 20), 'metered stations are on the map and within capacity');
   for (const z of ZONES) {
     const a = r.imbalances[z] || [];
     console.log(`imbalance ${z}: ${span(a)}${a.length ? `, latest long €${a.at(-1)[1]} short €${a.at(-1)[2]}, ${Math.round((r.t - a.at(-1)[0]) / 60000)} min before the moment` : ''}`);
@@ -76,23 +89,30 @@ geoReport();
 console.log('\n--- live: respond(null)');
 try {
   let r = await respond(null);
-  for (let i = 0; i < 3 && !r.prices._NO2; i++) {
-    console.log('no day-ahead price yet (Energinet limits the call rate): asking again in 65 s');
+  for (let i = 0; i < 3 && !ZONES.every(z => r.prices[z]); i++) {
+    console.log('a day-ahead price is missing (Energinet limits the call rate, ENTSO-E can be slow): asking again in 65 s');
     await new Promise(done => setTimeout(done, 65000));
     r = await respond(null);
   }
   report(r);
 } catch (e) { check(false, `live reply: ${e.message}`); }
 
-console.log('\n--- past: respond(now - 30 h)');
-try {
-  const t = Date.now() - 30 * HOUR, r = await respond(t);
-  check(r.t <= t && t - r.t <= 3 * HOUR, `a past reply must be for the time asked, got ${when(r.t)}`);
-} catch (e) {
-  console.log(`  ${e.code}: ${e.message}`);
-  check(e.code === 502, 'a past time with no data is answered with 502');
-  console.log('  expected: there is no usable history of Norway\'s zone flows');
+for (const [label, hours] of [['now - 30 h', 30], ['now - 7 days', 168]]) {
+  console.log(`\n--- past: respond(${label})`);
+  try {
+    const t = Date.now() - hours * HOUR, start = Date.now();
+    let r = await respond(t);
+    console.log(`first reply in ${((Date.now() - start) / 1000).toFixed(1)} s`);
+    for (let i = 0; i < 2 && !(ZONES.every(z => r.prices[z]) && (hours < 144 || r.unitsAt)); i++) { await new Promise(done => setTimeout(done, 65000)); r = await respond(t); }
+    check(r.t <= t && t - r.t <= 3 * HOUR, `a past reply must be for the time asked, got ${when(r.t)}`);
+    report(r, false);
+    if (hours > 144) check(Object.keys(r.units).length > 20, 'a week-old reply has metered stations');
+  } catch (e) { check(false, `${label}: ${e.code} ${e.message}`); }
 }
+console.log('\n--- a time with no data');
+try { await respond(Date.parse('2005-06-01T12:00:00Z')); check(false, 'a time with no data should throw'); }
+catch (e) { console.log(`  ${e.code}: ${e.message}`); check(e.code === 502, 'no data gives 502'); }
 
 console.log(failed ? `\n${failed} check(s) failed` : '\nall checks passed');
 process.exitCode = failed ? 1 : 0;
+clearInterval(alive);

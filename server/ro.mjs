@@ -8,8 +8,13 @@
 //   Transelectrica DAMAS, newmarkets.transelectrica.ro: scheduled exchanges per border, estimated imbalance prices (lei)
 //   OPCOM (the market operator), www.opcom.ro: day-ahead prices (euro), published the day before
 //   BNR (National Bank of Romania), curs.bnr.ro: reference rates, to turn imbalance prices into euro
+//   ENTSO-E Transparency Platform (server/entsoe.mjs), where Transelectrica publishes under EU Regulation 543/2013 (reuse
+//     allowed with the source named): output per generating unit (16.1.A), three to four days late. Needs the token.
 // Licences: none found for the Transelectrica, DAMAS, OPCOM or BNR figures; their terms of use have not been verified.
 // Each is credited here.
+
+import fs from 'node:fs';
+import { EIC, series } from './entsoe.mjs';
 
 const SEN = 'https://www.transelectrica.ro/sen-filter';
 const GRAPH = 'https://www.transelectrica.ro/widget/web/tel/sen-grafic';
@@ -183,6 +188,28 @@ async function pastFigures(asked, failed) {
   return { t, demand: mean(r => r.demand), gen, charge: 0, netImport, borders, notes };
 }
 
+// ---------- output per generating unit (ENTSO-E 16.1.A). Read through series() rather than the client's units(), which
+// mixes a pumped set's consumption into its output. A station is given only when every unit of it has a figure.
+let geo = null;
+async function metered(t) {
+  geo ||= JSON.parse(fs.readFileSync(new URL('../data/geo-ro.json', import.meta.url), 'utf8'));
+  const DAY = 24 * H, stamp = ms => new Date(ms).toISOString().replace(/[-:T]/g, '').slice(0, 12);
+  const days = new Set([Math.floor((t - 3 * H) / DAY) * DAY, Math.floor(t / DAY) * DAY]);
+  const docs = await Promise.all([...days].map(d => series(`documentType=A73&processType=A16&in_Domain=${EIC._RO}&periodStart=${stamp(d)}&periodEnd=${stamp(d + DAY)}`, d + 6 * DAY < Date.now() ? 6 * H : H / 2)));
+  const got = new Map();   // unit -> its latest [time, MW] in the three hours up to t
+  for (const s of docs.flat()) {
+    if (!s.unit || (!s.in && s.out)) continue;
+    for (const [at, v] of s.points) if (at <= t && at >= t - 3 * H && !(got.get(s.unit)?.[0] > at)) got.set(s.unit, [at, v]);
+  }
+  if (!got.size) return { units: {}, unitsAt: null };
+  const newest = Math.max(...[...got.values()].map(p => p[0])), stations = new Map(), units = {};
+  // a station's units: those geo.entsoe lists for it, otherwise the one that has the station's own code
+  for (const [unit, id] of Object.entries(geo.entsoe || {})) (stations.get(id) || stations.set(id, []).get(id)).push(unit);
+  for (const u of geo.units) if (!stations.has(u[0])) stations.set(u[0], [u[0]]);
+  for (const [id, list] of stations) if (list.every(u => got.get(u)?.[0] > newest - H)) units[id] = Math.round(list.reduce((a, u) => a + got.get(u)[1], 0) * 10) / 10;
+  return Object.keys(units).length ? { units, unitsAt: newest } : { units: {}, unitsAt: null };
+}
+
 async function build(asked, live) {
   const failed = [];
   let f = null;
@@ -192,7 +219,8 @@ async function build(asked, live) {
     if (live) f.notes.push("Transelectrica's live snapshot is unavailable; these figures are from its history.");
   }
   const { t, notes } = f;
-  const [prices, imbalances] = await Promise.all([dayAhead(t, failed), optional(imbalancePrices(t), failed, [])]);
+  const [prices, imbalances, station] = await Promise.all([dayAhead(t, failed), optional(imbalancePrices(t), failed, []),
+    optional(metered(t), failed, { units: {}, unitsAt: null })]);
 
   const gen = {};
   for (const [k, v] of Object.entries(f.gen)) gen[k] = Math.max(0, round(v));
@@ -207,13 +235,13 @@ async function build(asked, live) {
   if (imbalances.length) notes.push('Imbalance prices are Transelectrica\'s estimates in lei, converted at the National Bank of Romania\'s euro rate.');
 
   const reply = {
-    t, source: 'Transelectrica, OPCOM, BNR',
+    t, source: 'Transelectrica, OPCOM, BNR; station output: ENTSO-E Transparency Platform',
     zones: { _RO: { demand, gen, charge } },
     national: { demand, gen, netImport, co2: null },
     borders: f.borders,
     prices: prices.length ? { _RO: prices } : {},
     imbalances: imbalances.length ? { _RO: imbalances } : {},
-    units: {}, unitsAt: null,
+    ...station,
     notes,
   };
   return { reply, partial: failed };

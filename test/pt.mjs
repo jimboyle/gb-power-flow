@@ -1,4 +1,4 @@
-// Checks Portugal's geo file and server figures against REN's live data (docs/COUNTRY.md). No web server needed.
+// Checks Portugal's geo file and server figures against REN's and ENTSO-E's live data (docs/COUNTRY.md). No web server needed.
 //   node test/pt.mjs
 import fs from 'node:fs';
 import { respond } from '../server/pt.mjs';
@@ -69,7 +69,7 @@ async function run(label, t) {
     check(rows.every((r, i) => r[0] >= d.t - 50 * H && r[0] <= d.t + 26 * H && (!i || r[0] > rows[i - 1][0])), 'prices in order and in the window');
     check(now && d.t - now[0] < H, "prices reach the figures' time");
   }
-  console.log(`  imbalance prices: ${Object.keys(d.imbalances).length ? 'present' : 'none (not published without a key)'}`);
+  console.log(`  imbalance prices: ${Object.keys(d.imbalances).length ? 'present' : 'none'}`);
   for (const n of d.notes) console.log('  note:', n);
   return d;
 }
@@ -91,6 +91,20 @@ catch (e) { console.log(`
 A future time: ${e.code} ${e.message}`); check(e.code === 502 && e.message.startsWith('no REN figures'), 'an empty day is no data, not a failed request'); }
 try { await respond(Date.parse('2000-06-01T12:00:00Z')); check(false, 'a time with no data should throw'); }
 catch (e) { console.log(`\nA time with no data: ${e.code} ${e.message}`); check(e.code === 502, 'no data gives 502'); }
+
+// ---------- output per station, a week ago (ENTSO-E publishes it days late)
+try {
+  const asked = Date.now() - 8 * 24 * 3600e3;
+  let d = await respond(asked);
+  if (!Object.keys(d.units).length) { await new Promise(r => setTimeout(r, 20000)); d = await respond(asked); }   // a slow ENTSO-E
+  const got = Object.entries(d.units);
+  const name = id => geo.units.find(u => u[0] === id);
+  console.log(`\nStations metered a week ago: ${got.length}, ${Math.round(got.reduce((s, u) => s + u[1], 0))} MW, from ${d.unitsAt ? new Date(d.unitsAt).toISOString().slice(0, 16) + 'Z' : '-'}`);
+  console.log('  ' + got.filter(u => u[1] > 0).map(([id, mw]) => `${name(id)?.[5]} ${mw}`).join(', '));
+  check(got.length >= 20 && d.unitsAt <= d.t, 'stations metered for a time a week ago');
+  for (const [id, mw] of got) check(name(id) && mw >= 0 && mw <= name(id)[6] * 1.25 + 10, `metered station ${name(id)?.[5] ?? id}: ${mw} MW against capacity ${name(id)?.[6]}`);
+  check(Object.keys(geo.a73 || {}).every(k => name(geo.a73[k])), 'every unit code points at a drawn station');
+} catch (e) { check(false, 'stations a week ago: ' + e.message); }
 
 console.log(failures ? `\n${failures} check(s) FAILED` : '\nAll checks passed');
 process.exitCode = failures ? 1 : 0;

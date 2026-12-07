@@ -1,5 +1,5 @@
 // Checks Romania's geo file and server figures against live data (docs/COUNTRY.md). No web server needed.
-//   node test/ro.mjs
+//   ENTSOE_PER_MIN=40 node test/ro.mjs
 import fs from 'node:fs';
 import { respond } from '../server/ro.mjs';
 
@@ -64,6 +64,9 @@ async function run(label, t) {
     check(rows.every((r, i) => r[0] >= d.t - 50 * H && r[0] <= d.t + 26 * H && (!i || r[0] > rows[i - 1][0])), `${name} in order and in the window`);
     check(now && d.t - now[0] <= (name.startsWith('day') ? H : 3 * H), `${name} reach the figures' time`);
   }
+  const ids = Object.keys(d.units);
+  console.log(`  metered stations: ${ids.length}${ids.length ? ` at ${new Date(d.unitsAt).toISOString().slice(0, 16)}Z: ` + ids.map(i => `${geo.units.find(u => u[0] === i)?.[5]} ${d.units[i]}`).join(', ') : ''}`);
+  for (const id of ids) { const u = geo.units.find(u => u[0] === id); check(u && d.units[id] <= u[6] * 1.3 + 20, `metered ${u?.[5] ?? id}: ${d.units[id]} MW against ${u?.[6]} MW`); }
   for (const n of d.notes) console.log('  note:', n);
   return d;
 }
@@ -74,6 +77,8 @@ a.catch(() => {}); b.catch(() => {});
 const live = await run('Live', null);
 if (live) check(Date.now() - live.t < H && live.borders.every(x => x.kind === 'metered'), 'live figures are recent, with metered borders');
 await run('30 hours ago', Date.now() - 30 * H);
+const week = await run('6 days ago (output per unit is out by then)', Date.now() - 6 * 24 * H);
+if (week) check(Object.keys(week.units).length >= 20, 'metered stations for a six-day-old time');
 try { await respond(Date.now() + 10 * 24 * H); check(false, 'a time with no data should throw'); }
 catch (e) { console.log(`\nA time with no data: ${e.code} ${e.message}`); check(e.code === 502, 'no data gives 502'); }
 

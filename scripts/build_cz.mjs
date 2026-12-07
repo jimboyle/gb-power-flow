@@ -10,6 +10,8 @@
 //   Capacity     hydro (pumped included), wind, solar, and biomass with biogas and waste: Eurostat nrg_inf_epc and
 //                nrg_inf_epcrw, net maximum capacity, end of 2024 (CC BY 4.0). Nuclear, coal and gas: the sum of the
 //                stations drawn here
+//   Unit codes   ENTSO-E Transparency Platform, actual generation per unit (16.1.A): the table UNITS below says which of
+//                its generating units make up which station, for the metered output in server/cz.mjs
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -98,6 +100,20 @@ const S = [
   ['Kamýk', 'Hydro', null, [[CEZ, 14]], 49.637, 14.256],
 ];
 
+// ---------- ENTSO-E generating units by station (the station's name here): [name, unit EICs]. Matched on ENTSO-E's unit
+// names (ECHV_G1 and so on, which carry JRC's plant codes). "EPVR.B1" and "EPVR.B2" are taken to be Vřesová's combined
+// cycle from the name and size. A station is listed only where the published units are most of it. Left unmatched:
+// ETI2.G6, one 105 MW set of Tisová's 289 MW.
+const gu = (...codes) => codes.map(c => (c.length === 16 ? c : '27W-GU-' + c));
+const UNITS = [
+  ['Temelín', gu('ETEMG1--P', 'ETEMG2--L')], ['Dukovany', gu('EDUKB1--4', 'EDUKB2--0', 'EDUKB3--X', 'EDUKB4--T')],
+  ['Počerady', gu('EPC1G2--8', 'EPC1G3--4', 'EPC1G4--0', 'EPC1G5--X', 'EPC1G6--T')], ['Chvaletice', gu('ECHVG1--C', 'ECHVG2--8', 'ECHVG3--4', 'ECHVG4--0')],
+  ['Tušimice II', gu('ETU2G21-N', 'ETU2G22-K', 'ETU2G23-H', 'ETU2G24-E')], ['Ledvice', gu('ELED-B4-P', 'ELEDG6--C')],
+  ['Prunéřov II', gu('EPR2G23-X', 'EPR2G24-U', 'EPR2G25-R')], ['Kladno', gu('EECKG4--B', 'EECKG5--7', '27WGU-EECKG7---A')],
+  ['Mělník II', gu('EME2B9--9', 'EME2B10-1')], ['Počerady CCGT', gu('EPC2B21-L')], ['Vřesová CCGT', gu('EPVR-B1-L', 'EPVR-B2-I')],
+  ['Dlouhé Stráně (pumped storage)', gu('EDSTG1--D', 'EDSTG2--9')], ['Dalešice (pumped storage)', gu('EDALG1--2', 'EDALG2--Z', 'EDALG3--V', 'EDALG4--R')],
+];
+
 function jrcPlants() {   // plant EIC -> [lat, lon]
   const lines = fs.readFileSync(path.join(ROOT, 'inputs', 'eu', 'jrc', 'JRC_OPEN_UNITS.csv'), 'utf8').split(/\r?\n/).filter(Boolean);
   const cells = l => { const out = []; let c = '', q = false; for (const ch of l) { if (ch === '"') q = !q; else if (ch === ',' && !q) { out.push(c); c = ''; } else c += ch; } out.push(c); return out; };
@@ -128,6 +144,13 @@ async function main() {
     units.push([eic || `CZ-${++n}`, ...ll(at[0], at[1]), '_CZ', fuel, name, Math.round(mw * 10) / 10]);
   }
   if (new Set(units.map(u => u[0])).size !== units.length) throw new Error('duplicate station ids');
+
+  const entsoe = {};
+  for (const [name, codes] of UNITS) {
+    const station = units.find(u => u[5] === name);
+    if (!station) throw new Error('no station ' + name);
+    for (const c of codes) entsoe[c] = station[0];
+  }
 
   // ---------- installed capacity by fuel, MW
   const eurostat = async (set, tec, codes) => {   // one geo and year: the value's index is the fuel's position
@@ -162,7 +185,7 @@ async function main() {
   ];
   const lines = B.map(([to, label, share, a, b, c, d]) => { const [x1, y1] = ll(a, b), [x2, y2] = ll(c, d); return { zone: '_CZ', to, label, share, x1, y1, x2, y2 }; });
 
-  const geo = { cc: 'cz', name: 'Czechia', view, zones: { _CZ: { name: 'Czechia', d: pathOf(rings), cx, cy, slug: 'czechia' } }, links: [], units, cap: { _CZ: cap }, lines };
+  const geo = { cc: 'cz', name: 'Czechia', view, zones: { _CZ: { name: 'Czechia', d: pathOf(rings), cx, cy, slug: 'czechia' } }, links: [], units, cap: { _CZ: cap }, lines, entsoe };
   fs.mkdirSync(path.join(ROOT, 'data'), { recursive: true });
   fs.writeFileSync(path.join(ROOT, 'data', 'geo-cz.json'), JSON.stringify(geo));
 
@@ -170,6 +193,6 @@ async function main() {
   console.log(`Stations: ${units.length} (${Math.round(units.reduce((s, u) => s + u[6], 0))} MW), ${units.filter(u => !u[0].startsWith('CZ-')).length} placed by JRC (with EIC code), ${units.filter(u => u[0].startsWith('CZ-')).length} by hand; MW from ${pages.size} ERÚ licence pages`);
   for (const u of units) console.log(`  ${u[4].padEnd(8)} ${String(u[6]).padStart(7)} MW  ${u[5]}`);
   console.log('Installed MW:', Object.entries(cap).map(([f, v]) => `${f} ${v}`).join(', '));
-  console.log(`Border lines: ${lines.length}`);
+  console.log(`Border lines: ${lines.length}; ENTSO-E units matched to stations: ${Object.keys(entsoe).length}`);
 }
 main().catch(e => { console.error(e); process.exit(1); });

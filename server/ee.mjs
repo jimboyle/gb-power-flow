@@ -2,14 +2,18 @@
 // Sources
 //   Elering, the Estonian transmission system operator, dashboard API (https://dashboard.elering.ee, spec at
 //     /v3/api-docs; keyless; no licence statement found): production, consumption, renewable and solar output and the
-//     solar forecast (15 minutes), physical border flows (5 minutes), and the day-ahead price for Estonia, which is the
-//     Nord Pool auction result as Elering republishes it.
+//     solar forecast (15 minutes), and physical border flows (5 minutes).
+//   ENTSO-E Transparency Platform, through server/entsoe.mjs (reuse allowed with the source named): the day-ahead price
+//     (12.1.D) and the output of the large oil-shale units (16.1.A, about an hour behind).
 //   Statnett, the Norwegian TSO (https://driftsdata.statnett.no; no licence statement found): Estonia's latest wind and
 //     hydro output, which Elering does not give separately. A snapshot only, with no history, and part estimated.
 //   Baltic Transparency Dashboard, run by Elering, AST and Litgrid (https://api-baltic.transparency-dashboard.eu;
 //     licence not checked): Estonia's imbalance price.
 // Observed lags: Elering system figures and flows about 1 hour (up to 80 minutes), measured solar about a day,
 // imbalance price (preliminary) about 2 hours. Past times work, but without Statnett's wind and hydro split.
+
+import fs from 'node:fs';
+import { dayAhead as entsoePrices, series, latest, EIC } from './entsoe.mjs';
 
 const ELERING = 'https://dashboard.elering.ee/api';
 const STATNETT = 'https://driftsdata.statnett.no/restapi/ProductionConsumption/GetLatestDetailedOverview';
@@ -70,10 +74,45 @@ async function statnett() {
   return o;
 }
 
-async function dayAhead(base) {
-  const d = await elering('nps/price', base - 53 * H, base + 26 * H);
-  return (d.ee || []).filter(r => num(r.price) !== null).map(r => [r.timestamp * 1000, r.price]);
+// ---------- per-station output: ENTSO-E Transparency Platform, 16.1.A (document A73), generating units of 100 MW and over.
+// Estonia's are about an hour behind, so live replies have them.
+// Station name in data/geo-ee.json -> the EICs of its generating units, matched by the unit names ENTSO-E gives.
+export const UNITS = {
+  'Eesti power plant, Narva (oil shale)': ['38W-MT--EEJG3--D', '38W-MT--EEJG4--9', '38W-MT--EEJG5--5', '38W-MT--EEJG6--1', '38W-MT--EEJG8--U'],   // Eesti Elektrijaam TG3-6, TG8
+  'Balti power plant, Narva (oil shale)': ['38W-MT--BEJG11-2'],                // Balti Elektrijaam TG11
+  'Auvere power plant (oil shale and biomass)': ['38W-KTJ-AUV-G1-8'],          // Auvere EJ G1
+};
+let ids = null;
+const idOf = name => (ids ||= Object.fromEntries(JSON.parse(fs.readFileSync(new URL('../data/geo-ee.json', import.meta.url), 'utf8')).units.map(u => [u[5], u[0]])))[name];
+// series() is read directly: entsoe.units() also takes in the consumption series (pumping), at the same times as output.
+// A station counts only when every one of its units has a figure in the two hours up to t.
+async function metered(t) {
+  const day = 864e5, stamp = ms => new Date(ms).toISOString().replace(/[-:T]/g, '').slice(0, 12);
+  const none = { units: {}, unitsAt: null };
+  const days = [...new Set([t - 2 * 36e5, t].map(x => Math.floor(x / day) * day))];
+  const all = (await Promise.all(days.map(d => series(`documentType=A73&processType=A16&in_Domain=${EIC._EE}&periodStart=${stamp(d)}&periodEnd=${stamp(d + day)}`,
+    d + day < Date.now() - 6 * 36e5 ? 6 * 36e5 : 5 * 60000)))).flat();
+  const now = new Map();   // unit EIC -> [start, MW]
+  for (const s of all) {
+    if (!s.unit || !s.in) continue;
+    const p = latest(s.points, t);
+    if (p && t - p[0] < 2 * 36e5 && !(now.get(s.unit)?.[0] > p[0])) now.set(s.unit, p);
+  }
+  for (const [name, eics] of Object.entries(UNITS)) {
+    const id = idOf(name);
+    if (!id || !eics.every(e => now.has(e))) continue;
+    none.units[id] = Math.round(eics.reduce((s, e) => s + now.get(e)[1], 0));
+    none.unitsAt = Math.max(none.unitsAt ?? 0, ...eics.map(e => now.get(e)[0]));
+  }
+  return none;
 }
+// ENTSO-E can take over 10 s, or queue behind other countries' requests: wait at most 18 s, inside the page's 30 s. A late
+// fetch still lands in the client's cache for the next reply.
+function soon(p) {
+  let timer;
+  return Promise.race([p, new Promise((_, no) => { timer = setTimeout(no, 18000, new Error('ENTSO-E took over 18 s')); })]).finally(() => clearTimeout(timer));
+}
+const dayAhead = base => entsoePrices(EIC._EE, base - 53 * H, base + 26 * H);
 // The Baltic imbalance price is a single price, the same for a long and a short party. The final figure is used where
 // there is one, otherwise the preliminary.
 async function imbalance(base) {
@@ -88,11 +127,12 @@ async function imbalance(base) {
 async function build(asked) {
   const base = Math.floor(asked / QH) * QH, recent = Date.now() - asked < 3 * H, failed = [];
   const optional = p => p.catch(e => { failed.push(e.message); return null; });
+  metered(base - H).catch(() => {});   // start ENTSO-E's per-unit document early: the station figures below share the fetch
   const [system, flows, nat, priceRows, imbRows] = await Promise.all([
     elering('system/with-plan', base - 3 * H, base + QH - 1000),
     elering('transmission/cross-border', base - 3 * H, base + QH - 1000),
     recent ? optional(statnett()) : null,
-    optional(dayAhead(base)),
+    optional(soon(dayAhead(base))),
     optional(imbalance(base)),
   ]);
   const have = quarters(system, flows);
@@ -103,6 +143,8 @@ async function build(asked) {
   const { real, plan, into } = have.get(t);
   // Statnett is often fresher than Elering, so its wind and hydro may be up to an hour and a half from t; the note says so
   const split = nat && Math.abs(nat.t - t) <= 1.5 * H ? nat : null;
+
+  const station = (await optional(soon(metered(t)))) || { units: {}, unitsAt: null };
 
   const production = real.production, demand = Math.round(real.consumption);
   const notes = [];
@@ -124,7 +166,7 @@ async function build(asked) {
   gen.Other = Math.max(0, Math.round(rest));
 
   if (split) {
-    notes.push(`Elering gives Estonia's total production (${Math.round(production)} MW) but no split by fuel. Wind and hydro are Statnett's figures${split.t === t ? '' : ` for ${clock(split.t)}`}, which Statnett says are partly estimated. Other is what remains of Elering's total: oil shale, biomass, peat, gas, waste and anything not specified. Thermal plants on the map share it by capacity; none is metered.`);
+    notes.push(`Elering gives Estonia's total production (${Math.round(production)} MW) but no split by fuel. Wind and hydro are Statnett's figures${split.t === t ? '' : ` for ${clock(split.t)}`}, which Statnett says are partly estimated. Other is what remains of Elering's total: oil shale, biomass, peat, gas, waste and anything not specified. Thermal plants on the map without a metered figure share it by capacity.`);
     if (split.t === t && split.production !== null && Math.abs(split.production - production) > 0.03 * production) notes.push(`Statnett's own total production for this time is ${split.production} MW; Elering's is used.`);
   } else {
     notes.push(`Elering gives Estonia's total production (${Math.round(production)} MW) but no split by fuel, and no wind or hydro history is published. Other holds everything but solar, wind included${num(real.production_renewable) !== null ? ` (Elering counts ${Math.round(real.production_renewable)} MW of the total as renewable, without saying which fuels)` : ''}.`);
@@ -146,18 +188,19 @@ async function build(asked) {
 
   const window = rows => (rows || []).filter(r => r[0] >= t - 50 * H && r[0] <= t + 26 * H).sort((a, b) => a[0] - b[0]);
   const prices = window(priceRows), imbalances = window(imbRows);
-  if (!prices.length) notes.push('No day-ahead price from Elering for this time.');
+  if (!prices.length) notes.push('No day-ahead price from ENTSO-E for this time.');
+  notes.push(station.unitsAt ? `The Eesti, Balti and Auvere plants are their units' metered output (ENTSO-E) for ${clock(station.unitsAt)}.` : 'ENTSO-E has no per-station output for this time.');
   if (!imbalances.length) notes.push('No imbalance price from the Baltic Transparency Dashboard for this time.');
 
   const zone = { demand, gen, charge: 0, ...(est ? { est: true } : {}) };
   const reply = {
-    t, source: split ? 'Elering; Statnett (wind, hydro); Baltic Transparency Dashboard' : 'Elering; Baltic Transparency Dashboard',
+    t, source: split ? 'Elering; ENTSO-E Transparency Platform; Statnett (wind, hydro); Baltic Transparency Dashboard' : 'Elering; ENTSO-E Transparency Platform; Baltic Transparency Dashboard',
     zones: { _EE: zone },
     national: { demand, gen, netImport, co2: null },
     borders,
     prices: prices.length ? { _EE: prices } : {},
     imbalances: imbalances.length ? { _EE: imbalances } : {},
-    units: {}, unitsAt: null,
+    ...station,
     notes,
   };
   return { reply, partial: failed };

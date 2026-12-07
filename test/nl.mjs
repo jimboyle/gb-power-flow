@@ -49,7 +49,7 @@ async function run(label, t, needBalance) {
   if (q.gen) {
     check(q.demand > 5000 && q.demand < 30000, 'demand is plausible');
     check(sum(q.gen) > 2000 && sum(q.gen) < 45000, 'total generation is plausible');
-    for (const [f, v] of Object.entries(q.gen)) check(FUELS.includes(f) && v >= 0 && v <= (geo.cap._NL[f] || 0) * 1.05, `fuel ${f} = ${v} MW, within installed`);
+    for (const [f, v] of Object.entries(q.gen)) check(FUELS.includes(f) && v >= 0 && (f === 'Other' || v <= (geo.cap._NL[f] || 0) * 1.05), `fuel ${f} = ${v} MW, within installed`);
     const gap = sum(q.gen) - q.charge - q.demand, pc = 100 * gap / q.demand;
     const explained = d.notes.some(n => n.includes('do not balance'));
     console.log(`    balance without borders: gen ${sum(q.gen)} - charge ${q.charge} - demand ${q.demand} = ${gap} MW (${pc.toFixed(1)}%)${Math.abs(pc) > 5 ? explained ? ', explained in notes' : '' : ', within 5%'}`);
@@ -66,7 +66,7 @@ async function run(label, t, needBalance) {
     check(rows.every((r, i) => r[0] >= d.t - 50 * H && r[0] <= d.t + 26 * H && (!i || r[0] > rows[i - 1][0])), 'prices in order and in the window');
     check(now && d.t - now[0] < H, "prices reach the figures' time");
   }
-  console.log('  imbalance prices:', Object.keys(d.imbalances).length ? 'present' : 'none (TenneT needs a key)');
+  console.log('  imbalance prices:', Object.keys(d.imbalances).length ? 'present' : 'none');
   for (const n of d.notes) console.log('  note:', n);
   return d;
 }
@@ -93,12 +93,25 @@ async function neighbours(t, gap) {
 const a = respond(null), b = respond(null);
 check(a === b, 'two calls for the same moment share one fetch');
 a.catch(() => {}); b.catch(() => {});
-const live = await run('Live', null, false);
+const live = await run('Live', null, true);
 if (live) check(Date.now() - live.t < 3 * H + QH, 'live figures are recent');
-if (live && !live.zones._NL.gen) console.log("  (no balance live: NED's current-day files had no complete hour)");
-await run('30 hours ago', Date.now() - 30 * H, false);
+await run('30 hours ago', Date.now() - 30 * H, true);
 try { await respond(Date.parse('2010-06-01T12:00:00Z')); check(false, 'a time with no data should throw'); }
 catch (e) { console.log(`\nA time with no data: ${e.code} ${e.message}`); check(e.code === 502, 'no data gives 502'); }
+
+// ---------- output per station, a week ago (ENTSO-E publishes it days late)
+try {
+  const asked = Date.now() - 8 * 24 * 3600e3;
+  let d = await respond(asked);
+  if (!Object.keys(d.units).length) { await new Promise(r => setTimeout(r, 20000)); d = await respond(asked); }   // a slow ENTSO-E
+  const got = Object.entries(d.units);
+  const name = id => geo.units.find(u => u[0] === id);
+  console.log(`\nStations metered a week ago: ${got.length}, ${Math.round(got.reduce((s, u) => s + u[1], 0))} MW, from ${d.unitsAt ? new Date(d.unitsAt).toISOString().slice(0, 16) + 'Z' : '-'}`);
+  console.log('  ' + got.filter(u => u[1] > 0).map(([id, mw]) => `${name(id)?.[5]} ${mw}`).join(', '));
+  check(got.length >= 20 && d.unitsAt <= d.t, 'stations metered for a time a week ago');
+  for (const [id, mw] of got) check(name(id) && mw >= 0 && mw <= name(id)[6] * 1.25 + 10, `metered station ${name(id)?.[5] ?? id}: ${mw} MW against capacity ${name(id)?.[6]}`);
+  check(Object.keys(geo.a73 || {}).every(k => name(geo.a73[k])), 'every unit code points at a drawn station');
+} catch (e) { check(false, 'stations a week ago: ' + e.message); }
 
 console.log(failures ? `\n${failures} check(s) FAILED` : '\nAll checks passed');
 process.exitCode = failures ? 1 : 0;

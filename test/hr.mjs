@@ -1,4 +1,4 @@
-// Checks Croatia's geo file and server figures against HOPS's live feed (docs/COUNTRY.md). No web server needed.
+// Checks Croatia's geo file and server figures against ENTSO-E and HOPS's live feed (docs/COUNTRY.md). No web server needed.
 //   node test/hr.mjs
 import fs from 'node:fs';
 import { respond, zagrebTime } from '../server/hr.mjs';
@@ -40,7 +40,7 @@ check(zagrebTime('2026-10-25 02:30:00', Date.parse('2026-10-25T00:31:00Z')) === 
 check(zagrebTime('2026-10-25 02:30:00', Date.parse('2026-10-25T01:31:00Z')) === Date.parse('2026-10-25T01:30:00Z'), 'repeated hour, second pass');
 
 // ---------- server
-async function run(label, t) {
+async function run(label, t, isLive = t === null) {
   const asked = t ?? Date.now(), start = Date.now();
   let d;
   try { d = await respond(t); } catch (e) { check(false, `${label}: ${e.code} ${e.message}`); return; }
@@ -62,10 +62,16 @@ async function run(label, t) {
   console.log('  borders (+ into Croatia):', d.borders.map(b => `${b.to} ${b.mw} ${b.kind}`).join(', '));
   const total = d.borders.reduce((s, b) => s + b.mw, 0);
   console.log(`  net import ${d.national.netImport} MW, sum of borders ${total} MW`);
-  check(Math.abs(total - d.national.netImport) <= Math.max(1, 0.05 * Math.abs(d.national.netImport)), 'borders add up to net import');
-  check(NEIGHBOURS.every(c => d.borders.some(b => b.to === c)) && d.borders.length === NEIGHBOURS.length, 'the four borders HOPS reports');
-  console.log(`  prices: ${Object.keys(d.prices).length} zones, imbalance prices: ${Object.keys(d.imbalances).length} zones (none expected)`);
-  check(!Object.keys(d.prices).length && d.notes.some(n => n.startsWith('No prices')), 'no prices, and the notes say why');
+  if (isLive) {
+    check(Math.abs(total - d.national.netImport) <= Math.max(1, 0.05 * Math.abs(d.national.netImport)), 'borders add up to net import');
+    check(NEIGHBOURS.every(c => d.borders.some(b => b.to === c)) && d.borders.length === NEIGHBOURS.length, 'all four borders');
+  } else {
+    check(d.national.netImport === null && ['SI', 'HU', 'BA'].every(c => d.borders.some(b => b.to === c)), 'past: three borders, no net import (nothing for Serbia)');
+  }
+  const prices = d.prices._HR || [], now = prices.filter(r => r[0] <= d.t).at(-1);
+  console.log(`  day-ahead prices: ${prices.length}${prices.length ? `, ${stamp(prices[0][0])} to ${stamp(prices.at(-1)[0])}; at the figures' time €${now?.[1]}/MWh` : ''}`);
+  check(now && d.t - now[0] <= H && prices.every((r, i) => r[0] >= d.t - 50 * H && r[0] <= d.t + 26 * H && (!i || r[0] > prices[i - 1][0])), 'day-ahead prices in the window');
+  console.log(`  imbalance prices: ${Object.keys(d.imbalances).length} zones (none expected), metered stations: ${Object.keys(d.units).length} (none published)`);
   for (const n of d.notes) console.log('  note:', n);
   return d;
 }
@@ -74,9 +80,10 @@ const a = respond(null), b = respond(null);
 check(a === b, 'two calls for the same moment share one fetch');
 a.catch(() => {}); b.catch(() => {});
 const live = await run('Live', null);
-if (live) check(Date.now() - live.t < H, 'live figures are recent');
-try { await respond(Date.now() - 30 * H); check(false, '30 hours ago should throw: the source has no history'); }
-catch (e) { console.log(`\n30 hours ago: ${e.code} ${e.message}`); check(e.code === 502, 'no history gives 502'); }
+if (live) check(Date.now() - live.t < 2 * H, 'live figures are recent');
+await run('30 hours ago', Date.now() - 30 * H);
+try { await respond(Date.parse('2005-06-01T12:00:00Z')); check(false, 'a time with no data should throw'); }
+catch (e) { console.log(`\nA time with no data: ${e.code} ${e.message}`); check(e.code === 502, 'no data gives 502'); }
 
 // which way in works today (information only)
 for (const scheme of ['https', 'http']) {

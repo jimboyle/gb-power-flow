@@ -1,7 +1,7 @@
 // Checks Estonia's geo file and server figures against live data (docs/COUNTRY.md). No web server needed.
 //   node test/ee.mjs
 import fs from 'node:fs';
-import { respond } from '../server/ee.mjs';
+import { respond, UNITS } from '../server/ee.mjs';
 
 const H = 3600000, QH = 900000;
 const FUELS = ['Wind', 'Hydro', 'Gas', 'Nuclear', 'Solar', 'Biomass', 'Oil', 'Coal', 'Storage', 'Other'];
@@ -28,6 +28,8 @@ for (const to of ['_FI', '_LV', 'RU']) {
   const mine = geo.lines.filter(l => l.to === to);
   check(mine.length && Math.abs(mine.reduce((s, l) => s + l.share, 0) - 1) < 1e-9, `lines to ${to}, shares adding to 1`);
 }
+
+check(Object.keys(UNITS).every(n => geo.units.some(u => u[5] === n)), 'every station named in the unit table is on the map');
 
 // ---------- server
 async function run(label, t) {
@@ -63,6 +65,10 @@ async function run(label, t) {
     check(rows.every((r, i) => r[0] >= d.t - 50 * H && r[0] <= d.t + 26 * H && (!i || r[0] > rows[i - 1][0])), `${name} in order and in the window`);
     check(now && d.t - now[0] <= 3 * H, `${name} reach to within three hours of the figures' time`);
   }
+  const byId = new Map(geo.units.map(u => [u[0], u]));
+  console.log(`  metered stations${d.unitsAt ? ` (${stamp(d.unitsAt)})` : ''}: ${Object.entries(d.units).map(([id, v]) => `${byId.get(id)?.[5]} ${v}`).join(', ') || 'none'}`);
+  check(Object.entries(d.units).every(([id, v]) => byId.has(id) && v >= 0 && v <= 1.25 * byId.get(id)[6] + 20), 'metered stations are on the map and within capacity');
+  check(!d.unitsAt || (d.unitsAt <= d.t && d.t - d.unitsAt < 2 * H), 'station figures are for the time of the reply');
   for (const n of d.notes) console.log('  note:', n);
   return d;
 }
@@ -72,6 +78,7 @@ check(a === b, 'two calls for the same moment share one fetch');
 a.catch(() => {}); b.catch(() => {});
 const live = await run('Live', null);
 if (live) check(Date.now() - live.t < 3 * H, 'live figures are recent');
+if (live) check(Object.keys(live.units).length > 0, 'live reply has metered stations');
 await run('30 hours ago', Date.now() - 30 * H);
 try { await respond(Date.parse('2005-06-01T12:00:00Z')); check(false, 'a time with no data should throw'); }
 catch (e) { console.log(`\nA time with no data: ${e.code} ${e.message}`); check(e.code === 502, 'no data gives 502'); }

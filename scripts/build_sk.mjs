@@ -55,6 +55,11 @@ const HAND = [
   ['Levice CCGT', 'Gas', 80, 48.220, 18.570],
 ];
 
+// ENTSO-E generating unit EIC -> the station it belongs to, where the station does not carry the unit's own code (JRC has
+// no codes for Mochovce 3 and 4, whose units ENTSO-E names TG31, TG32, TG41 and TG42). Unmatched: Nováky TG1 to TG3 and
+// Vojany TG5 and TG6, closed stations still listed at 0 MW.
+const UNITS = { '24WG--EMOG31---P': 'Mochovce 3', '24WG--EMOG32---K': 'Mochovce 3', '24WG--EMOG41---J': 'Mochovce 4 (starting up)', '24WG--EMOG42---E': 'Mochovce 4 (starting up)' };
+
 function jrcRows() {
   const lines = fs.readFileSync(path.join(ROOT, 'inputs', 'eu', 'jrc', 'JRC_OPEN_UNITS.csv'), 'utf8').split(/\r?\n/).filter(Boolean);
   const cells = l => { const out = []; let c = '', q = false; for (const ch of l) { if (ch === '"') q = !q; else if (ch === ',' && !q) { out.push(c); c = ''; } else c += ch; } out.push(c); return out; };
@@ -120,7 +125,8 @@ async function main() {
   ];
   const lines = B.map(([to, label, share, a, b, c, e]) => { const [x1, y1] = ll(a, b), [x2, y2] = ll(c, e); return { zone: '_SK', to, label, share, x1, y1, x2, y2 }; });
 
-  const geo = { cc: 'sk', name: 'Slovakia', view, zones: { _SK: { name: 'Slovakia', d: pathOf(rings), cx, cy, slug: 'slovakia' } }, units, cap: { _SK: cap }, lines };
+  const entsoe = Object.fromEntries(Object.entries(UNITS).map(([unit, name]) => [unit, units.find(u => u[5] === name)[0]]));
+  const geo = { cc: 'sk', name: 'Slovakia', view, zones: { _SK: { name: 'Slovakia', d: pathOf(rings), cx, cy, slug: 'slovakia' } }, units, cap: { _SK: cap }, lines, entsoe };
   fs.writeFileSync(path.join(ROOT, 'data', 'geo-sk.json'), JSON.stringify(geo));
 
   console.log(`Slovakia: ${rings.length} outline ring(s), view ${view.join(' ')} km`);

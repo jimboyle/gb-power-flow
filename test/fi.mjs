@@ -1,7 +1,7 @@
 // Checks data/geo-fi.json and server/fi.mjs against live data and prints a short report (docs/COUNTRY.md).
 //   node test/fi.mjs
 import fs from 'node:fs';
-import { respond } from '../server/fi.mjs';
+import { respond, UNITS } from '../server/fi.mjs';
 import { parsePath } from '../scripts/eu_proj.mjs';
 
 const HOUR = 36e5, QUARTER = 9e5;
@@ -31,6 +31,9 @@ for (const f of FUELS) check(sum(g.units.filter(u => u[4] === f).map(u => u[6]))
 for (const to of [...TO, 'RU']) { const l = g.lines.filter(l => l.to === to); check(l.length && Math.abs(sum(l.map(x => x.share)) - 1) < 1e-9, `lines to ${to}, shares adding to 1`); }
 for (const l of g.lines) console.log(`  line ${l.zone} – ${l.to.padEnd(4)} share ${l.share}  ${l.label}`);
 
+check(Object.keys(UNITS).every(n => g.units.some(u => u[5] === n)), 'every station named in the unit table is on the map');
+const byId = new Map(g.units.map(u => [u[0], u]));
+
 // ---------- server
 async function run(label, t) {
   const asked = t ?? Date.now(), start = Date.now();
@@ -52,8 +55,11 @@ async function run(label, t) {
   console.log(`net import ${r.national.netImport} MW, sum of borders ${flows} MW`);
   check(Math.abs(flows - r.national.netImport) <= Math.max(1, 0.05 * Math.abs(r.national.netImport)), 'borders add up to net import');
   check(r.borders.length === 4 && TO.every(to => r.borders.some(b => b.to === to && b.zone === '_FI' && b.kind === 'metered')), 'the four metered borders');
-  console.log(`day-ahead prices: ${Object.values(r.prices).flat().length / 2} (none expected)`);
-  check(!Object.keys(r.prices).length, 'no day-ahead prices');
+  const da = r.prices._FI || [], price = da.filter(x => x[0] <= r.t).at(-1);
+  console.log(`day-ahead prices: ${da.length}${da.length ? `, ${when(da[0][0])} to ${when(da.at(-1)[0])}; at the figures' time €${price?.[1]}` : ''}`);
+  check(price && r.t - price[0] <= HOUR && da.every((x, i) => x[0] >= r.t - 50 * HOUR && x[0] <= r.t + 26 * HOUR && (!i || x[0] > da[i - 1][0])), 'day-ahead prices in the window, covering the moment');
+  console.log(`metered stations${r.unitsAt ? ` (${when(r.unitsAt)})` : ''}: ${Object.entries(r.units).map(([id, v]) => `${byId.get(id)?.[5]} ${v}`).join(', ') || 'none'}`);
+  check(Object.entries(r.units).every(([id, v]) => byId.has(id) && v >= 0 && v <= 1.25 * byId.get(id)[6] + 20), 'metered stations are on the map and within capacity');
   const imb = r.imbalances._FI || [], now = imb.filter(x => x[0] <= r.t).at(-1);
   console.log(`imbalance prices: ${imb.length}${imb.length ? `, ${when(imb[0][0])} to ${when(imb.at(-1)[0])}; latest at the figures' time: long €${now?.[1]} short €${now?.[2]}` : ''}`);
   check(now && r.t - now[0] < 6 * HOUR, 'imbalance prices within six hours');
@@ -70,6 +76,8 @@ if (live) check(Date.now() - live.t < HOUR, 'live flows are recent');
 
 const past = await run('past: respond(now - 30 h)', Date.now() - 30 * HOUR);
 if (past) check(past.source.startsWith('Fingrid'), 'a past reply comes from Fingrid');
+const old = await run('past: respond(now - 7 days)', Date.now() - 168 * HOUR);
+if (old) check(Object.keys(old.units).length > 5, 'a week-old reply has metered stations');
 
 // an independent check of the live figures: Fingrid's own, for the moment of Statnett's national figures and just before
 if (live) {

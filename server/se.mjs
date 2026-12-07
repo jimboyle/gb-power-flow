@@ -1,23 +1,33 @@
 // Sweden, bidding zones SE1 to SE4, for /api/se (docs/COUNTRY.md).
 // Live
-//   Measured   flows between zones and across the borders, and national consumption and production (hydro, nuclear, wind,
-//              thermal, unspecified): Statnett, the Norwegian TSO (driftsdata.statnett.no; no licence statement found)
-//   Estimated  each zone's demand and production, shared out by eSett's zone volumes, which are about two days behind
+//   Measured   each zone's consumption and production by type: Svenska kraftnät's figures on the ENTSO-E Transparency
+//              Platform, an hour or two old, so each zone carries its own time. Flows between zones and across the borders:
+//              Statnett's snapshot of now, the Norwegian TSO (driftsdata.statnett.no; no licence statement found)
+//   Fallback   only when ENTSO-E has no usable quarter-hour in the last three: Statnett's national figures shared between
+//              the zones by eSett's zone volumes of two days before, marked estimated
+// ENTSO-E's newest consumption rows for Sweden are not consumption: they come out close to each zone's own production, and
+// are corrected later (seen 2026-12-07). They disagree with the flows, so they are passed over. Statnett's national
+// consumption for Sweden carries the same figure, so the fallback is rough while that lasts.
 // Past times, from about a day back
 //   Published  flows: Svenska kraftnät, the Swedish TSO (data.svk.se, "Physical Power Flows", CC BY 4.0). Zone production by
 //              fuel and consumption: eSett, the Nordic imbalance settlement company (api.opendata.esett.com, EXP16 and EXP15)
-// Prices       day-ahead for SE3 and SE4 from Energinet (CC BY 4.0, "Source: Energinet (www.energidataservice.dk)");
-//              imbalance prices for all four zones from eSett EXP14
+// Prices       day-ahead for SE3 and SE4 from Energinet (CC BY 4.0, "Source: Energinet (www.energidataservice.dk)"), for
+//              SE1 and SE2 from ENTSO-E; imbalance prices for all four zones from eSett EXP14
+// Stations     output per unit from ENTSO-E, five days late. ENTSO-E Transparency Platform (6.1.A, 12.1.D, 16.1) is read
+//              through server/entsoe.mjs; reuse allowed with the source named.
 // eSett's data is free and open without a key; the research notes give its licence as CC0, which we could not confirm on
 // eSett's own pages. Nord Pool's feed is not used: its licence forbids republishing.
 // Statnett's flow feed is a snapshot of now and is never used for a past time. Between the last few minutes and the newest
 // day eSett has published, there are no figures: 502.
+import fs from 'node:fs';
 import { dayAheadFor } from './dk.mjs';
+import { dayAhead as entsoePrices, load, generation, series, latest, EIC } from './entsoe.mjs';
 
 const STATNETT = 'https://driftsdata.statnett.no/restapi';
 const ESETT = 'https://api.opendata.esett.com';
 const SVK = 'https://data.svk.se/api/3/action/datastore_search?resource_id=4aa94b88-9f42-4f0a-a6a8-8e47aadc782a';
 const ZONES = ['_SE1', '_SE2', '_SE3', '_SE4'];
+const AREA = '10YSE-1--------K';   // Sweden's control area: ENTSO-E gives per-unit output for it, not for the bidding zones
 const MBA = { _SE1: '10Y1001A1001A44P', _SE2: '10Y1001A1001A45N', _SE3: '10Y1001A1001A46L', _SE4: '10Y1001A1001A47J' };   // from EXP14/MBAOptions
 // Zone pairs. A positive figure in `mw` below runs from the first area to the second.
 const INTERNAL = [['SE1', 'SE2'], ['SE2', 'SE3'], ['SE3', 'SE4']];
@@ -130,8 +140,68 @@ const shares = () => memo('shares', HOUR, async () => {
   return { day: complete[0], first: complete.at(-1), hydro: week('Hydro'), wind: week('Wind'), byHour };
 });
 
+// ---------- per-station output: ENTSO-E Transparency Platform, 16.1.A (document A73), generating units of 100 MW and over,
+// published five days after the day, so only past times that old have it.
+// Not matched: Ligga and Porsi (one unit each, under half of the station) and the thermal plants, which are not on the map
+// (Karlshamn, Värtaverket, Rya, Åbyverket, Halmstad, Öresundsverket).
+// Station name in data/geo-se.json -> the EICs of its generating units, matched by the unit names ENTSO-E gives (and JRC's
+// list of unit EICs by station).
+export const UNITS = {
+  'Forsmark 1': ['46WGU0000000137O', '46WGU0000000138M'],
+  'Forsmark 2': ['46WGU0000000139K', '46WGU0000000140Z'],
+  'Forsmark 3': ['46WGU0000000053U'],
+  'Ringhals 3': ['46WGU0000000146N', '46WGU0000000147L'],
+  'Ringhals 4': ['46WGU0000000148J', '46WGU0000000149H'],
+  'Oskarshamn 3': ['46WGU0000000009X'],
+  'Harsprånget': ['46WGU0000000025Z', '46WGU0000000026X', '46WGU0000000027V', '46WGU0000000028T'],
+  'Stornorrfors': ['46WGU0000000042Z', '46WGU0000000043X', '46WGU0000000044V', '46WGU0000000045T'],
+  'Letsi': ['46WGU0000000035W', '46WGU0000000036U', '46WGU0000000037S'],
+  'Messaure': ['46WGU00000000305', '46WGU00000000313', '46WGU00000000321'],
+  'Porjus': ['46WGU00000000232', '46WGU00000000240'],
+  'Trängslet': ['46WGU0000000002A', '46WGU00000000038', '46WGU00000000046'],
+  'Vietas': ['46WGU00000000216', '46WGU00000000224'],
+  'Ritsem': ['46WGU00000000208'],
+  'Seitevare': ['46WGU0000000034Y'],
+  'Gallejaur': ['46WGU00000000402', '46WGU00000000410'],
+  'Stalon': ['46WGU0000000046R'],
+  'Bastusel': ['46WGU0000000039O'],
+};
+let ids = null;
+const idOf = name => (ids ||= Object.fromEntries(JSON.parse(fs.readFileSync(new URL('../data/geo-se.json', import.meta.url), 'utf8')).units.map(u => [u[5], u[0]])))[name];
+// series() is read directly: entsoe.units() also takes in the consumption series (pumping), at the same times as output.
+// A station counts only when every one of its units has a figure in the two hours up to t.
+async function metered(t) {
+  const day = 864e5, stamp = ms => new Date(ms).toISOString().replace(/[-:T]/g, '').slice(0, 12);
+  const out = { units: {}, unitsAt: null };
+  if (t > Date.now() - 4 * day) return out;
+  const days = [...new Set([t - 2 * 36e5, t].map(x => Math.floor(x / day) * day))];
+  const all = (await Promise.all(days.map(d => series(`documentType=A73&processType=A16&in_Domain=${AREA}&periodStart=${stamp(d)}&periodEnd=${stamp(d + day)}`, 6 * 36e5)))).flat();
+  const now = new Map();   // unit EIC -> [start, MW]
+  for (const s of all) {
+    if (!s.unit || !s.in) continue;
+    const p = latest(s.points, t);
+    if (p && t - p[0] < 2 * 36e5 && !(now.get(s.unit)?.[0] > p[0])) now.set(s.unit, p);
+  }
+  for (const [name, eics] of Object.entries(UNITS)) {
+    const id = idOf(name);
+    if (!id || !eics.every(e => now.has(e))) continue;
+    out.units[id] = Math.round(eics.reduce((s, e) => s + now.get(e)[1], 0));
+    out.unitsAt = Math.max(out.unitsAt ?? 0, ...eics.map(e => now.get(e)[0]));
+  }
+  return out;
+}
+// ENTSO-E can take over 10 s, or queue behind other countries' requests: wait at most 18 s, inside the page's 30 s. A late
+// fetch still lands in the client's cache for the next reply.
+function soon(p, ms = 18000) {
+  let timer;
+  return Promise.race([p, new Promise((_, no) => { timer = setTimeout(no, ms, new Error(`ENTSO-E took over ${ms / 1000} s`)); })]).finally(() => clearTimeout(timer));
+}
+
 // ---------- prices
-// Day-ahead, SE3 and SE4 only, €/MWh by quarter-hour, from server/dk.mjs's Energinet table (one call for every country; the
+// Day-ahead for SE1 and SE2, €/MWh by quarter-hour, around `asked`
+const north = asked => Promise.all(['_SE1', '_SE2'].map(z => soon(entsoePrices(EIC[z], asked - 53 * HOUR, asked + 26 * HOUR))
+  .catch(e => { console.warn(`se: day-ahead ${z}:`, e.message); return []; })));
+// Day-ahead, SE3 and SE4, €/MWh by quarter-hour, from server/dk.mjs's Energinet table (one call for every country; the
 // service may make us wait a minute). A reply waits at most 8 s for it; the fetch carries on for the next one.
 async function dayAhead(area, t) {
   let timer;
@@ -147,10 +217,11 @@ async function imbalance(z, t) {
   }).catch(e => { console.warn(`se: imbalance ${z}:`, e.message); return []; });
   return rows.filter(r => r[0] >= t - 50 * HOUR && r[0] <= t + 26 * HOUR).sort((a, b) => a[0] - b[0]);
 }
-async function priced(t) {
-  const [se3, se4, ...imb] = await Promise.all([dayAhead('SE3', t), dayAhead('SE4', t), ...ZONES.map(z => imbalance(z, t))]);
+async function priced(t, early) {
+  const [upper, se3, se4, ...imb] = await Promise.all([early, dayAhead('SE3', t), dayAhead('SE4', t), ...ZONES.map(z => imbalance(z, t))]);
+  const [se1, se2] = upper.map(rows => rows.filter(r => r[0] >= t - 50 * HOUR && r[0] <= t + 26 * HOUR));
   return {
-    prices: Object.fromEntries([['_SE3', se3], ['_SE4', se4]].filter(x => x[1].length)),
+    prices: Object.fromEntries([['_SE1', se1], ['_SE2', se2], ['_SE3', se3], ['_SE4', se4]].filter(x => x[1].length)),
     imbalances: Object.fromEntries(ZONES.map((z, i) => [z, imb[i]]).filter(x => x[1].length)),
   };
 }
@@ -166,13 +237,40 @@ function exchanges(mw) {
   return { netImport, internal, borders, national: sum(borders.map(b => b.mw)) };
 }
 
-// ---------- the live reply: Statnett's figures, shared between the zones
-async function liveFigures() {
-  const [flow, nat, sh] = await Promise.all([snapshot(), overview(), shares()]);
-  const t = flow.t;
+// ---------- ENTSO-E: each zone's measured load and generation by type (6.1.A, 16.1.B&C), for the live reply
+let held = null;   // the last documents that arrived, used again if a refresh is late
+async function zoneDocs(now) {
+  const from = Math.floor((now - 4 * HOUR) / DAY) * DAY, to = Math.floor(now / DAY) * DAY + DAY;
+  const [loads, gens] = await Promise.all([Promise.all(ZONES.map(z => load(EIC[z], from, to))), Promise.all(ZONES.map(z => generation(EIC[z], from, to)))]);
+  return { loads, gens };
+}
+// The newest quarter-hour, at most three hours before t, at which every zone has both and they agree with the flows: summed
+// over the zones, production − pumping − consumption differs from the zone's net export by no more than 20% of consumption.
+// A generation row that has lost a fuel it had an hour before is still filling in. netExport: MW out of each zone, at t.
+function newest({ loads, gens }, t, netExport) {
+  const demandAt = loads.map(rows => new Map(rows));
+  for (let q = Math.floor(t / QUARTER) * QUARTER; q >= t - 3 * HOUR; q -= QUARTER) {
+    if (!ZONES.every((z, i) => demandAt[i].get(q) > 0 && gens[i].get(q))) continue;
+    if (gens.some(g => g.get(q - HOUR) && Object.keys(g.get(q - HOUR).gen).some(f => !(f in g.get(q).gen)))) continue;
+    const off = sum(ZONES.map((z, i) => Math.abs(sum(Object.values(gens[i].get(q).gen)) - gens[i].get(q).charge - demandAt[i].get(q) - netExport[z])));
+    if (off > 0.2 * sum(demandAt.map(m => m.get(q)))) continue;
+    const zones = {}, gen = {}, apart = [];
+    ZONES.forEach((z, i) => {
+      const row = gens[i].get(q), mine = {};
+      for (const [f, v] of Object.entries(row.gen)) if (v >= 0.5) { mine[f] = Math.round(v); gen[f] = (gen[f] || 0) + mine[f]; }
+      zones[z] = { demand: Math.round(demandAt[i].get(q)), gen: mine, charge: Math.round(row.charge), ...(q < t ? { t: q } : {}) };
+      const gap = sum(Object.values(mine)) - zones[z].charge - zones[z].demand - netExport[z];
+      if (Math.abs(gap) > 0.05 * zones[z].demand) apart.push(`${z.slice(1)} ${gap > 0 ? '+' : '−'}${Math.abs(Math.round(gap))} MW (${Math.round(100 * Math.abs(gap) / zones[z].demand)}%)`);
+    });
+    return { q, zones, gen, demand: sum(ZONES.map(z => zones[z].demand)), apart };
+  }
+  return null;
+}
+
+// ---------- the fallback: Statnett's national figures, shared between the zones
+function estimate([nat, sh], t, x) {
   if (Math.abs(t - nat.t) > 3 * HOUR) throw new Error('Statnett national figures are more than three hours old');
   const hour = +local(nat.t).slice(11, 13), e = sh.byHour.get(hour) || sh.byHour.get(hour - 1);
-  const x = exchanges(flow.mw);
   const allDemand = sum(ZONES.map(z => e[z].d)), allSmall = sum(ZONES.map(z => e[z].small));
   const zones = {}, short = [];
   for (const z of ZONES) {
@@ -193,20 +291,49 @@ async function liveFigures() {
   const gen = { Hydro: nat.hydro, Nuclear: nat.nuclear, Wind: nat.wind, Other: nat.other };
   const built = sum(ZONES.map(z => sum(Object.values(zones[z].gen)))), published = sum(Object.values(gen));
   const gap = Math.round(published + x.national - nat.demand);
-  const clock = ms => local(ms).slice(11);
   const notes = [
     `Sweden's zone figures are estimates. Each zone's demand is Statnett's national consumption × the zone's share of consumption on ${sh.day} (eSett), same hour of day.`,
     `Each zone's production is that demand less the zone's measured net import (Statnett flows). All nuclear is in SE3; thermal and unspecified output (shown as Other) is shared by eSett's thermal and solar volumes of that day.`,
     `Hydro and wind are the rest of each zone's production, divided by national hydro and wind × the zone's share of each from ${sh.first} to ${sh.day} (eSett), so zone hydro and wind need not add up to the national figures.`,
-    `Flows are Statnett's snapshot at ${clock(t)} Swedish time; its national consumption and production are for ${clock(nat.t)}, the latest published. On the cables to Denmark, Germany and Lithuania the sign of Statnett's feed is turned round: as sent, it contradicts Svenska kraftnät.`,
-    'Day-ahead prices are shown for SE3 and SE4 only.',
+    `Statnett's national consumption and production are for ${local(nat.t).slice(11)} Swedish time, the latest published.`,
     ...(Math.abs(gap) > 0.05 * nat.demand ? [`Statnett's national figures and flows do not balance: production + net import − consumption = ${gap} MW. So the zones' production adds up to ${Math.round(built)} MW, against ${Math.round(published)} MW published for the country.`] : []),
     ...(short.length ? [`The estimate does not balance in ${short.join(', ')}: the measured flows leave less production than the zone is known to have, so some is cut.`] : []),
   ];
-  const p = await priced(t);
+  return { zones, demand: nat.demand, gen, notes };
+}
+
+// ---------- the live reply: measured zone figures from ENTSO-E, flows from Statnett
+async function liveFigures() {
+  const early = north(Date.now());
+  let late = false;
+  // ENTSO-E takes 10 to 25 s; the page gives a reply 30 s
+  const docs = soon(zoneDocs(Date.now()), 24000).then(d => (held = d), e => { late = true; console.warn('se: zone figures:', e.message); return held; });
+  const spare = Promise.all([overview(), shares()]).catch(e => e);   // for the fallback
+  const flow = await snapshot();
+  const t = flow.t, x = exchanges(flow.mw), clock = ms => local(ms).slice(11);
+  const got = await docs, netExport = Object.fromEntries(ZONES.map(z => [z, -x.netImport[z]]));
+  let fig = got && newest(got, t, netExport);
+  if (fig) {
+    fig.notes = [
+      `Each zone's consumption and production by type are Svenska kraftnät's measured figures (ENTSO-E) for ${clock(fig.q)} Swedish time. Thermal output is mostly shown as Other.`,
+      ...(fig.apart.length ? [`These figures do not balance (production + net import − consumption), the zone figures and the flows being of different times: ${fig.apart.join(', ')}.`] : []),
+    ];
+  } else {
+    const from = await spare;
+    if (from instanceof Error) throw from;
+    fig = estimate(from, t, x);
+    fig.notes.unshift(late ? 'ENTSO-E did not answer in time with measured zone figures, so these are estimated for now.'
+      : 'ENTSO-E has no usable zone figures from the last three hours, so these are estimated.');
+  }
+  const notes = [
+    ...fig.notes,
+    `Flows are Statnett's snapshot at ${clock(t)} Swedish time. On the cables to Denmark, Germany and Lithuania the sign of its feed is turned round: as sent, it contradicts Svenska kraftnät.`,
+    'ENTSO-E publishes per-station output five days late, so stations share these totals by capacity.',
+  ];
+  const p = await priced(t, early);
   return {
-    t, source: 'Statnett; eSett; Energinet (www.energidataservice.dk)', zones,
-    national: { demand: nat.demand, gen, netImport: x.national, co2: null },
+    partial: late, t, source: 'ENTSO-E Transparency Platform (Svenska kraftnät); Statnett; eSett; Energinet (www.energidataservice.dk)', zones: fig.zones,
+    national: { demand: fig.demand, gen: fig.gen, netImport: x.national, co2: null },
     borders: x.borders, internal: x.internal, ...p, units: {}, unitsAt: null, notes,
   };
 }
@@ -232,6 +359,7 @@ const esettDay = day => memo(`vol|${day}`, HOUR, () => volumes(day, day + DAY));
 
 async function pastFigures(asked) {
   const last = Math.floor(asked / QUARTER) * QUARTER, days = [...new Set([last - 3 * HOUR, last].map(t => Math.floor(t / DAY) * DAY))];
+  const early = north(last);
   const [flowDays, volDays] = await Promise.all([Promise.all(days.map(svkDay)), Promise.all(days.map(esettDay))]);
   const flows = new Map(flowDays.flatMap(m => [...m])), vols = new Map(volDays.flatMap(m => [...m]));
   let found = null;
@@ -256,16 +384,18 @@ async function pastFigures(asked) {
   const preliminary = local(t).slice(0, 10) > local(Date.now() - 2 * DAY).slice(0, 10);
   const notes = [
     'Past figures: zone production and consumption as metered (eSett), flows as published by Svenska kraftnät. Thermal output is shown as Other.',
-    'Day-ahead prices are shown for SE3 and SE4 only.',
     ...(preliminary ? ['eSett\'s figures for this day are preliminary and may still change.'] : []),
     ...(off.length ? [`The published figures do not balance (production + net import − consumption): ${off.join(', ')}.`] : []),
     ...(missing.length ? [`Svenska kraftnät has no flow for ${missing.join(', ')} at this time (none flowing, or not published): left out of the borders and the net import.`] : []),
   ];
-  const p = await priced(t);
+  let partial = false;
+  const [p, station] = await Promise.all([priced(t, early), soon(metered(t)).catch(e => { partial = true; console.warn('se: station output:', e.message); return { units: {}, unitsAt: null }; })]);
+  notes.push(station.unitsAt ? `Reactors and the large hydro stations are their units' metered output (ENTSO-E) at ${local(station.unitsAt).slice(11)} Swedish time.`
+    : 'ENTSO-E publishes per-station output five days late, so none is shown for this time.');
   return {
-    t, source: 'Svenska kraftnät (CC BY 4.0); eSett; Energinet (www.energidataservice.dk)', zones,
+    partial, t, source: 'Svenska kraftnät (CC BY 4.0); eSett; ENTSO-E Transparency Platform; Energinet (www.energidataservice.dk)', zones,
     national: { demand: sum(ZONES.map(z => zones[z].demand)), gen: natGen, netImport: x.national, co2: null },
-    borders: x.borders, internal: x.internal, ...p, units: {}, unitsAt: null, notes,
+    borders: x.borders, internal: x.internal, ...p, ...station, notes,
   };
 }
 
@@ -279,15 +409,15 @@ function cached(key, ttl, build) {
   if (!e) {
     const entry = e = { at: now, ttl };
     cache.set(key, e);
-    e.p = build().then(v => {
-      if (!v.prices._SE3 || !v.prices._SE4) entry.at -= Math.max(0, entry.ttl - 60000);   // day-ahead still waiting on Energinet: ask again in a minute
+    e.p = build().then(({ partial, ...v }) => {
+      if (partial || ZONES.some(z => !v.prices[z])) entry.at -= Math.max(0, entry.ttl - 60000);   // a price or the station output still waiting: ask again in a minute
       return v;
     }, err => { if (cache.get(key) === entry) cache.delete(key); throw fail(err.message); });
   }
   return e.p;
 }
 function live() {
-  const p = cached('live', 4 * 60000, () => liveFigures().then(v => (lastLive = v)));
+  const p = cached('live', 4 * 60000, () => liveFigures().then(v => { const { partial, ...r } = v; lastLive = r; return v; }));
   if (!lastLive || Date.now() - lastLive.t > 3 * HOUR) return p;
   // a slow or failed refresh answers with the last good figures and finishes behind
   const old = lastLive; let timer;

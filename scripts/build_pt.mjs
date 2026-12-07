@@ -8,8 +8,8 @@
 //   Big plants    JRC Open Power Plants Database 2019 (inputs/eu/jrc; (c) European Union, CC BY 4.0): the gas stations,
 //                 and the capacity and EIC code of large hydro, for which the DGEG layer mostly gives no capacity
 //   Newer hydro   the hand table below
-//   Capacity      REN (the grid operator), installed power by technology, datahub API (servicebus.ren.pt). No open licence
-//                 stated; see server/pt.mjs
+//   Capacity      Eurostat, nrg_inf_epc and nrg_inf_epcrw: net maximum capacity at the end of the latest year, the whole
+//                 country with its islands. Reuse allowed with the source named (CC BY 4.0)
 //   Lines         the hand table below
 import fs from 'node:fs';
 import path from 'node:path';
@@ -18,7 +18,7 @@ import { ll, pathOf, geoRings, labelPoint } from './eu_proj.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DGEG = 'https://servergeo.dgeg.gov.pt/arcgis/rest/services/Visualizadores/';
-const REN_CAP = 'https://servicebus.ren.pt/datahubapi/electricity/ElectricityInstalledPowerMonthly';
+const EUROSTAT = 'https://ec.europa.eu/eurostat/api/dissemination/statistics/1.0/data/';
 
 async function cached(name, get) {
   const f = path.join(ROOT, 'inputs', 'pt', name);
@@ -38,18 +38,13 @@ const dgeg = layer => cached(`dgeg-${layer}.json`, async () => {
   if (j.error || !j.features?.length || j.exceededTransferLimit || j.properties?.exceededTransferLimit) throw new Error(`incomplete or failed reply from DGEG layer ${layer}`);
   return j;
 });
-// REN's installed power for the latest month it holds, MW by technology
-const renCapacity = () => cached('ren-installed.json', async () => {
-  const now = new Date();
-  for (let back = 0; back < 6; back++) {
-    const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - back, 1)), year = d.getUTCFullYear(), month = d.getUTCMonth() + 1;
-    try {
-      const rows = await getJson(`${REN_CAP}?culture=en-US&year=${year}&month=${month}`);
-      if (Array.isArray(rows) && rows.some(r => r.monthly_Accumulation > 0)) return { year, month, rows };
-    } catch (e) { if (e.status !== 404) throw e; }
-  }
-  throw new Error('REN has no installed-power figures for the last six months');
-});
+// Eurostat's capacity for the latest year it holds: { year, mw(siec code) }
+async function eurostat(dataset, filter) {
+  const j = await cached(`eurostat-${dataset}.json`, () => getJson(`${EUROSTAT}${dataset}?format=JSON&geo=PT&unit=MW&plant_tec=CAP_NET_ELC&lastTimePeriod=1${filter}`));
+  const at = j.dimension.siec.category.index;   // every other dimension has one entry, so a value's key is the fuel's index
+  if (j.id.some((d, i) => d !== 'siec' && j.size[i] !== 1)) throw new Error(`unexpected shape of Eurostat's ${dataset}`);
+  return { year: Object.keys(j.dimension.time.category.index)[0], mw: code => j.value[at[code]] || 0 };
+}
 
 const middle = features => {   // mean of all outline points, lat/lon
   const pts = features.flatMap(f => (f.geometry.type === 'Polygon' ? [f.geometry.coordinates] : f.geometry.coordinates).flatMap(p => p[0]));
@@ -116,6 +111,14 @@ const LINES = [
   ['Tavira – Puebla de Guzmán', 0.13, 37.175, -7.670, 37.610, -7.250],
 ];
 
+// ---------- ENTSO-E per-unit output (16.1.A). A unit's code is the JRC's; these have none there, matched on the unit name
+// ENTSO-E gives: Alqueva G3 and G4 (JRC's "Alqueva II"), Daivões G1 and G2, Gouvães G1 to G4.
+const A73_HAND = {
+  '16W-ALQUE3-----J': 'Alqueva', '16W-ALQUE4-----C': 'Alqueva',
+  '18W000000000MKPW': 'PT-2', '18W000000000MKQU': 'PT-2',
+  '18W000000000MKI9': 'PT-1', '18W000000000MKJ7': 'PT-1', '18W000000000MKK5': 'PT-1', '18W000000000MKL3': 'PT-1',
+};
+
 function jrcRows() {
   const lines = fs.readFileSync(path.join(ROOT, 'inputs', 'eu', 'jrc', 'JRC_OPEN_UNITS.csv'), 'utf8').split(/\r?\n/).filter(Boolean);
   const cells = l => { const out = []; let c = '', q = false; for (const ch of l) { if (ch === '"') q = !q; else if (ch === ',' && !q) { out.push(c); c = ''; } else c += ch; } out.push(c); return out; };
@@ -169,23 +172,27 @@ async function main() {
   }
   if (new Set(units.map(u => u[0])).size !== units.length) throw new Error('duplicate station ids');
 
-  // ---------- installed capacity of every size, MW (REN). Pumping capacity is part of hydro, not added again.
-  const installed = await renCapacity();
-  const mwOf = type => installed.rows.find(r => r.type === type)?.monthly_Accumulation || 0;
+  // ---------- installed capacity of every size, MW (Eurostat). Pumping capacity is part of hydro, not added again. Gas
+  // includes the plants that can also burn another fuel with it.
+  const all = await eurostat('nrg_inf_epc', '&operator=TOTAL'), renew = await eurostat('nrg_inf_epcrw', '');
+  const biomass = renew.mw('R5100') + renew.mw('R5300') + renew.mw('W6000');   // solid and gaseous biofuels, and waste
+  const gas = all.mw('G3000') + all.mw('LF_G3000') + all.mw('SF_G3000'), oil = all.mw('O4000');
   const cap = {};
-  for (const [fuel, types] of [['Hydro', ['HYDRO']], ['Gas', ['NATURAL_GAS']], ['Wind', ['WIND']], ['Solar', ['SOLAR']], ['Biomass', ['BIOMASS']], ['Coal', ['COAL']], ['Other', ['OTHER_THERMAL', 'WAVE']]]) {
-    const mw = types.reduce((s, t) => s + mwOf(t), 0); if (mw > 0) cap[fuel] = mw;
-  }
+  for (const [fuel, mw] of [['Hydro', all.mw('RA100')], ['Gas', gas], ['Wind', all.mw('RA300')], ['Solar', all.mw('RA420')], ['Biomass', biomass], ['Oil', oil],
+    ['Other', all.mw('CF') - gas - oil - biomass + all.mw('RA200')]]) if (mw > 0) cap[fuel] = Math.round(mw);
 
   const lines = LINES.map(([label, share, a, b, c, d]) => { const [x1, y1] = ll(a, b), [x2, y2] = ll(c, d); return { zone: '_PT', to: '_ES', label, share, x1, y1, x2, y2 }; });
-  const geo = { cc: 'pt', name: 'Portugal', view, zones: { _PT: { name: 'Portugal', d: pathOf(rings), cx, cy, slug: 'portugal' } }, links: [], units, cap: { _PT: cap }, lines };
+  // a generating unit's EIC code -> its station, for server/pt.mjs
+  const a73 = {}, drawn = new Set(units.map(u => u[0]));
+  for (const r of jrcRows()) if (drawn.has(r.eic_p)) a73[r.eic_g] = r.eic_p;
+  const alqueva = units.find(u => u[5] === 'Alqueva I and II')[0];
+  for (const [unit, to] of Object.entries(A73_HAND)) a73[unit] = to === 'Alqueva' ? alqueva : to;
+  const geo = { cc: 'pt', name: 'Portugal', view, zones: { _PT: { name: 'Portugal', d: pathOf(rings), cx, cy, slug: 'portugal' } }, links: [], units, cap: { _PT: cap }, lines, a73 };
   fs.writeFileSync(path.join(ROOT, 'data', 'geo-pt.json'), JSON.stringify(geo));
 
   console.log(`Portugal: ${rings.length} outline ring(s), view ${view.join(' ')} km`);
   console.log(`${units.length} stations: ${from.jrc} large plants from the JRC, ${from.dgeg} from DGEG's register, ${from.hand} from the hand table`);
-  console.log(`Installed MW (REN, ${installed.year}-${String(installed.month).padStart(2, '0')}): ${Object.entries(cap).map(([f, v]) => `${f} ${v}`).join(', ')}`);
-  const total = mwOf('TOTAL_PRODUCTION'), listed = Object.values(cap).reduce((s, v) => s + v, 0);
-  if (total - listed > 5) console.log(`  REN's total is ${total} MW: ${total - listed} MW of it is under no technology it lists, and is left out`);
+  console.log(`Installed MW (Eurostat, ${all.year}): ${Object.entries(cap).map(([f, v]) => `${f} ${v}`).join(', ')}`);
   for (const f of new Set(units.map(u => u[4]))) {
     const drawn = Math.round(units.filter(u => u[4] === f).reduce((s, u) => s + u[6], 0));
     console.log(`  drawn ${f}: ${units.filter(u => u[4] === f).length} stations, ${drawn} of ${cap[f] || 0} MW`);

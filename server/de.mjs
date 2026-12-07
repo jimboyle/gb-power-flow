@@ -7,8 +7,12 @@
 //                                 typically 30 to 75 minutes behind
 //   DE-LU, 15 minutes             day-ahead price (tomorrow's from early afternoon); imbalance price (reBAP), ~45 min behind
 //   By power station block        output per quarter-hour, published two to five days late
+// Where SMARD has no figure for a station's block, the same publication is read from the ENTSO-E Transparency Platform
+// (16.1.A, actual generation per unit, by TSO control area; server/entsoe.mjs; reuse allowed with the source named).
+// It appears four to five days late and needs the server's token.
 // SMARD publishes no flows between the four control areas. Its whole history is there, so past times work.
 import fs from 'node:fs';
+import { series as entsoe } from './entsoe.mjs';
 
 const SMARD = 'https://www.smard.de/app/chart_data';
 const QH = 900000, H = 3600000, DAY = 864e5;
@@ -91,15 +95,33 @@ async function series(id, region, from, to) {
 }
 
 // ---------- output per power station block, MW (SMARD publishes it days late, so only older moments have it)
-let feeds = null;
+let geo = null;
+const AREAS = ['10YDE-VE-------2', '10YDE-RWENET---I', '10YDE-EON------1', '10YDE-ENBW-----N'];   // the four control areas
+// ENTSO-E's figure for stations whose id is a unit's code. Read through series() rather than the client's units(), which
+// mixes a pumped set's consumption into its output. ENTSO-E sometimes puts a whole combined plant under one block's
+// code: a figure well above the station's capacity is that, and is left out.
+async function perUnit(t, failed) {
+  const stamp = ms => new Date(ms).toISOString().replace(/[-:T]/g, '').slice(0, 12), day = Math.floor(t / DAY) * DAY;
+  const cap = new Map(geo.units.map(u => [u[0], u[6]])), units = {};
+  await Promise.all(AREAS.map(async area => {
+    try {
+      for (const s of await entsoe(`documentType=A73&processType=A16&in_Domain=${area}&periodStart=${stamp(day)}&periodEnd=${stamp(day + DAY)}`, day + 6 * DAY < Date.now() ? 6 * H : H / 2)) {
+        if (!cap.has(s.unit) || (!s.in && s.out)) continue;
+        const p = s.points.find(([at]) => at <= t && t - at < s.step);
+        if (p && p[1] <= cap.get(s.unit) * 1.15) units[s.unit] = Math.round(p[1] * 10) / 10;
+      }
+    } catch (e) { failed.push(e.message); }
+  }));
+  return units;
+}
 async function metered(t, failed) {
-  feeds ||= JSON.parse(fs.readFileSync(new URL('../data/geo-de.json', import.meta.url), 'utf8')).feeds || {};
-  const units = {};
-  await Promise.all(Object.entries(feeds).map(async ([id, [feed, region]]) => {
+  geo ||= JSON.parse(fs.readFileSync(new URL('../data/geo-de.json', import.meta.url), 'utf8'));
+  const units = {}, other = perUnit(t, failed);
+  await Promise.all(Object.entries(geo.feeds || {}).map(async ([id, [feed, region]]) => {
     try { const v = (await series(feed, region, t, t)).get(t); if (v !== undefined) units[id] = Math.round(v * 40) / 10; }
     catch (e) { failed.push(e.message); }
   }));
-  return units;
+  return { ...(await other), ...units };   // SMARD's figure where it has one
 }
 
 async function build(asked) {
@@ -163,7 +185,7 @@ async function build(asked) {
   if (holes.length) notes.push(`SMARD has not published ${holes.join(', ')} for this time.`);
   if (off.every(v => v !== undefined)) notes.push(`Offshore wind (SMARD): TenneT ${Math.round(off[1] * 4)} MW, 50Hertz ${Math.round(off[0] * 4)} MW. SMARD gives it by control area, not by wind farm: the map shares each zone's wind, on- and offshore together, over its wind capacity.`);
   const n = Object.keys(units).length;
-  notes.push(n ? `${n} power station blocks show SMARD's metered output; the other stations share the rest of their zone's output by capacity.`
+  notes.push(n ? `${n} power station blocks show metered output (SMARD, ENTSO-E); the other stations share the rest of their zone's output by capacity.`
     : "Output per station is an estimate: each zone's total by fuel shared by capacity. SMARD publishes metered output per block only days later.");
   notes.push('Pumped storage is counted in Hydro; oil, blast-furnace gas and waste not counted as biomass are in Other. Pumped storage in Austria and Luxembourg that belongs to German control areas is not drawn.');
   notes.push("Day-ahead price: the Germany–Luxembourg bidding zone, the same in all four zones. Imbalance price: Germany's single reBAP as SMARD shows it now; the final one is published by the 20th working day of the next month.");

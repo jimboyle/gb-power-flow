@@ -6,16 +6,16 @@
 //   Stations   EU Joint Research Centre, Open Power Plants Database 2019 (inputs/eu/jrc; (c) European Union, CC BY 4.0),
 //              then the hand table below. Austria's national register (E-Control, anlagenregister.at) cannot be used: it
 //              lists only postcode, town, technology and capacity, with no plant names or coordinates.
-//   Capacity   APG (Austrian Power Grid), transparency API, "installed capacity per production type" (IGCA) for 2026.
-//              Terms (https://www.apg.at/nutzungsbedingungen/): see the quote in server/at.mjs.
+//   Capacity   Eurostat nrg_inf_epc, net maximum electrical capacity at the end of the latest year (CC BY 4.0)
+//   Unit codes ENTSO-E Transparency Platform, actual generation per unit (16.1.A): the table UNITS below says which of
+//              its generating units make up which station here, for the metered output in server/at.mjs.
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ll, pathOf, geoRings, labelPoint } from './eu_proj.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const YEAR = 2026;
-const IGCA = `https://transparency.apg.at/api/v1/IGCA/Data/English/P1Y/${YEAR}-01-01T000000/${YEAR + 1}-01-01T000000`;
+const EUROSTAT = 'https://ec.europa.eu/eurostat/api/dissemination/statistics/1.0/data/nrg_inf_epc?geo=AT&unit=MW&plant_tec=CAP_NET_ELC&operator=TOTAL&lastTimePeriod=1&format=JSON';
 const MIN_MW = 50;
 
 async function cached(file, url) {
@@ -29,10 +29,21 @@ async function cached(file, url) {
   return j;
 }
 
-// APG's production types (ENTSO-E codes) -> the map's fuels. Waste counts as Biomass, as for the other countries; pumped
-// storage counts as Hydro. B25 (1,100 MW in 2026; APG gives it no name, ENTSO-E uses it for energy storage) is left out:
-// APG publishes no output for it.
-const CAP_FUEL = { B01: 'Biomass', B03: 'Gas', B04: 'Gas', B05: 'Coal', B06: 'Oil', B09: 'Other', B10: 'Hydro', B11: 'Hydro', B12: 'Hydro', B15: 'Other', B16: 'Solar', B17: 'Biomass', B19: 'Wind', B20: 'Other' };
+// ---------- ENTSO-E generating unit EIC -> the station it belongs to (by the station's name here). Matched on the unit
+// names ENTSO-E gives and JRC's unit codes. A station is listed only where the published units are most of it.
+// Left unmatched: "Gerlos TU 5" (one of Gerlos's five sets, the others being too small to be published), and Theiß M3 and
+// M5 (the station's combined-cycle block is not published). Vorarlberg's Kopswerk II, Obervermunt II and Rodund II are in
+// the German control area TransnetBW, so Austria's figures leave them out.
+const UNITS = {
+  '14W-BLOCK07-L--J': 'voestalpine KW Linz', '14W-GEN-DO3----F': 'KW Donaustadt', '14W-WML-M1-----G': 'FHKW Mellach',
+  '14W-WGM1-M1----5': 'GDK-Mellach', '14W-WGM2-M1----X': 'GDK-Mellach', '14WENERGIEAGWT4S': 'Kraftwerk Timelkam GUD',
+  '14W-GEN-LAU----Z': 'KW Leopoldau', '14WGEN-SIM1DT--C': 'KW Simmering', '14WGEN-SIM1GT41F': 'KW Simmering',
+  '14WGEN-SIM1GT42D': 'KW Simmering', '14WGEN-SIM3DT--0': 'KW Simmering',
+  '14W-TZHKWTU11--K': 'Häusling', '14W-TZHKWTU12--G': 'Häusling', '14W-TKPKWTU1---2': 'Limberg II', '14W-TKPKWTU2---Y': 'Limberg II',
+  '14WTK3KWTU1----D': 'Limberg III', '14WTK3KWTU2----7': 'Limberg III',
+  '14W-DMHKWTU1---U': 'Malta-Hauptstufe', '14W-DMHKWTU2---P': 'Malta-Hauptstufe', '14W-DMHKWTU3---K': 'Malta-Hauptstufe', '14W-DMHKWTU4---F': 'Malta-Hauptstufe',
+  '14W-DRPKWTU1---6': 'Reisseck 2', '14W-DRPKWTU2---1': 'Reisseck 2',
+};
 
 // ---------- stations the JRC database lacks (too new, or simply missing): [name, fuel, MW, lat, lon, source]
 // No official list with coordinates was found, so every row is from the author's knowledge of the named operator's plant:
@@ -71,7 +82,7 @@ const HAND = [
 
 // ---------- border lines: [to, label, share, own substation lat, lon, far substation lat, lon]. Substations and shares are
 // from the author's knowledge of the transmission grid (APG and its neighbours); positions approximate, shares indicative.
-// APG publishes one measured flow per country, which the map shares between that country's lines.
+// ENTSO-E publishes one measured flow per country, which the map shares between that country's lines.
 const LINES = [
   ['DE', 'St. Peter – Bavaria (Pirach, Pleinting)', 0.55, 48.250, 13.080, 48.175, 12.760],
   ['DE', 'Westtirol – Leupolz', 0.2, 47.235, 10.860, 47.760, 10.330],
@@ -122,13 +133,18 @@ async function main() {
   const pts = rings.flat(), xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
   const view = [Math.floor(Math.min(...xs)), Math.floor(Math.min(...ys)), Math.ceil(Math.max(...xs)), Math.ceil(Math.max(...ys))];
 
-  // ---------- installed capacity by fuel, MW (APG)
-  const igca = (await cached(`inputs/at/igca-${YEAR}.json`, IGCA)).ResponseData, cap = {};
-  igca.ValueColumns.forEach((c, i) => {
-    const fuel = CAP_FUEL[c.InternalName], v = igca.ValueRows[0].V[i].V;
-    if (fuel && v > 0) cap[fuel] = (cap[fuel] || 0) + v;
-  });
-  if (!cap.Hydro || !cap.Gas) throw new Error('APG installed capacity: no hydro or gas figure');
+  // ---------- installed capacity by fuel, MW (Eurostat). It splits combustible plant into single fuels and combinations; a
+  // combination with gas counts as gas here, and the solid-and-liquid one as coal. This grouping is a choice made here.
+  const j = await cached('inputs/at/eurostat-capacity.json', EUROSTAT);
+  const index = j.dimension.siec.category.index, year = Object.keys(j.dimension.time.category.index)[0];
+  const stride = j.size.slice(j.id.indexOf('siec') + 1).reduce((a, b) => a * b, 1);
+  const es = code => { if (!(code in index)) throw new Error('Eurostat has no ' + code); return j.value[index[code] * stride] || 0; };
+  const cap = {
+    Hydro: es('RA100'), Wind: es('RA300'), Solar: es('RA420'), Gas: es('G3000') + es('LF_G3000') + es('SF_G3000') + es('SF_LF_G3000'),
+    Coal: es('C0000') + es('SF_LF'), Oil: es('O4000'), Biomass: es('R5000_W6000'), Other: es('X9900'),
+  };
+  for (const f in cap) if (!cap[f]) delete cap[f];
+  if (!cap.Hydro || !cap.Gas) throw new Error('Eurostat installed capacity: no hydro or gas figure');
 
   // ---------- stations
   const units = [], dropped = [];
@@ -138,26 +154,34 @@ async function main() {
     units.push([id, ...ll(lat, lon), '_AT', fuel, name, Math.round(mw * 10) / 10]);
   };
   for (const list of jrcPlants()) {
-    const r = list[0], live = list.filter(u => u.status_g === 'COMMISSIONED'), fuel = JRC_FUEL(r.type_g);
+    const r = list[0], live = list.filter(u => u.status_g === 'COMMISSIONED');
+    // JRC has Mellach's heating plant as coal; it now burns gas, which is how ENTSO-E lists it
+    const fuel = r.name_p === 'FHKW Mellach' ? 'Gas' : JRC_FUEL(r.type_g);
     let mw = +r.capacity_p;
     // JRC counts Simmering's small biomass unit in the gas plant
     if (r.name_p === 'KW Simmering') mw = live.filter(u => !/Bio/.test(u.name_g)).reduce((s, u) => s + +u.capacity_g, 0);
     if (!live.length || !(mw >= MIN_MW)) { dropped.push(`${r.name_p} (${r.type_g}): ${mw} MW in JRC`); continue; }
-    // every Austrian coal plant has closed since the 2019 database; APG reports no coal capacity
-    if (fuel === 'Coal' && !cap.Coal) { dropped.push(`${r.name_p}: coal, since closed (APG lists no coal capacity)`); continue; }
+    // every Austrian coal power station has closed since the 2019 database (the last, Mellach, in 2020)
+    if (fuel === 'Coal') { dropped.push(`${r.name_p}: coal, since closed`); continue; }
     place(r.eic_p, r.name_p, fuel, mw, +r.lat, +r.lon);
   }
   const fromJrc = units.length;
   HAND.forEach(([name, fuel, mw, lat, lon], i) => place(`AT-${i + 1}`, name, fuel, mw, lat, lon));
   if (new Set(units.map(u => u[0])).size !== units.length) throw new Error('duplicate station ids');
 
-  // a fuel whose drawn stations exceed APG's installed figure (JRC may still list plant since mothballed): raise the figure
+  // a fuel whose drawn stations exceed APG's installed figure (JRC may still list plant since mothballed, or Eurostat may trail new plant): raise the figure
   const raised = [];
   for (const fuel of new Set(units.map(u => u[4]))) {
     const drawn = units.filter(u => u[4] === fuel).reduce((s, u) => s + u[6], 0);
-    if (drawn > (cap[fuel] || 0)) { raised.push(`${fuel}: stations drawn ${Math.round(drawn)} MW, APG installed ${Math.round(cap[fuel] || 0)} MW`); cap[fuel] = drawn; }
+    if (drawn > (cap[fuel] || 0)) { raised.push(`${fuel}: stations drawn ${Math.round(drawn)} MW, Eurostat installed ${Math.round(cap[fuel] || 0)} MW`); cap[fuel] = drawn; }
   }
   for (const f in cap) cap[f] = Math.round(cap[f]);
+
+  const entsoe = Object.fromEntries(Object.entries(UNITS).map(([unit, name]) => {
+    const station = units.find(u => u[5] === name);
+    if (!station) throw new Error('no station ' + name + ' for ENTSO-E unit ' + unit);
+    return [unit, station[0]];
+  }));
 
   // ---------- border lines, checked against the outlines (3 km of slack: the outlines are 1:10 million)
   const lines = LINES.map(([to, label, share, a, b, c, d]) => {
@@ -167,7 +191,8 @@ async function main() {
     return { zone: '_AT', to, label, share, x1, y1, x2, y2 };
   });
 
-  const geo = { cc: 'at', name: 'Austria', view, zones: { _AT: { name: 'Austria', d: pathOf(rings), cx, cy, slug: 'austria' } }, links: [], units, cap: { _AT: cap }, lines };
+  const geo = { cc: 'at', name: 'Austria', view, zones: { _AT: { name: 'Austria', d: pathOf(rings), cx, cy, slug: 'austria' } }, links: [], units, cap: { _AT: cap }, lines,
+    entsoe };   // ENTSO-E unit EIC -> station id, for server/at.mjs's metered output
   fs.mkdirSync(path.join(ROOT, 'data'), { recursive: true });
   fs.writeFileSync(path.join(ROOT, 'data', 'geo-at.json'), JSON.stringify(geo));
 
@@ -176,7 +201,7 @@ async function main() {
   for (const f of new Set(units.map(u => u[4]))) { const u = units.filter(u => u[4] === f); console.log(`  ${f}: ${u.length} stations, ${Math.round(u.reduce((s, x) => s + x[6], 0))} of ${cap[f]} MW installed`); }
   for (const d of dropped) console.log('  left out:', d);
   for (const r of raised) console.log('  installed figure raised to the drawn stations:', r);
-  console.log(`Installed MW (APG ${YEAR}):`, Object.entries(cap).map(([f, v]) => `${f} ${v}`).join(', '));
-  console.log(`Border lines: ${lines.length}`);
+  console.log(`Installed MW (Eurostat ${year}):`, Object.entries(cap).map(([f, v]) => `${f} ${v}`).join(', '));
+  console.log(`Border lines: ${lines.length}; ENTSO-E units matched to stations: ${Object.keys(entsoe).length}`);
 }
 main().catch(e => { console.error(e); process.exit(1); });
