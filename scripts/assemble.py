@@ -17,6 +17,9 @@ GB_FAR = {'INTNEM': ['_BE', 'be', 81.7, 80.6], 'INTVKL': ['_DK1', 'dk', 451.5, -
 for c in geo['ics']:
     f = GB_FAR.get(c['key'])
     if f and f[1] in geo['cty']: c['far'], c['farSys'], c['x2'], c['y2'] = f
+# a plain-English explainer per country (data/about.json: { cc: HTML }), shown in that country's panel
+ab = R/'data/about.json'
+if ab.exists(): geo['about'] = json.loads(ab.read_text(encoding='utf-8'))
 p = p.replace('<script>/*GEO*/</script>', '<script>const GEO=' + json.dumps(geo, ensure_ascii=False, separators=(',', ':')) + ';</script>')
 p = p.replace('<script>/*CFD*/</script>', '<script>const CFD=' + (R/'data/cfd.json').read_text(encoding='utf-8') + ';</script>')
 p = p.replace('<script>/*MODEL*/</script>', '<script>' + (R/'src/ireland.js').read_text(encoding='utf-8') + '</script>' + chr(10) + '<script>' + (R/'src/france.js').read_text(encoding='utf-8') + '</script>' + chr(10) + '<script>' + (R/'src/countries.js').read_text(encoding='utf-8') + '</script>' + chr(10) + '<script>' + (R/'src/model.js').read_text(encoding='utf-8') + '</script>')
