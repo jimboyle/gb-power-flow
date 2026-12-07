@@ -10,33 +10,23 @@
 // Imbalance prices are not given: ENTSO-E sends them zipped, which the shared client does not read.
 import fs from 'node:fs';
 import { hasToken, EIC, load, generation, flow, units as unitOutput, dayAhead } from './entsoe.mjs';
+import { bad, sum, isoMin as iso, optionalBy } from './util.mjs';
 
 const H = 3600000;
 const NEIGHBOURS = { RO: EIC._RO, MK: EIC.MK, GR: EIC._GR, TR: EIC.TR, RS: EIC.RS };   // asked for in this order: Serbia last
 const PUBLISHED = ['RO', 'MK', 'GR', 'TR'];   // a time without all of these is still being written; Serbia is added if it ever appears
 
-const bad = msg => Object.assign(new Error(msg), { code: 502 });
-const iso = ms => new Date(ms).toISOString().slice(0, 16) + 'Z';
-const sum = a => a.reduce((s, v) => s + v, 0);
-
 let stationIds = null;   // ENTSO-E unit code -> station id, from the geo file (scripts/build_bg.mjs)
 const stations = () => (stationIds ||= JSON.parse(fs.readFileSync(new URL('../data/geo-bg.json', import.meta.url), 'utf8')).entsoe);
 
-// The page gives up after 30 s and ENTSO-E can take 20 s for one document, so a request the reply can do without is
-// dropped at the deadline. It carries on into the client's cache for the next reply, and this one is not kept.
 const WAIT = 24000;
-function optional(p, deadline, failed, empty) {
-  let timer;
-  const late = new Promise((_, no) => { timer = setTimeout(no, Math.max(0, deadline - Date.now()), new Error('an ENTSO-E request took too long')); });
-  return Promise.race([p, late]).catch(e => { failed.push(e.message); return empty; }).finally(() => clearTimeout(timer));
-}
 
 // Net flow into Bulgaria from each neighbour: Map country -> Map(hour -> MW)
 async function flows(from, to, deadline, failed) {
   const out = new Map();
   await Promise.all(Object.entries(NEIGHBOURS).map(async ([cc, eic]) => {
     // the four published borders are what the reply cannot do without; Serbia is waited for no longer than the deadline
-    const get = (a, b) => (PUBLISHED.includes(cc) ? flow(a, b, from, to).catch(e => { failed.push(e.message); return []; }) : optional(flow(a, b, from, to), deadline, failed, []));
+    const get = (a, b) => (PUBLISHED.includes(cc) ? flow(a, b, from, to).catch(e => { failed.push(e.message); return []; }) : optionalBy(flow(a, b, from, to), deadline, failed, []));
     const [i, o] = await Promise.all([get(eic, EIC._BG), get(EIC._BG, eic)]);
     const m = new Map(i);
     const back = new Map(o);
@@ -72,10 +62,10 @@ async function build(asked) {
   // the client sends four requests at a time, in the order asked: the flows, which the reply needs, go first
   const [f, loadRows, genRows, unitRows, priceRows] = await Promise.all([
     flows(base - 40 * H, base + H, deadline, failed),
-    optional(load(EIC._BG, base - 40 * H, base + H), deadline, failed, []),
-    optional(generation(EIC._BG, base - 40 * H, base + H), deadline, failed, new Map()),
-    optional(unitOutput(EIC._BG, base - 6 * H, base + H), deadline, failed, new Map()),
-    optional(dayAhead(EIC._BG, base - 53 * H, base + 27 * H), deadline, failed, []),
+    optionalBy(load(EIC._BG, base - 40 * H, base + H), deadline, failed, []),
+    optionalBy(generation(EIC._BG, base - 40 * H, base + H), deadline, failed, new Map()),
+    optionalBy(unitOutput(EIC._BG, base - 6 * H, base + H), deadline, failed, new Map()),
+    optionalBy(dayAhead(EIC._BG, base - 53 * H, base + 27 * H), deadline, failed, []),
   ]);
 
   let t;

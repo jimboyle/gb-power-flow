@@ -5,12 +5,10 @@
 // Enemalta, Interconnect Malta or the Regulator for Energy and Water Services (December 2026); the regulator's and the
 // statistics office's figures are yearly.
 import { hasToken, EIC, flow } from './entsoe.mjs';
+import { bad, isoMin as iso } from './util.mjs';
 
 const MALTA = '10Y1001A1001A93C';
 const QH = 900000, H = 3600000;
-
-const bad = msg => Object.assign(new Error(msg), { code: 502 });
-const iso = ms => new Date(ms).toISOString().slice(0, 16) + 'Z';
 
 async function build(asked) {
   if (!hasToken()) throw bad('Malta publishes no demand or generation, and without an ENTSO-E token there is no cable flow either');

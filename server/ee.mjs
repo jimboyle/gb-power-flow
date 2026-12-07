@@ -14,18 +14,14 @@
 
 import fs from 'node:fs';
 import { dayAhead as entsoePrices, series, latest, EIC } from './entsoe.mjs';
+import { bad, nap, sum, iso, num, soon } from './util.mjs';
 
 const ELERING = 'https://dashboard.elering.ee/api';
 const STATNETT = 'https://driftsdata.statnett.no/restapi/ProductionConsumption/GetLatestDetailedOverview';
 const BALTIC = 'https://api-baltic.transparency-dashboard.eu/api/v1/export';
 const QH = 900000, H = 3600000;
 
-const iso = ms => new Date(ms).toISOString();
 const clock = ms => iso(ms).slice(11, 16) + ' UTC';
-const num = v => (typeof v === 'number' && Number.isFinite(v) ? v : null);
-const sum = a => a.reduce((s, v) => s + v, 0);
-const bad = msg => Object.assign(new Error(msg), { code: 502 });
-const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 async function get(url) {   // one retry
   for (let i = 0; ; i++) {
@@ -33,7 +29,7 @@ async function get(url) {   // one retry
       const r = await fetch(url, { headers: { Accept: 'application/json', 'User-Agent': 'power-flow map' }, signal: AbortSignal.timeout(12000) });
       if (!r.ok) throw new Error('HTTP ' + r.status);
       return await r.json();
-    } catch (e) { if (i) throw new Error(`${new URL(url).host}: ${e.message}`); await sleep(1000); }
+    } catch (e) { if (i) throw new Error(`${new URL(url).host}: ${e.message}`); await nap(1000); }
   }
 }
 async function elering(what, from, to) {
@@ -105,12 +101,6 @@ async function metered(t) {
     none.unitsAt = Math.max(none.unitsAt ?? 0, ...eics.map(e => now.get(e)[0]));
   }
   return none;
-}
-// ENTSO-E can take over 10 s, or queue behind other countries' requests: wait at most 18 s, inside the page's 30 s. A late
-// fetch still lands in the client's cache for the next reply.
-function soon(p) {
-  let timer;
-  return Promise.race([p, new Promise((_, no) => { timer = setTimeout(no, 18000, new Error('ENTSO-E took over 18 s')); })]).finally(() => clearTimeout(timer));
 }
 const dayAhead = base => entsoePrices(EIC._EE, base - 53 * H, base + 26 * H);
 // The Baltic imbalance price is a single price, the same for a long and a short party. The final figure is used where

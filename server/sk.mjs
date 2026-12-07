@@ -9,23 +9,12 @@
 // ENTSO-E has years of history, so past times work.
 import fs from 'node:fs';
 import { EIC, load, generation, flow, dayAhead, series } from './entsoe.mjs';
+import { bad, sum, isoMin as iso, covering } from './util.mjs';
 
 const QH = 900000, H = 3600000, MIN = 60000, DAY = 24 * H;
 const NEIGHBOURS = { CZ: EIC._CZ, PL: EIC._PL, HU: EIC._HU, UA: EIC.UA };
 
-const bad = msg => Object.assign(new Error(msg), { code: 502 });
-const iso = ms => new Date(ms).toISOString().slice(0, 16) + 'Z';
-const sum = a => a.reduce((s, v) => s + v, 0);
 const stamp = ms => new Date(ms).toISOString().replace(/[-:T]/g, '').slice(0, 12);
-
-// the value of the period (quarter-hour or hour) that contains t, or undefined
-function covering(points, t) {
-  let i = points.length - 1;
-  while (i >= 0 && points[i][0] > t) i--;
-  if (i < 0) return undefined;
-  const near = points[i - 1] || points[i + 1], step = near ? Math.min(H, Math.abs(points[i][0] - near[0])) : H;
-  return t - points[i][0] < step ? points[i][1] : undefined;
-}
 
 // ---------- output per generating unit (16.1.A). Read through series() rather than the client's units(), which mixes a
 // pumped set's consumption into its output. A station is given only when every unit of it has a figure.

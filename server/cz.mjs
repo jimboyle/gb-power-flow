@@ -18,6 +18,7 @@
 
 import fs from 'node:fs';
 import { EIC, load as entsoeLoad, generation as entsoeGeneration, series } from './entsoe.mjs';
+import { bad, nap, sum, isoSec as iso, memo } from './util.mjs';
 
 const CEPS = 'https://www.ceps.cz/_layouts/CepsData.asmx';
 const CEPS_NS = 'https://www.ceps.cz/CepsData/';
@@ -29,16 +30,12 @@ const QH = 900000, H = 3600000, DAY = 24 * H;
 const FUEL = { TPP: 'Coal', CCGT: 'Gas', NPP: 'Nuclear', HPP: 'Hydro', PsPP: 'Hydro', AltPP: 'Other', ApPP: 'Other', WPP: 'Wind', PVPP: 'Solar' };
 const BORDERS = { '50HzT': '_DE50H', TenneT: '_DETEN', PSE: '_PL', SEPS: 'SK', APG: '_AT' };
 
-const iso = ms => new Date(ms).toISOString().slice(0, 19) + 'Z';
 const pragueFmt = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Prague', hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' });
 const prague = ms => pragueFmt.format(new Date(ms)).replace(' ', 'T');   // "2026-12-04T15:00:00", Czech clock
 const pragueDay = ms => prague(ms).slice(0, 10);
 // the moments a Czech date and clock time can mean: one, two in the repeated autumn hour, none in the skipped spring one
 const instants = (day, hm) => [2, 1].map(o => Date.parse(`${day}T${hm}:00+0${o}:00`)).filter(x => prague(x).startsWith(`${day}T${hm}`));
 const num = v => (v !== undefined && v !== '' && Number.isFinite(+v) ? +v : null);
-const sum = a => a.reduce((s, v) => s + v, 0);
-const nap = ms => new Promise(r => setTimeout(r, ms));
-const bad = msg => Object.assign(new Error(msg), { code: 502 });
 
 async function request(url, options, what) {   // one retry
   for (let i = 0; ; i++) {
@@ -69,18 +66,10 @@ async function quarters(op, from, to, extra = '') {
     .map(([id, name]) => [name.replace(/\s*\[.*$/, ''), num(it[id])]))]));
 }
 
-// Slow-changing requests are shared and kept for a while; a failure is not kept
-const kept = new Map();
-function memo(key, ttl, fn) {
-  for (const [k, e] of kept) if (Date.now() - e.at >= e.ttl) kept.delete(k);
-  let e = kept.get(key);
-  if (!e) { e = { at: Date.now(), ttl, p: fn() }; kept.set(key, e); e.p.catch(() => { if (kept.get(key) === e) kept.delete(key); }); }
-  return e.p;
-}
 const days = (from, to) => { const s = new Set(); for (let x = from; x < to; x += 12 * H) s.add(pragueDay(x)); s.add(pragueDay(to)); return [...s]; };
 
 // OTE's day-ahead prices for one delivery day as [[start, €/MWh]]. A day not yet auctioned has no lines.
-const otePrices = day => memo('ote|' + day, day < pragueDay(Date.now()) ? 6 * H : 15 * 60000, async () => {
+const otePrices = day => memo('cz|ote|' + day, day < pragueDay(Date.now()) ? 6 * H : 15 * 60000, async () => {
   const j = JSON.parse(await request(OTE + day, undefined, 'OTE'));
   const lines = j?.data?.dataLine || [];
   const quarter = lines.find(l => /^15\s?min price/i.test(l.title));
@@ -95,7 +84,7 @@ async function dayAhead(from, to, failed) {
 }
 
 // ČNB's fixings for a month: [[date, koruna per euro]]
-const fixings = month => memo('cnb|' + month, month < pragueDay(Date.now()).slice(0, 7) ? 6 * H : H, async () =>
+const fixings = month => memo('cz|cnb|' + month, month < pragueDay(Date.now()).slice(0, 7) ? 6 * H : H, async () =>
   JSON.parse(await request(CNB + month, undefined, 'ČNB')).rates.map(r => [r.validFor, r.rate / r.amount]));
 
 // ČEPS's estimate of the imbalance price, in euros at the last fixing up to the delivery day. A value of exactly 0 is

@@ -14,13 +14,12 @@
 // between them, a day's file is fetched once and kept, and after a block the site is left alone for five minutes.
 import fs from 'node:fs';
 import { hasToken, EIC, series, latest, load, generation, flow, dayAhead as entsoePrices } from './entsoe.mjs';
+import { bad, nap } from './util.mjs';
 
 const ADMIE = 'https://www.admie.gr/';
 const QH = 900000, H = 3600000, GAP = 5000, QUIET = 300000, KEEP = 6 * H, ASK_AGAIN = 10 * 60000;
 const PUBLISHED = 6 * H;   // a day's file is not asked for before this long after the day ends (it appears about 06:05)
 
-const nap = ms => new Promise(r => setTimeout(r, ms));
-const bad = msg => Object.assign(new Error(msg), { code: 502 });
 const athensDay = ms => new Date(ms).toLocaleDateString('sv-SE', { timeZone: 'Europe/Athens' });
 const clock = ms => new Date(ms).toLocaleString('sv-SE', { timeZone: 'Europe/Athens' }).slice(0, 16);
 // the moment a Greek calendar day starts (UTC+2 in winter, UTC+3 in summer)

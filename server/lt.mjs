@@ -15,17 +15,12 @@
 
 import fs from 'node:fs';
 import { dayAhead as entsoePrices, series, latest, EIC } from './entsoe.mjs';
+import { bad, nap, sum, isoMin as iso, numeric as num, soon } from './util.mjs';
 
 const LITGRID = 'https://www.litgrid.eu/wp-json/litgrid-sd/v1/chart-data';
 const BALTIC = 'https://api-baltic.transparency-dashboard.eu/api/v1/export';
 const QH = 900000, H = 3600000;
 const SPLIT = Date.parse('2025-02-08T00:00:00Z');   // the Baltic grids disconnected from Belarus and Russia
-
-const num = v => (v === '' || v == null || !Number.isFinite(+v) ? null : +v);
-const sum = a => a.reduce((s, v) => s + v, 0);
-const iso = ms => new Date(ms).toISOString().slice(0, 16) + 'Z';
-const nap = ms => new Promise(r => setTimeout(r, ms));
-const bad = msg => Object.assign(new Error(msg), { code: 502 });
 
 // "2026-12-04 21:30" in Vilnius for a moment, and back. A local time that the spring clock change skips gives null; one
 // that the autumn change repeats is read as the first of the two.
@@ -114,12 +109,6 @@ async function metered(t) {
     none.unitsAt = Math.max(none.unitsAt ?? 0, ...eics.map(e => now.get(e)[0]));
   }
   return none;
-}
-// ENTSO-E can take over 10 s, or queue behind other countries' requests: wait at most 18 s, inside the page's 30 s. A late
-// fetch still lands in the client's cache for the next reply.
-function soon(p) {
-  let timer;
-  return Promise.race([p, new Promise((_, no) => { timer = setTimeout(no, 18000, new Error('ENTSO-E took over 18 s')); })]).finally(() => clearTimeout(timer));
 }
 
 // Lithuania has one imbalance price: the same whether a party is long or short. The final price where there is one,

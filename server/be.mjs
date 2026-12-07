@@ -11,18 +11,15 @@
 
 import fs from 'node:fs';
 import { hasToken, EIC, series, latest } from './entsoe.mjs';
+import { bad, nap, isoSec as iso, num } from './util.mjs';
 
 const ELIA = 'https://opendata.elia.be/api/explore/v2.1/catalog/datasets/';
 const DAY_AHEAD = 'https://griddata.elia.be/eliabecontrols.prod/interface/Interconnections/daily/auctionresultsqh/';
 const QH = 900000, H = 3600000;
 const BORDERS = { France: 'FR', Netherlands: 'NL', Germany: 'DE', Luxembourg: 'LU' };   // Britain (Nemo Link) is Elexon's
 
-const iso = ms => new Date(ms).toISOString().slice(0, 19) + 'Z';
-const num = v => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 const round = v => Math.round(v);
 const brusselsDay = ms => new Date(ms).toLocaleDateString('sv-SE', { timeZone: 'Europe/Brussels' });
-const nap = ms => new Promise(r => setTimeout(r, ms));
-const bad = msg => Object.assign(new Error(msg), { code: 502 });
 
 async function getJson(url) {   // one retry
   for (let i = 0; ; i++) {

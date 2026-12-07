@@ -12,14 +12,13 @@
 
 import fs from 'node:fs';
 import { hasToken, series, latest } from './entsoe.mjs';
+import { nap, num } from './util.mjs';
 
 // ENTSO-E files Denmark's generating units under the control area, not under DK1 and DK2
 const DK_CONTROL_AREA = '10Y1001A1001A796';
 const EDS = 'https://api.energidataservice.dk/dataset/';
 const MIN = 60000, QH = 15 * MIN, HOUR = 60 * MIN, DAY = 24 * HOUR;
-const sleep = ms => new Promise(r => setTimeout(r, ms));
 const r1 = v => Math.round(v * 10) / 10;
-const num = v => typeof v === 'number' && Number.isFinite(v) ? v : null;
 const utc = ms => new Date(ms).toISOString().slice(0, 16);
 const rowTime = s => Date.parse(s + 'Z');
 
@@ -27,7 +26,7 @@ async function records(path) {
   for (let i = 0; ; i++) {
     const r = await fetch(EDS + path, { headers: { 'User-Agent': 'power-flow-map', Accept: 'application/json' }, signal: AbortSignal.timeout(30000) });
     const wait = Number(r.headers.get('retry-after')) || 60;
-    if (r.status === 429 && i < 2 && wait <= 65) { await r.text(); await sleep((wait + 1) * 1000); continue; }
+    if (r.status === 429 && i < 2 && wait <= 65) { await r.text(); await nap((wait + 1) * 1000); continue; }
     if (!r.ok) throw new Error(`Energinet answered ${r.status} for ${path.split('?')[0]}`);
     const body = await r.text(); if (!body) throw new Error(`Energinet sent an empty reply for ${path.split('?')[0]}`);
     return JSON.parse(body).records || [];

@@ -13,6 +13,7 @@
 
 import fs from 'node:fs';
 import { dayAhead, series, latest, EIC } from './entsoe.mjs';
+import { bad, nap, sum, isoSec as iso, soon } from './util.mjs';
 
 const STATNETT = 'https://driftsdata.statnett.no/restapi';
 const FINGRID = 'https://www.fingrid.fi/api/graph';
@@ -22,11 +23,7 @@ const MBA = '10YFI_1________U';   // eSett's own form of Finland's area code, fr
 const BORDERS = { _SE1: ['SE1', 60], _SE3: ['SE3', 61], _NO4: ['NO4', 57], EE: ['EE', 55] };
 
 const QUARTER = 9e5, HOUR = 36e5;
-const sleep = ms => new Promise(r => setTimeout(r, ms));
-const sum = a => a.reduce((s, v) => s + v, 0);
 const mean = a => sum(a) / a.length;
-const fail = msg => Object.assign(new Error(msg), { code: 502 });
-const iso = t => new Date(t).toISOString().slice(0, 19) + 'Z';
 const helsinki = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Helsinki', hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' });
 const local = t => helsinki.format(new Date(t)).replace(' ', 'T');   // "2026-12-04T21:45:00", Finnish time
 const clock = t => local(t).slice(11, 16);
@@ -34,7 +31,7 @@ const clock = t => local(t).slice(11, 16);
 async function get(url, timeout = 13000, tries = 2) {
   let why;
   for (let i = 0; i < tries; i++) {
-    if (i) await sleep(1000);
+    if (i) await nap(1000);
     try {
       const r = await fetch(url, { headers: { 'User-Agent': 'Mozilla/5.0 (power-flow map)', Accept: 'application/json' }, signal: AbortSignal.timeout(timeout) });
       if (r.ok) return await r.json();
@@ -136,12 +133,6 @@ async function metered(t) {
     out.unitsAt = Math.max(out.unitsAt ?? 0, ...eics.map(e => now.get(e)[0]));
   }
   return out;
-}
-// ENTSO-E can take over 10 s, or queue behind other countries' requests: wait at most 18 s, inside the page's 30 s. A late
-// fetch still lands in the client's cache for the next reply.
-function soon(p) {
-  let timer;
-  return Promise.race([p, new Promise((_, no) => { timer = setTimeout(no, 18000, new Error('ENTSO-E took over 18 s')); })]).finally(() => clearTimeout(timer));
 }
 
 // Day-ahead price (fetched around `asked`) and station output (for the reply's own time), neither of which may fail a reply
@@ -245,7 +236,7 @@ async function pastFigures(asked) {
   // a quarter-hour counts when all four flows are there and all five of its 3-minute readings
   const complete = q => { const s = system.get(q), f = flows.get(q); return s && f && Object.keys(f).length === 4 && NEEDED.every(n => s[n]?.length >= 5) && q + QUARTER <= Date.now(); };
   while (t >= asked - 3 * HOUR && !complete(t)) t -= QUARTER;
-  if (t < asked - 3 * HOUR) throw fail('Fingrid has no complete Finnish figures in the three hours before that time.');
+  if (t < asked - 3 * HOUR) throw bad('Fingrid has no complete Finnish figures in the three hours before that time.');
   const s = system.get(t), into = rounded(flows.get(t)), gen = {};
   for (const [fuel, names] of Object.entries(SERIES)) {
     const v = Math.round(sum(names.map(n => (s[n] ? mean(s[n]) : 0))));
@@ -273,7 +264,7 @@ function cached(key, ttl, build) {
     e.p = build().then(({ partial, ...v }) => {
       if (partial) entry.ttl = 60000;   // prices or station output failed: ask again in a minute
       return v;
-    }, err => { if (cache.get(key) === entry) cache.delete(key); throw fail(err.message); });
+    }, err => { if (cache.get(key) === entry) cache.delete(key); throw bad(err.message); });
   }
   return e.p;
 }

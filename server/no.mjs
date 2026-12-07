@@ -16,6 +16,7 @@
 import fs from 'node:fs';
 import { dayAheadFor } from './dk.mjs';
 import { dayAhead as entsoePrices, load, generation, flow, series, latest, EIC } from './entsoe.mjs';
+import { bad, nap, sum, iso, soon } from './util.mjs';
 
 const STATNETT = 'https://driftsdata.statnett.no/restapi';
 const ELHUB = 'https://api.elhub.no/energy-data/v0/price-areas';                 // CC BY 4.0, at most 5 calls a second
@@ -31,10 +32,6 @@ const TO = { SE1: 'SE', SE2: 'SE', SE3: 'SE', FI: 'FI', DK1: '_DK1', DE: 'DE', N
 const GAS_ZONES = new Set(['_NO4', '_NO5']);   // zones with a gas station on the map; elsewhere "thermal" (largely waste heat) is Other
 
 const HOUR = 36e5, QUARTER = 9e5, DAY = 864e5;
-const sleep = ms => new Promise(r => setTimeout(r, ms));
-const sum = a => a.reduce((s, v) => s + v, 0);
-const fail = msg => Object.assign(new Error(msg), { code: 502 });
-const iso = t => new Date(t).toISOString();
 const osloFmt = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Oslo', hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
 const oslo = t => osloFmt.format(new Date(t));   // "2026-12-04 15:00"
 const osloOffset = t => Math.round((Date.parse(oslo(t).replace(' ', 'T') + 'Z') - t) / HOUR);
@@ -51,7 +48,7 @@ function windShares() {
 async function get(url) {   // one retry
   let why;
   for (let i = 0; i < 2; i++) {
-    if (i) await sleep(1200);
+    if (i) await nap(1200);
     try {
       const r = await fetch(url, { headers: { 'User-Agent': 'Mozilla/5.0 (power-flow map)', Accept: 'application/json' }, signal: AbortSignal.timeout(20000) });
       if (r.ok) return await r.json();
@@ -206,12 +203,6 @@ async function metered(t) {
     out.unitsAt = Math.max(out.unitsAt ?? 0, ...eics.map(e => now.get(e)[0]));
   }
   return out;
-}
-// ENTSO-E can take over 10 s, or queue behind other countries' requests: wait at most 18 s, inside the page's 30 s. A late
-// fetch still lands in the client's cache for the next reply.
-function soon(p, ms = 18000) {
-  let timer;
-  return Promise.race([p, new Promise((_, no) => { timer = setTimeout(no, ms, new Error(`ENTSO-E took over ${ms / 1000} s`)); })]).finally(() => clearTimeout(timer));
 }
 
 // ---------- prices
@@ -384,7 +375,7 @@ async function history(asked) {
   };
   let t = Math.floor(asked / QUARTER) * QUARTER;
   while (t >= asked - 3 * HOUR && !whole(t)) t -= QUARTER;
-  if (t < asked - 3 * HOUR) throw fail('ENTSO-E has no complete Norwegian figures in the three hours before that time.');
+  if (t < asked - 3 * HOUR) throw bad('ENTSO-E has no complete Norwegian figures in the three hours before that time.');
 
   const x = exchanges(new Map(pairs.map(([a, b], i) => [`${a}-${b}`, flows[i].get(t)])));
   const zones = {}, natGen = {}, off = [];
@@ -426,7 +417,7 @@ function past(q) {
   if (entry) return entry.p;
   pasts.set(q, entry = { at: now, ttl: q < now - 3 * HOUR ? 6 * HOUR : 4 * 60000 });
   return (entry.p = history(q).then(({ reply, partial }) => { if (partial) entry.ttl = 60000; return reply; },
-    err => { if (pasts.get(q) === entry) pasts.delete(q); throw fail(err.message); }));
+    err => { if (pasts.get(q) === entry) pasts.delete(q); throw bad(err.message); }));
 }
 
 // ---------- the live reply cache: 4 minutes; concurrent callers share one fetch; failures not kept
@@ -446,7 +437,7 @@ function live() {
 }
 export async function respond(t) {
   if (t == null) return live();
-  if (!Number.isFinite(t)) throw fail('not a time');
+  if (!Number.isFinite(t)) throw bad('not a time');
   if (t >= Math.floor(Date.now() / QUARTER) * QUARTER - QUARTER) {   // as good as now: the live figures, if not later than asked
     const r = await live().catch(() => null);
     if (r && r.t <= t && t - r.t <= 3 * HOUR) return r;

@@ -10,6 +10,7 @@
 // gives back whole euro cents.
 // History starts on 14 June 2024. PSE revises past figures.
 import fs from 'node:fs';
+import { bad, nap, sum, isoSec as iso, num, memo } from './util.mjs';
 
 const PSE = 'https://api.raporty.pse.pl/api/';
 const NBP = 'https://api.nbp.pl/api/exchangerates/rates/a/eur/';
@@ -17,14 +18,9 @@ const QH = 900000, H = 3600000, DAY = 24 * H;
 const NEIGHBOURS = ['DE', 'CZ', 'SK', 'LT', 'SE', 'UA'];
 const BALTIC_POWER = 'PL-6';   // its id in scripts/build_pl.mjs
 
-const num = v => (typeof v === 'number' && Number.isFinite(v) ? v : null);
-const iso = ms => new Date(ms).toISOString().slice(0, 19) + 'Z';
 const utc = ms => iso(ms).replace('T', ' ').slice(0, 19);                         // PSE's own spelling of a UTC time
 const warsawDay = ms => new Date(ms).toLocaleDateString('sv-SE', { timeZone: 'Europe/Warsaw' });
 const startOf = r => Date.parse(r.dtime_utc.replace(' ', 'T') + 'Z') - QH;        // PSE stamps a quarter-hour with its end
-const nap = ms => new Promise(r => setTimeout(r, ms));
-const bad = msg => Object.assign(new Error(msg), { code: 502 });
-const sum = a => a.reduce((s, v) => s + v, 0);
 const byTime = rows => { const m = new Map(); for (const r of rows) { const t = startOf(r); (m.get(t) || m.set(t, []).get(t)).push(r); } return m; };
 
 let geo = null;   // stations and the PSE-name table, from data/geo-pl.json
@@ -58,28 +54,20 @@ async function report(name, fromDay, toDay, extra = '') {
 // The quarter-hours starting between two moments
 const quarters = (name, from, to) => report(name, warsawDay(from), warsawDay(to), ` and dtime_utc gt '${utc(from)}' and dtime_utc le '${utc(to + QH)}'`);
 
-// Requests shared between replies and kept for a while (15 minutes unless said otherwise); a failure is not kept
-const kept = new Map();
-function memo(key, fn, ttl = 15 * 60000) {
-  for (const [k, e] of kept) if (Date.now() - e.at >= e.ttl) kept.delete(k);
-  let e = kept.get(key);
-  if (!e) { e = { at: Date.now(), ttl, p: fn() }; kept.set(key, e); e.p.catch(() => { if (kept.get(key) === e) kept.delete(key); }); }
-  return e.p;
-}
 // Border flows come by whole day: PSE answers that in 5 to 10 s, but a query narrowed by time often takes over 20.
 // Today and yesterday are asked again after 3 minutes, older days are kept 6 hours.
 async function flowDays(from, to) {
   const days = [...new Set([warsawDay(from), warsawDay(to)])];
-  return (await Promise.all(days.map(d => memo('flows|' + d, () => report('przeplywy-mocy', d, d), d < warsawDay(Date.now() - DAY) ? 6 * H : 3 * 60000)))).flat();
+  return (await Promise.all(days.map(d => memo('pl|flows|' + d, d < warsawDay(Date.now() - DAY) ? 6 * H : 3 * 60000, () => report('przeplywy-mocy', d, d))))).flat();
 }
 function rates(fromDay, toDay) {   // NBP table A, euro, from some days before the window; the bank refuses future dates
   const first = warsawDay(Date.parse(fromDay) - 12 * DAY), today = warsawDay(Date.now()), last = toDay < today ? toDay : today;
-  return memo(`nbp|${first}|${last}`, async () => (await getJson(`${NBP}${first}/${last}/?format=json`)).rates);
+  return memo(`pl|nbp|${first}|${last}`, 15 * 60000, async () => (await getJson(`${NBP}${first}/${last}/?format=json`)).rates);
 }
 // A złoty price report as [[start, €/MWh], ...] over the window
 async function euroPrices(name, column, from, to) {
   const fromDay = warsawDay(from), toDay = warsawDay(to);
-  const [rows, table] = await Promise.all([memo(`${name}|${fromDay}|${toDay}`, () => report(name, fromDay, toDay)), rates(fromDay, toDay)]);
+  const [rows, table] = await Promise.all([memo(`pl|${name}|${fromDay}|${toDay}`, 15 * 60000, () => report(name, fromDay, toDay)), rates(fromDay, toDay)]);
   const out = [];
   for (const r of rows) {
     const rate = table.filter(x => x.effectiveDate < r.business_date).at(-1)?.mid, v = num(r[column]);

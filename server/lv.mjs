@@ -14,16 +14,13 @@
 import https from 'node:https';
 import fs from 'node:fs';
 import { dayAhead as entsoePrices, series, latest, EIC } from './entsoe.mjs';
+import { bad, nap, sum, iso, numeric as number, soon } from './util.mjs';
 
 const AST = 'https://www.ast.lv/en/ajax/charts';
 const BALTIC = 'https://api-baltic.transparency-dashboard.eu/api/v1/export';
 const NEIGHBOURS = [['estonia', '_EE', true], ['lithuania', '_LT', true], ['russia', 'RU', false]];   // [AST's name, to, required]
 const MIN = 60000, TEN = 10 * MIN, QH = 15 * MIN, H = 60 * MIN;
 
-const sleep = ms => new Promise(r => setTimeout(r, ms));
-const sum = a => a.reduce((s, v) => s + v, 0);
-const bad = msg => Object.assign(new Error(msg), { code: 502 });
-const iso = ms => new Date(ms).toISOString();
 const clock = ms => iso(ms).slice(11, 16) + ' UTC';
 const HEADERS = { 'User-Agent': 'Mozilla/5.0 (power-flow map)', Accept: 'application/json' };
 
@@ -47,7 +44,7 @@ const web = async url => {
 async function get(url, read = web) {   // one retry; both tries fit inside the page's 30 s
   let why;
   for (let i = 0; i < 2; i++) {
-    if (i) await sleep(1000);
+    if (i) await nap(1000);
     try { return await read(url); } catch (e) { why = e.message; }
   }
   throw new Error(`${new URL(url).host}: ${why}`);
@@ -64,7 +61,6 @@ function fromLocal(text) {   // "05/12/2026 02:18:01"
   return as - (wall(first) - first);
 }
 
-const number = v => (v === null || v === undefined || v === '' || !Number.isFinite(Number(v)) ? null : Number(v));
 // the figures a moment needs, by AST's English names. "net" is net exchange, positive for export.
 const NEEDED = ['demand', 'total', 'hydro', 'thermal', 'wind', 'small'];
 const complete = r => NEEDED.every(k => r[k] !== null && r[k] !== undefined) && r.demand > 0;
@@ -175,12 +171,6 @@ async function metered(t) {
     none.unitsAt = Math.max(none.unitsAt ?? 0, ...eics.map(e => now.get(e)[0]));
   }
   return none;
-}
-// ENTSO-E can take over 10 s, or queue behind other countries' requests: wait at most 18 s, inside the page's 30 s. A late
-// fetch still lands in the client's cache for the next reply.
-function soon(p) {
-  let timer;
-  return Promise.race([p, new Promise((_, no) => { timer = setTimeout(no, 18000, new Error('ENTSO-E took over 18 s')); })]).finally(() => clearTimeout(timer));
 }
 // Imbalance price by quarter-hour: the final figure where there is one, else the preliminary. Latvia has a single price,
 // the same whether a party is long or short.

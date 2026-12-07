@@ -16,6 +16,7 @@
 
 import fs from 'node:fs';
 import { EIC, series } from './entsoe.mjs';
+import { bad, nap, sum, isoSec as iso, memo } from './util.mjs';
 
 const ELES = 'https://www.eles.si/en/';
 const LOAD_PAGE = 'load-and-generation/day-ahead-load-forecast', MARKET_PAGE = 'market-data';
@@ -26,7 +27,6 @@ const BORDERS = { Italy: 'IT', Croatia: 'HR', Austria: 'AT', Hungary: 'HU' };
 const HUNGARY_FROM = Date.parse('2022-07-01T00:00:00Z');   // before the Cirkovce–Pince line ELES leaves Hungary empty
 const PUMPING = [50, 250];   // MW: Avče's pump takes about 180 MW
 
-const iso = ms => new Date(ms).toISOString().slice(0, 19) + 'Z';
 const localFmt = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Ljubljana', hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' });
 const local = ms => localFmt.format(new Date(ms)).replace(' ', 'T');
 const localDay = ms => local(ms).slice(0, 10);
@@ -34,9 +34,6 @@ const localDay = ms => local(ms).slice(0, 10);
 const instants = (day, hour) => { const hm = String(hour).padStart(2, '0') + ':00'; return [2, 1].map(o => Date.parse(`${day}T${hm}:00+0${o}:00`)).filter(x => local(x).startsWith(`${day}T${hm}`)); };
 const nextDay = day => new Date(Date.parse(day + 'T12:00:00Z') + DAY).toISOString().slice(0, 10);
 const num = v => (v !== undefined && v !== '' && Number.isFinite(+v) ? +v : null);
-const sum = a => a.reduce((s, v) => s + v, 0);
-const nap = ms => new Promise(r => setTimeout(r, ms));
-const bad = msg => Object.assign(new Error(msg), { code: 502 });
 
 async function retry(fn, what) {   // one retry
   for (let i = 0; ; i++) {
@@ -46,19 +43,11 @@ async function retry(fn, what) {   // one retry
 const send = (url, options = {}) => fetch(url, { ...options, headers: { 'User-Agent': 'power-flow map', ...options.headers }, signal: AbortSignal.timeout(12000) });
 async function ok(url, options) { const r = await send(url, options); if (!r.ok) throw new Error('HTTP ' + r.status); return r; }
 
-// Requests are shared and kept for a while; a failure is not kept
-const kept = new Map();
-function memo(key, ttl, fn) {
-  for (const [k, e] of kept) if (Date.now() - e.at >= e.ttl) kept.delete(k);
-  let e = kept.get(key);
-  if (!e) { e = { at: Date.now(), ttl, p: fn() }; kept.set(key, e); e.p.catch(() => { if (kept.get(key) === e) kept.delete(key); }); }
-  return e.p;
-}
 const age = day => (day < localDay(Date.now() - 2 * DAY) ? 6 * H : 4 * 60000);
 
 // ELES's CSV export for a range of Slovenian days. It is an ASP.NET form: read the page, then post its hidden fields
 // back as if the export button had been pressed. Rows come out as { start, column name: text }.
-const eles = (page, from, to) => memo(`eles|${page}|${from}|${to}`, age(to), () => retry(async () => {
+const eles = (page, from, to) => memo(`si|eles|${page}|${from}|${to}`, age(to), () => retry(async () => {
   const got = await ok(ELES + page), html = await got.text();
   const cookie = got.headers.getSetCookie().map(c => c.split(';')[0]).join('; ');
   const plain = s => s.replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&');
@@ -88,7 +77,7 @@ const eles = (page, from, to) => memo(`eles|${page}|${from}|${to}`, age(to), () 
 }, 'ELES ' + page));
 
 // BSP SouthPool's day-ahead price by quarter-hour (since late 2025) as [start, €/MWh]
-const bsp = (from, to) => memo(`bsp|${from}|${to}`, to < localDay(Date.now()) ? 6 * H : 15 * 60000, () => retry(async () => {
+const bsp = (from, to) => memo(`si|bsp|${from}|${to}`, to < localDay(Date.now()) ? 6 * H : 15 * 60000, () => retry(async () => {
   const j = await (await ok(`${HUPX}?filter=DeliveryDay__gte__${from},DeliveryDay__lte__${to},Region__eq__SI&limit=1000`)).json();
   if (!Array.isArray(j.data)) throw new Error('unexpected reply');
   return j.data.flatMap(r => {
@@ -102,7 +91,7 @@ const bsp = (from, to) => memo(`bsp|${from}|${to}`, to < localDay(Date.now()) ? 
 
 // Borzen's settlement table for a range of days: imbalance prices (Cpoz for a surplus, long; Cneg for a shortage,
 // short) and SIPX. Months not yet settled answer 400 "No data", which is an empty table.
-const borzen = (from, to) => memo(`borzen|${from}|${to}`, 6 * H, () => retry(async () => {
+const borzen = (from, to) => memo(`si|borzen|${from}|${to}`, 6 * H, () => retry(async () => {
   const r = await send(BORZEN, { method: 'POST', headers: { 'Content-Type': 'application/json', 'Accept-Language': 'en-US' },
     body: JSON.stringify({ data: { DateFrom: from + 'T00:00:00', DateTo: to + 'T00:00:00', Aggregation: 'Interval', Series: ['Cpoz_', 'Cneg_', 'Sipx'], StatusBO: 1 } }) });
   const text = await r.text();

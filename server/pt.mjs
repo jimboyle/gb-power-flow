@@ -15,6 +15,7 @@
 // REN's chart feed holds past days, so past times work.
 import fs from 'node:fs';
 import { hasToken, EIC, series, latest, flow, dayAhead as entsoePrices } from './entsoe.mjs';
+import { bad, nap, isoMin as iso, num } from './util.mjs';
 
 const CHART = 'https://datahub.ren.pt/service/Electricity/';
 const QH = 900000, H = 3600000;
@@ -22,11 +23,7 @@ const QH = 900000, H = 3600000;
 const FUELS = { 'Hydro': 'Hydro', 'Wind': 'Wind', 'Solar': 'Solar', 'Natural Gas': 'Gas', 'Biomass': 'Biomass', 'Coal': 'Coal', 'Other Thermal': 'Other', 'Wave': 'Other', 'Battery Injection': 'Storage' };
 const NEEDED = ['Consumption', 'Consumption + Storage', 'Hydro', 'Wind', 'Solar', 'Natural Gas'];
 
-const iso = ms => new Date(ms).toISOString().slice(0, 16) + 'Z';
-const num = v => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 const round = v => Math.round(v);
-const nap = ms => new Promise(r => setTimeout(r, ms));
-const bad = msg => Object.assign(new Error(msg), { code: 502 });
 
 // ---------- days and clock times. REN's chart days are Portuguese days.
 const clockIn = zone => new Intl.DateTimeFormat('sv-SE', { timeZone: zone, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });

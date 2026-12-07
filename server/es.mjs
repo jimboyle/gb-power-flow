@@ -12,19 +12,16 @@
 
 import fs from 'node:fs';
 import { hasToken, EIC, series, latest } from './entsoe.mjs';
+import { bad, nap, sum, isoMin as iso } from './util.mjs';
 
 const LIVE = 'https://demanda.ree.es/WSvisionaMovilesPeninsulaRest/resources/demandaGeneracionPeninsula';
 const PRICES = 'https://apidatos.ree.es/es/datos/mercados/precios-mercados-tiempo-real';
 const QH = 900000, H = 3600000;
 
-const sum = a => a.reduce((s, v) => s + v, 0);
 const round = Math.round;
-const iso = ms => new Date(ms).toISOString().slice(0, 16) + 'Z';
 const madridFmt = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Madrid', hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
 const madrid = t => madridFmt.format(new Date(t));   // "2026-12-04 21:00"
 const offset = t => round((Date.parse(madrid(t).replace(' ', 'T') + 'Z') - t) / H);
-const bad = msg => Object.assign(new Error(msg), { code: 502 });
-const nap = ms => new Promise(r => setTimeout(r, ms));
 
 // The live feed stamps rows in Madrid time. In the repeated hour of the autumn clock change it writes 2A (summer time)
 // and 2B (winter time).

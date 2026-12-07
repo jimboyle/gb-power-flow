@@ -31,6 +31,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
+import { bad, nap } from './util.mjs';
 
 const API = 'https://web-api.tp.entsoe.eu/api';
 const MIN = 60000;
@@ -46,9 +47,6 @@ function getToken() {
   return token;
 }
 export const hasToken = () => !!getToken();
-
-const bad = msg => Object.assign(new Error(msg), { code: 502 });
-const nap = ms => new Promise(r => setTimeout(r, ms));
 
 // Bidding zones (and a few countries' control areas) by the map's zone key. Codes from ENTSO-E's area list
 // (https://transparencyplatform.zendesk.com/hc/en-us/articles/15885757676308). Germany and Luxembourg share one zone.

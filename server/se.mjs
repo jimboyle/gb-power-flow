@@ -22,6 +22,7 @@
 import fs from 'node:fs';
 import { dayAheadFor } from './dk.mjs';
 import { dayAhead as entsoePrices, load, generation, series, latest, EIC } from './entsoe.mjs';
+import { bad, nap, sum, iso, soon } from './util.mjs';
 
 const STATNETT = 'https://driftsdata.statnett.no/restapi';
 const ESETT = 'https://api.opendata.esett.com';
@@ -36,17 +37,13 @@ const TO = { NO1: '_NO1', NO3: '_NO3', NO4: '_NO4', DK1: '_DK1', DK2: '_DK2', FI
 const FUELS = ['Hydro', 'Wind', 'Nuclear', 'Solar', 'Other', 'Storage'];
 
 const QUARTER = 9e5, HOUR = 36e5, DAY = 864e5;
-const sleep = ms => new Promise(r => setTimeout(r, ms));
-const sum = a => a.reduce((s, v) => s + v, 0);
-const fail = msg => Object.assign(new Error(msg), { code: 502 });
-const iso = t => new Date(t).toISOString();
 const seFmt = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Stockholm', hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
 const local = t => seFmt.format(new Date(t));   // "2026-12-04 15:00", Swedish time
 
 async function get(url) {   // one retry
   let why;
   for (let i = 0; i < 2; i++) {
-    if (i) await sleep(1000);
+    if (i) await nap(1000);
     try {
       const r = await fetch(url, { headers: { 'User-Agent': 'Mozilla/5.0 (power-flow map)', Accept: 'application/json' }, signal: AbortSignal.timeout(12000) });
       if (r.ok) return await r.json();
@@ -189,12 +186,6 @@ async function metered(t) {
     out.unitsAt = Math.max(out.unitsAt ?? 0, ...eics.map(e => now.get(e)[0]));
   }
   return out;
-}
-// ENTSO-E can take over 10 s, or queue behind other countries' requests: wait at most 18 s, inside the page's 30 s. A late
-// fetch still lands in the client's cache for the next reply.
-function soon(p, ms = 18000) {
-  let timer;
-  return Promise.race([p, new Promise((_, no) => { timer = setTimeout(no, ms, new Error(`ENTSO-E took over ${ms / 1000} s`)); })]).finally(() => clearTimeout(timer));
 }
 
 // ---------- prices
@@ -370,7 +361,7 @@ async function pastFigures(asked) {
     const gap = sum(ZONES.map(z => sum(FUELS.map(k => v[z][k])) - v[z].d)) + x.national;
     if (Math.abs(gap) <= 0.2 * demand) found = { t, v, f, x };   // further out than this, eSett's rows are still placeholders
   }
-  if (!found) throw fail('No published Swedish figures for that time: eSett\'s zone volumes run about a day behind, and Statnett\'s live flows have no history.');
+  if (!found) throw bad('No published Swedish figures for that time: eSett\'s zone volumes run about a day behind, and Statnett\'s live flows have no history.');
   const { t, v, f, x } = found;
   const zones = {}, natGen = {}, off = [];
   for (const z of ZONES) {
@@ -412,7 +403,7 @@ function cached(key, ttl, build) {
     e.p = build().then(({ partial, ...v }) => {
       if (partial || ZONES.some(z => !v.prices[z])) entry.at -= Math.max(0, entry.ttl - 60000);   // a price or the station output still waiting: ask again in a minute
       return v;
-    }, err => { if (cache.get(key) === entry) cache.delete(key); throw fail(err.message); });
+    }, err => { if (cache.get(key) === entry) cache.delete(key); throw bad(err.message); });
   }
   return e.p;
 }

@@ -17,6 +17,7 @@
 import fs from 'node:fs';
 import zlib from 'node:zlib';
 import { EIC, series } from './entsoe.mjs';
+import { bad, nap, isoSec as iso, num } from './util.mjs';
 
 const MAVIR = 'https://www.mavir.hu/rtdwweb/webuser/chart/';
 const HUPX = 'https://labs.hupx.hu/data/v1/dam_aggregated_trading_data_15min';
@@ -40,10 +41,6 @@ const FUELS = {   // the plant columns, all within `plants`
 };
 const DISCHARGE = 'Energiatárolók - Mért tény kitárolás [MW]', CHARGE = 'Energiatárolók - Mért tény betárolás [MW]';
 
-const iso = ms => new Date(ms).toISOString().slice(0, 19) + 'Z';
-const num = v => (typeof v === 'number' && Number.isFinite(v) ? v : null);
-const nap = ms => new Promise(r => setTimeout(r, ms));
-const bad = msg => Object.assign(new Error(msg), { code: 502 });
 const budapestDay = ms => new Date(ms).toLocaleDateString('sv-SE', { timeZone: 'Europe/Budapest' });
 // the moment a Budapest calendar day starts (UTC+1 in winter, UTC+2 in summer)
 function midnight(day) {

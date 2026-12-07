@@ -9,20 +9,11 @@
 // it answers Node with a Cloudflare bot check, and states no licence.
 import fs from 'node:fs';
 import { hasToken, EIC, load, generation, units as unitOutput, dayAhead } from './entsoe.mjs';
+import { bad, sum, isoMin as iso, optionalBy } from './util.mjs';
 
 const HH = 1800000, H = 3600000;
 
-const bad = msg => Object.assign(new Error(msg), { code: 502 });
-const iso = ms => new Date(ms).toISOString().slice(0, 16) + 'Z';
-const sum = a => a.reduce((s, v) => s + v, 0);
-// The page gives up after 30 s and ENTSO-E can take 20 s for one document, so a request the reply can do without is
-// dropped at the deadline. It carries on into the client's cache for the next reply, and this one is not kept.
 const WAIT = 24000;
-function optional(p, deadline, failed, empty) {
-  let timer;
-  const late = new Promise((_, no) => { timer = setTimeout(no, Math.max(0, deadline - Date.now()), new Error('an ENTSO-E request took too long')); });
-  return Promise.race([p, late]).catch(e => { failed.push(e.message); return empty; }).finally(() => clearTimeout(timer));
-}
 
 let stationIds = null;   // ENTSO-E unit code -> station id, from the geo file (scripts/build_cy.mjs)
 const stations = () => (stationIds ||= JSON.parse(fs.readFileSync(new URL('../data/geo-cy.json', import.meta.url), 'utf8')).entsoe);
@@ -32,8 +23,8 @@ async function build(asked) {
   const failed = [], base = Math.floor(asked / HH) * HH, deadline = Date.now() + WAIT;
   const [loadRows, genRows, all, priceRows] = await Promise.all([
     load(EIC._CY, base - 3 * H, base + H), generation(EIC._CY, base - 3 * H, base + H),
-    optional(unitOutput(EIC._CY, base - 3 * H, base + HH), deadline, failed, new Map()),
-    optional(dayAhead(EIC._CY, base - 53 * H, base + 27 * H), deadline, failed, []),
+    optionalBy(unitOutput(EIC._CY, base - 3 * H, base + HH), deadline, failed, new Map()),
+    optionalBy(dayAhead(EIC._CY, base - 53 * H, base + 27 * H), deadline, failed, []),
   ]);
   const demandAt = new Map(loadRows);
   let t;

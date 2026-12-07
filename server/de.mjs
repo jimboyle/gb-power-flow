@@ -13,6 +13,7 @@
 // SMARD publishes no flows between the four control areas. Its whole history is there, so past times work.
 import fs from 'node:fs';
 import { series as entsoe } from './entsoe.mjs';
+import { bad, nap, sum, isoMin as iso, num } from './util.mjs';
 
 const SMARD = 'https://www.smard.de/app/chart_data';
 const QH = 900000, H = 3600000, DAY = 864e5;
@@ -36,12 +37,6 @@ const FLOWS = {
   _DETEN: [['_DK1', 4761, 4902], ['NL', 4762, 4903], ['AT', 4763, 4904], ['_SE4', 4764, 4905], ['CZ', 4765, 4906], ['_NO2', 4964, 4966]],
   _DETBW: [['FR', 4766, 4907], ['AT', 4767, 4908], ['CH', 4768, 4909]],
 };
-
-const num = v => (typeof v === 'number' && Number.isFinite(v) ? v : null);
-const sum = a => a.reduce((s, v) => s + v, 0);
-const iso = t => new Date(t).toISOString().slice(0, 16) + 'Z';
-const bad = msg => Object.assign(new Error(msg), { code: 502 });
-const nap = ms => new Promise(r => setTimeout(r, ms));
 
 // ---------- SMARD's files: one per series, area and week, the week starting Monday 00:00 German time
 const berlin = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Berlin', hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });

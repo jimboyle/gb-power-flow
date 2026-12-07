@@ -10,15 +10,10 @@
 // imbalance prices.
 import fs from 'node:fs';
 import { hasToken, EIC, series, latest, load, generation } from './entsoe.mjs';
+import { bad, nap, sum, isoSec as iso, numeric as num } from './util.mjs';
 
 const RTE_MARKET = 'https://eco2mix.rte-france.com/curves/getDonneesMarche';
 const QH = 900000, H = 3600000, MIN = 60000;
-
-const iso = ms => new Date(ms).toISOString().slice(0, 19) + 'Z';
-const num = v => (v !== '' && v != null && Number.isFinite(Number(v)) ? Number(v) : null);
-const nap = ms => new Promise(r => setTimeout(r, ms));
-const bad = msg => Object.assign(new Error(msg), { code: 502 });
-const sum = o => Object.values(o).reduce((s, v) => s + v, 0);
 
 async function getText(url) {   // one retry
   for (let i = 0; ; i++) {
@@ -115,7 +110,7 @@ async function build(asked) {
 
   const notes = [];
   if (b) {
-    const gap = sum(b.gen) - b.charge - b.demand;
+    const gap = sum(Object.values(b.gen)) - b.charge - b.demand;
     notes.push("Load and generation are TenneT's figures on the ENTSO-E Transparency Platform. They hold little of the solar and small wind on the local grids, in either, so demand and solar are far below the national totals.");
     notes.push(`These figures do not balance on their own: generation less charging and load is ${gap} MW (${(100 * gap / b.demand).toFixed(1)}% of load). That is net export together with whatever TenneT's figures leave out. The flows shown are the neighbours' meters, and Elexon's for BritNed.`);
   } else {

@@ -18,21 +18,13 @@
 // protection against tampering on the way, only if that fails.
 
 import { dayAhead, load, generation, flow, latest, EIC } from './entsoe.mjs';
+import { bad, sum, isoMin as iso, soon } from './util.mjs';
 
 const FEED = '://hops.hr/Home/PowerExchange';
 const HOPS_NAMES = { BA: 'Bosna i Hercegovina', RS: 'Srbija i Crna Gora' };
 const MIN = 60000, QH = 15 * MIN, H = 60 * MIN, DAY = 24 * H;
 
-const sum = a => a.reduce((s, v) => s + v, 0);
-const bad = msg => Object.assign(new Error(msg), { code: 502 });
 const clock = ms => new Date(ms).toISOString().slice(11, 16) + ' UTC';
-const iso = ms => new Date(ms).toISOString().slice(0, 16) + 'Z';
-
-// ENTSO-E can take over 10 s: the price is not worth holding a reply past 18 s for
-function soon(p) {
-  let timer;
-  return Promise.race([p, new Promise((_, no) => { timer = setTimeout(no, 18000, new Error('ENTSO-E took over 18 s')); })]).finally(() => clearTimeout(timer));
-}
 
 // ---------- HOPS: the two border flows, MW into Croatia
 async function feed() {   // HTTPS, then HTTP

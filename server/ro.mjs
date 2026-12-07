@@ -15,6 +15,7 @@
 
 import fs from 'node:fs';
 import { EIC, series } from './entsoe.mjs';
+import { bad, nap, iso } from './util.mjs';
 
 const SEN = 'https://www.transelectrica.ro/sen-filter';
 const GRAPH = 'https://www.transelectrica.ro/widget/web/tel/sen-grafic';
@@ -32,10 +33,7 @@ const TIES = {
 // "Hidrocarburi" (gas and oil together) is counted as Gas.
 const FUELS = [['Coal', 'CARB'], ['Gas', 'GAZE'], ['Hydro', 'APE'], ['Nuclear', 'NUCL'], ['Wind', 'EOLIAN'], ['Solar', 'FOTO'], ['Biomass', 'BMASA']];
 
-const bad = msg => Object.assign(new Error(msg), { code: 502 });
-const iso = ms => new Date(ms).toISOString();
 const round = v => Math.round(v);
-const nap = ms => new Promise(r => setTimeout(r, ms));
 const floorQ = ms => Math.floor(ms / QH) * QH;
 
 // wall-clock time in a zone <-> milliseconds since the epoch

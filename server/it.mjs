@@ -9,6 +9,7 @@
 // No imbalance prices: ENTSO-E sends them as zip files, which the client does not read.
 import fs from 'node:fs';
 import { series, EIC, FUEL, load, flow, dayAhead, latest, hasToken } from './entsoe.mjs';
+import { bad, sum, isoMin as iso } from './util.mjs';
 
 const QH = 900000, H = 3600000, DAY = 24 * H;
 const ZONES = ['_ITNORD', '_ITCNOR', '_ITCSUD', '_ITSUD', '_ITCALA', '_ITSICI', '_ITSARD'];
@@ -25,9 +26,6 @@ const BORDERS = [
   ['_ITSARD', 'FR', SACOAC], ['_ITSARD', 'FR', SACODC], ['_ITCNOR', 'FR', SACODC],
 ];
 
-const bad = msg => Object.assign(new Error(msg), { code: 502 });
-const iso = ms => new Date(ms).toISOString().slice(0, 16) + 'Z';
-const sum = a => a.reduce((s, v) => s + v, 0);
 const stamp = ms => new Date(ms).toISOString().replace(/[-:T]/g, '').slice(0, 12);
 const span = (from, to) => `periodStart=${stamp(from)}&periodEnd=${stamp(to)}`;
 const ttlFor = to => (to < Date.now() - 6 * H ? 6 * H : 5 * 60000);

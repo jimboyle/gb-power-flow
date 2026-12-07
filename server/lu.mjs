@@ -12,6 +12,7 @@
 // Not in these figures (Creos, Scenario Report 2040): the Vianden pumped-storage plant, which is connected to the German
 // grid, and the industrial Sotel grid with its own infeeds from France and Belgium.
 import fs from 'node:fs';
+import { bad, nap, sum, isoMin as iso, num } from './util.mjs';
 
 const SMARD = 'https://www.smard.de/app/chart_data';
 const QH = 900000, H = 3600000, DAY = 864e5;
@@ -20,12 +21,6 @@ const QH = 900000, H = 3600000, DAY = 864e5;
 const LOAD = 410, DAY_AHEAD = 4169, REBAP = 4382;
 const GEN = { 4067: 'Wind', 4068: 'Solar', 4066: 'Biomass', 1226: 'Hydro', 4071: 'Gas', 1227: 'Other' };   // 1227: other conventional
 const FLOWS = { DE: [4859, 4911], _BE: [4972, 4974] };   // [export, import]; SMARD gives exports as positive, imports as negative
-
-const num = v => (typeof v === 'number' && Number.isFinite(v) ? v : null);
-const sum = a => a.reduce((s, v) => s + v, 0);
-const iso = t => new Date(t).toISOString().slice(0, 16) + 'Z';
-const bad = msg => Object.assign(new Error(msg), { code: 502 });
-const nap = ms => new Promise(r => setTimeout(r, ms));
 
 // ---------- SMARD's files: one per series, area and week, the week starting Monday 00:00 German time
 const berlin = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Berlin', hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
