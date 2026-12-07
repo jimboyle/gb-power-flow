@@ -13,10 +13,11 @@
 // SMARD publishes no flows between the four control areas. Its whole history is there, so past times work.
 import fs from 'node:fs';
 import { series as entsoe } from './entsoe.mjs';
-import { bad, nap, sum, isoMin as iso, num } from './util.mjs';
+import { bad, sum, isoMin as iso } from './util.mjs';
+import { reader } from './smard.mjs';
 
-const SMARD = 'https://www.smard.de/app/chart_data';
 const QH = 900000, H = 3600000, DAY = 864e5;
+const series = reader({ keep: 1500, parallel: 12 });   // SMARD: at most 12 requests at once
 const ZONES = { _DE50H: '50Hertz', _DEAMP: 'Amprion', _DETEN: 'TenneT', _DETBW: 'TransnetBW' };
 
 // SMARD series numbers. Energy per quarter-hour in MWh: × 4 gives average MW.
@@ -37,57 +38,6 @@ const FLOWS = {
   _DETEN: [['_DK1', 4761, 4902], ['NL', 4762, 4903], ['AT', 4763, 4904], ['_SE4', 4764, 4905], ['CZ', 4765, 4906], ['_NO2', 4964, 4966]],
   _DETBW: [['FR', 4766, 4907], ['AT', 4767, 4908], ['CH', 4768, 4909]],
 };
-
-// ---------- SMARD's files: one per series, area and week, the week starting Monday 00:00 German time
-const berlin = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Berlin', hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
-const offset = t => Date.parse(berlin.format(t).replace(' ', 'T') + 'Z') - Math.floor(t / 60000) * 60000;
-function weekStart(t) {
-  const local = t + offset(t), monday = Math.floor((local / DAY + 3) / 7) * 7 - 3;   // 1 January 1970 was a Thursday
-  const wall = monday * DAY;
-  return wall - offset(wall - offset(wall));
-}
-function weeks(from, to) { const out = []; for (let w = weekStart(from); w <= to; w = weekStart(w + 7 * DAY + 12 * H)) out.push(w); return out; }
-
-// at most 12 requests at once
-let running = 0; const waiting = [];
-async function limit(fn) {
-  while (running >= 12) await new Promise(r => waiting.push(r));
-  running++;
-  try { return await fn(); } finally { running--; waiting.shift()?.(); }
-}
-async function download(url) {   // one retry; a file that does not exist (not yet written, or before the series began) is empty
-  for (let i = 0; ; i++) {
-    try {
-      const r = await fetch(url, { headers: { Accept: 'application/json', 'User-Agent': 'power-flow map' }, signal: AbortSignal.timeout(12000) });
-      if (r.status === 404) { await r.arrayBuffer(); return new Map(); }
-      if (!r.ok) throw new Error('HTTP ' + r.status);
-      const j = await r.json();
-      if (!Array.isArray(j.series)) throw new Error('unexpected reply');
-      return new Map(j.series.filter(x => num(x[1]) !== null));
-    } catch (e) { if (i) throw new Error(`SMARD: ${e.message} for ${url.slice(SMARD.length + 1)}`); await nap(800); }
-  }
-}
-// Files are kept 3.5 minutes while their week may still change, 6 hours after. A failure is not kept; concurrent callers share.
-const files = new Map();
-function file(id, region, week) {
-  const url = `${SMARD}/${id}/${region}/${id}_${region}_quarterhour_${week}.json`, now = Date.now();
-  let e = files.get(url);
-  if (!e || now - e.at >= e.ttl) {
-    e = { at: now, ttl: week + 10 * DAY < now ? 6 * H : 3.5 * 60000 };
-    const entry = e;
-    e.p = limit(() => download(url)).catch(err => { if (files.get(url) === entry) files.delete(url); throw err; });
-    files.set(url, e);
-    if (files.size > 1500) for (const [k, v] of files) if (now - v.at >= v.ttl) files.delete(k);
-  }
-  return e.p;
-}
-// one series between two moments: Map of quarter-hour start -> value
-async function series(id, region, from, to) {
-  const parts = await Promise.all(weeks(from, to).map(w => file(id, region, w)));
-  const out = new Map();
-  for (const m of parts) for (const [t, v] of m) if (t >= from && t <= to) out.set(t, v);
-  return out;
-}
 
 // ---------- output per power station block, MW (SMARD publishes it days late, so only older moments have it)
 let geo = null;
