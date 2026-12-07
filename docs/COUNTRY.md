@@ -54,6 +54,23 @@ Every newer country is two new files, a recording, and one row in the test table
 - **Cold starts:** the first reply after a server restart must arrive within the page's 30 s timeout. Cache whatever
   is slow, and refresh it behind the reply.
 
+## Shared helpers: use these, don't copy them
+
+Modules that are not two-letter names are not served; they hold what several countries read alike. Before writing a
+helper, look here: most of the first countries' code was the same few functions copied.
+
+- `server/util.mjs`: `bad(msg)` (the 502 error), `nap`, `sum`, `iso`/`isoMin`/`isoSec` (three text forms of a UTC time;
+  publishers' URLs want a particular one), `num` (numbers only) and `numeric` (also numbers written as text),
+  `fetchRetry(url, opts)` (one request with a timeout and one retry, as JSON, text or your own reader), `memo` (requests
+  shared and kept a while; keys start with your cc), `soon` and `optionalBy` (give up waiting on a slow ENTSO-E request),
+  `covering(points, t)`, and `replier`.
+- `server/entsoe.mjs`: every ENTSO-E item, and output per station on the map from 16.1.A. `stationsPast` is for
+  countries published a day or more late, `stationsListed` for a short list of stations by name, and `stationsMetered`
+  for every station in your geo file. Each says which stations it gives and when.
+- `server/nordic.mjs`: Statnett's national figures and flows, eSett's imbalance prices, and an ENTSO-E zone reader
+  (Sweden, Norway, Finland).
+- `server/smard.mjs`: SMARD's chart files (Germany, Luxembourg), each module with its own file cache.
+
 ## `data/geo-<cc>.json`
 
 ```jsonc
@@ -90,7 +107,12 @@ when there is nothing.
 
 It caches in memory. Past times are kept for 6 hours and live data for 4 minutes. A failed fetch is never cached.
 Two calls for the same moment share one fetch. When live data is being refreshed and takes more than 4 s, it answers
-with the last good live reply. `server.mjs`'s France code (`franceResponse`) is a worked example of all this.
+with the last good live reply. Don't write this yourself: write `build(t)`, which returns `{ reply, partial }`
+(`partial` lists the requests that failed, so the reply is not kept), and export
+`const respond = replier('<cc>', build, { … })` from `server/util.mjs`. Its options cover the variants other countries
+needed (bucket size, when a time counts as past, which reply may be the last good one); see its comment.
+
+`server.mjs`'s France code (`franceResponse`) does the same by hand.
 
 ```jsonc
 {
