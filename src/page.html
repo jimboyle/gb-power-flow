@@ -170,6 +170,31 @@ td,th{padding:3px 4px;border-bottom:1px solid var(--border);text-align:left}
 td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
 a{color:var(--div-neg)}
 .err{color:#d03b3b}
+/* gas view (Power | Gas): body.gas hides the power layers and controls, shows the gas layer and panel */
+.gasctl{display:inline-flex}.gasctl button{border-radius:0;padding:3px 12px}.gasctl button:first-child{border-radius:6px 0 0 6px}.gasctl button:last-child{border-radius:0 6px 6px 0;border-left:none}.gasctl button.on{background:var(--text-primary);color:var(--surface-1);border-color:var(--text-primary)}
+:root{--gas:#d9570f;--gas-pipe:#6b7a8c}
+@media (prefers-color-scheme: dark){:root:where(:not([data-theme="light"])){--gas:#f2994a;--gas-pipe:#9aa8b8}}
+:root[data-theme="dark"]{--gas:#f2994a;--gas-pipe:#9aa8b8}
+.L-gas,.gasopts,.lg-gas,#gasaside{display:none}
+body.gas .L-gas{display:inline}body.gas .gasopts{display:flex;flex-direction:column;gap:6px}body.gas .lg-gas{display:block}body.gas #gasaside{display:block}
+body.gas #map .L-plants,body.gas #map .L-ic,body.gas #map .L-flow,body.gas #map .L-bal,body.gas #map .L-lab,body.gas #map .L-cable,body.gas #map .L-regions{display:none}
+body.gas .toggles>.viewctl,body.gas .flowopts,body.gas .landnote,body.gas .legend>:not(.lg-gas),body.gas .tctl,body.gas aside>:not(#gasaside){display:none!important}
+body.gas #map .zone{fill:var(--land-abroad)!important;stroke:var(--zone-stroke);stroke-width:calc(1px / var(--k,1))}
+body.gas #map .zone:hover,body.gas #map .zone.sel{stroke:var(--zone-stroke);stroke-width:calc(1px / var(--k,1))}
+body.gas #map .zone.gsel,body.gas #map path.gsel{fill:color-mix(in srgb,var(--gas) 22%,var(--land-abroad))!important}
+.gtag{background:var(--gas);color:#fff;border-radius:4px;padding:0 5px;font-size:11px;letter-spacing:.04em}
+body.gas #map path.abroad,body.gas #map path.ukbase{cursor:pointer}body.gas #map .L-coast path{pointer-events:none}
+.gpipe{fill:none;stroke:var(--gas-pipe);stroke-width:1.3;vector-effect:non-scaling-stroke;opacity:.65;pointer-events:none;stroke-linejoin:round}
+.gpipe.odre{stroke-width:.7;opacity:.16}
+.garrow{cursor:pointer}.garrow path{fill:var(--gas);stroke:var(--surface-1);stroke-width:.8;vector-effect:non-scaling-stroke}
+.garrow.sched path{fill-opacity:.38;stroke:var(--gas);stroke-width:1.2}
+.garrow.idle path{fill:var(--text-muted);fill-opacity:.4;stroke:none}
+.glab{fill:var(--text-primary);paint-order:stroke;stroke:var(--surface-1);stroke-width:3px;stroke-linejoin:round;pointer-events:none;font-weight:600}
+.gasview{display:inline-flex}.gasview button{border-radius:0;padding:3px 10px}.gasview button:first-child{border-radius:6px 0 0 6px}.gasview button:last-child{border-radius:0 6px 6px 0;border-left:none}.gasview button.on{background:var(--text-primary);color:var(--surface-1);border-color:var(--text-primary)}
+.gasopts input[type=date]{font:inherit;font-size:12px;border:1px solid var(--border);background:var(--surface-2);color:var(--text-primary);border-radius:6px;padding:2px 4px}
+#gstamp{max-width:225px;font-size:12px;color:var(--text-secondary)}
+.lg-gas svg path{fill:var(--gas)}.lg-gas .sizes{display:flex;gap:6px;align-items:center;font-size:11.5px}.lg-gas .sizes span{display:inline-flex;align-items:center}
+@media (max-width:600px){#gstamp{max-width:none}}
 </style>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.min.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
 </head>
@@ -177,7 +202,7 @@ a{color:var(--div-neg)}
 <header>
   <h1>Europe's electricity – where it's made, where it flows</h1>
   <span class="sub" id="sub">Live, indicative, from each country's own grid operator</span>
-  <span class="status"><span class="tctl"><button id="prev" type="button" aria-label="Previous half-hour" title="Previous half-hour">◀</button><span id="stamp">Loading…</span><button id="next" type="button" aria-label="Next half-hour" title="Next half-hour" disabled>▶</button><button id="live" type="button" class="on" title="Back to live">Live</button></span><select id="cur" aria-label="Currency" title="Currency for every price and payment"></select><span class="unitctl" role="group" aria-label="Price units"><button type="button" data-u="kwh" title="Per kilowatt-hour, as on a household bill">p/kWh</button><button type="button" data-u="mwh" title="Per megawatt-hour, as traded wholesale">£/MWh</button></span><span class="unitctl" role="group" aria-label="Time zone"><button type="button" data-tz="uk" title="Times in UK time">UK</button><button type="button" data-tz="cet" title="Times in central European time">CET</button></span></span>
+  <span class="status"><span class="gasctl" role="group" aria-label="Power or gas"><button type="button" data-g="power" class="on" aria-pressed="true">Power</button><button type="button" data-g="gas" aria-pressed="false" title="Daily gas flows at metered border, LNG and production points">Gas</button></span><span class="tctl"><button id="prev" type="button" aria-label="Previous half-hour" title="Previous half-hour">◀</button><span id="stamp">Loading…</span><button id="next" type="button" aria-label="Next half-hour" title="Next half-hour" disabled>▶</button><button id="live" type="button" class="on" title="Back to live">Live</button></span><select id="cur" aria-label="Currency" title="Currency for every price and payment"></select><span class="unitctl" role="group" aria-label="Price units"><button type="button" data-u="kwh" title="Per kilowatt-hour, as on a household bill">p/kWh</button><button type="button" data-u="mwh" title="Per megawatt-hour, as traded wholesale">£/MWh</button></span><span class="unitctl" role="group" aria-label="Time zone"><button type="button" data-tz="uk" title="Times in UK time">UK</button><button type="button" data-tz="cet" title="Times in central European time">CET</button></span></span>
 </header>
 <main>
   <div id="mapwrap">
@@ -187,6 +212,12 @@ a{color:var(--div-neg)}
     <div class="leftcol">
     <div class="toggles">
       <div class="viewctl" role="group" aria-label="Map view"><button type="button" data-v="flows" class="on" aria-pressed="true">Flows</button><button type="button" data-v="land" aria-pressed="false" title="Surplus as hills, shortfall as valleys">Landscape</button></div>
+      <div class="gasopts">
+        <div class="gasview" role="group" aria-label="Which gas day"><button type="button" data-gv="measured" class="on" aria-pressed="true" title="The last complete gas day, measured (ENTSOG physical flow)">Yesterday, measured</button><button type="button" data-gv="scheduled" aria-pressed="false" title="Today's gas day: what shippers have booked, not meter readings">Today, scheduled</button></div>
+        <label title="Pick a past gas day (measured only)">Gas day <input type="date" id="gDay" min="2020-01-01"> <button type="button" id="gLatest" title="Back to yesterday">Latest</button></label>
+        <label><input type="checkbox" id="gLab" checked> Flow values</label>
+        <div id="gstamp">Loading…</div>
+      </div>
       <div class="flowopts">
       <label><input type="checkbox" id="tPlants" checked> Power stations</label>
       <label><input type="checkbox" id="tLabels" checked> Flow values</label>
@@ -210,6 +241,14 @@ a{color:var(--div-neg)}
         <div><span class="sw" style="background:var(--sea)"></span>over 1,000 m: deep water</div>
         <div style="margin-top:4px"><span class="sw" style="background:var(--f-wind,#4a90d9);border-radius:50%;width:10px"></span>wind farm, area ∝ output now; dashes run to where its cable comes ashore</div>
         <p class="hint" style="margin:4px 0 0">The depth limits are rules of thumb: fixed foundations are rarely used beyond about 60 m, and floating designs so far reach about 1,000 m. Sea depth: EMODnet Bathymetry (CC BY 4.0).</p></div>
+      <div class="lg-gas"><div><b style="color:var(--text-primary)">Gas flows</b>, GWh/d</div>
+        <div class="row"><span class="sizes" id="lgGasArrows"></span></div>
+        <div class="row hint" style="margin:-2px 0 0">arrow width grows with the square root of the flow, and points the way gas went. At borders it is the border's net figure; LNG send-out and production point into the country.</div>
+        <div class="row"><svg width="36" height="22" viewBox="-22 -11 44 22"><path d="M-18,0h26m0,-4l10,4l-10,4z" style="fill:var(--gas);fill-opacity:.38;stroke:var(--gas);stroke-width:1.2"/></svg><span><b>pale, outlined arrows</b>: <b>scheduled</b> (booked, not metered)</span></div>
+        <div class="row"><svg width="36" height="22" viewBox="-22 -11 44 22"><path d="M-14,0h20m0,-3l10,3l-10,3z" style="fill:var(--text-muted);fill-opacity:.4"/></svg>idle for years (Nord Stream, Imatra)</div>
+        <div class="row"><svg width="36" height="10"><line x1="2" y1="5" x2="34" y2="5" stroke="var(--gas-pipe)" stroke-width="1.3" opacity=".65"/></svg>pipe route (Sodir, EMODnet); not coloured by flow</div>
+        <div class="row"><svg width="36" height="10"><line x1="2" y1="5" x2="34" y2="5" stroke="var(--gas-pipe)" stroke-width=".7" opacity=".3"/></svg>France's network (ODRÉ), faint</div>
+        <p class="hint" style="margin:4px 0 0">Gas day = 06:00–06:00 CET. Gross calorific value, as each operator publishes it. Storage is not drawn yet.</p></div>
       <div class="lg-flows">
       <div id="lgTitle"><b style="color:var(--text-primary)">Region balance</b> (net ÷ demand)</div>
       <div class="ramp" id="lgRamp"></div>
@@ -233,6 +272,15 @@ a{color:var(--div-neg)}
     <div id="tip"></div>
   </div>
   <aside>
+    <section id="gasaside"><div id="gcty"></div>
+    <h2>Official gas prices</h2><div id="gprices"></div>
+    <div id="gunpl"></div>
+    <details><summary>Sources, units and limits</summary>
+      <p><b>Flows.</b> Daily, per metered point: <a href="https://transparency.entsog.eu/" target="_blank" rel="noopener">ENTSOG Transparency Platform</a> (physical flow for the last complete gas day; renomination, shippers' bookings, for the day now running). A gas day runs 06:00 to 06:00 central European time. Units are GWh/d at the gross calorific value each operator publishes, with no conversion of ours. Each border point shows the net of what the operators on one side report, so a flow is counted once. Arrows are schematic at the point, not along a pipe: published flows are per point.</p>
+      <p><b>Pipe routes.</b> Norwegian Offshore Directorate (<a href="https://factmaps.sodir.no/" target="_blank" rel="noopener">Sodir</a>, NLOD), <a href="https://emodnet.ec.europa.eu/en/human-activities" target="_blank" rel="noopener">EMODnet Human Activities</a> (CC BY 4.0) and, for France, <a href="https://odre.opendatasoft.com/" target="_blank" rel="noopener">ODRÉ</a> (NaTran and Teréga, Licence Ouverte 2.0). Nowhere else is a pipe drawn.</p>
+      <p><b>Prices.</b> The free official prices only: <a href="https://aegis.acer.europa.eu/terminal" target="_blank" rel="noopener">ACER</a> LNG price assessment, <a href="https://data.nationalgas.com/" target="_blank" rel="noopener">National Gas</a> (Britain), <a href="https://www.energidataservice.dk/" target="_blank" rel="noopener">Energinet</a> (Denmark, CC BY 4.0) and <a href="https://www.tradinghub.eu/" target="_blank" rel="noopener">Trading Hub Europe</a> (Germany, imbalance prices). Converted to the chosen currency at ECB rates. Exchange hub prices are not shown.</p>
+      <p>Not drawn: storage, distribution and final-consumer points. Points that have figures but no position are listed above.</p>
+    </details></section>
     <div class="ctytabs" role="group" aria-label="Country shown in this panel"><button type="button" data-c="gb" class="on" aria-pressed="true">Britain</button><button type="button" data-c="ie" aria-pressed="false">Ireland</button><button type="button" data-c="fr" aria-pressed="false">France</button></div>
     <section class="cty" data-c="gb">
     <div class="tiles" id="tiles"></div>
@@ -307,6 +355,7 @@ const svg=document.getElementById('map'), tip=document.getElementById('tip');
 // VB is the home view (Britain and Ireland, as before); EXT the whole map, which zooming out reaches.
 const VB=[-880,-1014,1050,1305], EXT=GEO.extent, ZOUT=3.6, FAR=0.6;   // below FAR the map shows countries, not regions
 svg.setAttribute('viewBox',VB.join(' '));
+const GAS={on:false,seen:false,data:null,dataP:null,view:'measured',day:'',cur:{},M:null,err:'',dataErr:'',cc:null,seq:0,timer:0,prices:null,pErr:''};   // the Gas view's state (below)
 // ---------- zoom & pan (viewBox based; marks keep their on-screen size)
 // BASE is the unzoomed view: Britain and Ireland fitted to the map area and centred in it, nudged clear of the
 // legend/controls column on wide screens; its aspect matches the element, so nothing is letterboxed.
@@ -327,7 +376,7 @@ function applyView(){
 }
 let drawnView='';
 const viewKey=()=>[K,BASE.x,BASE.y,BASE.w,BASE.h].join();
-function redrawSoon(){ cancelAnimationFrame(rafId); rafId=requestAnimationFrame(()=>{ if(R){ drawnView=viewKey(); drawLayers(); drawBal(); } }); }
+function redrawSoon(){ cancelAnimationFrame(rafId); rafId=requestAnimationFrame(()=>{ if(GAS.on) drawGas(); if(R){ drawnView=viewKey(); drawLayers(); drawBal(); } }); }
 function svgPt(cx,cy){ const pt=svg.createSVGPoint(); pt.x=cx; pt.y=cy; return pt.matrixTransform(svg.getScreenCTM().inverse()); }
 function unitsPerPx(){ const r=svg.getBoundingClientRect(); return Math.max(VIEW.w/r.width,VIEW.h/r.height); }
 function zoomAt(f,cx,cy){ const r=svg.getBoundingClientRect(); if(cx==null){ cx=r.left+r.width/2; cy=r.top+r.height/2; }
@@ -411,7 +460,7 @@ svg.addEventListener('click',e=>{ if(e.target.classList.contains('hit')||e.targe
 const row=(a,b)=>`<div class="r"><span>${a}</span><span>${b}</span></div>`;
 
 let R=null, selected=null, daRef=null;
-function zoneTip(z){ if(!R)return `<b>${ZN[z]}</b>`; const q=R.zones[z];
+function zoneTip(z){ if(GAS.on) return ''; if(!R)return `<b>${ZN[z]}</b>`; const q=R.zones[z];
   if(q.nodata) return `<b>${ZN[z]}</b><div class="hint">${R.pending.has(ctyOf(z))?'Loading…':`No ${ADJ[ctyOf(z)]||''} data for this half-hour`}</div>`;
   return `<b>${ZN[z]}</b>`+row('Generation',fmt(q.gen+q.embW+q.embS))+row('Imports landing here',fmt(q.ic))+row('Demand (est.)',fmt(q.demand))+(q.charge>1?row('Storage charging / exports',fmt(q.charge)):'')+row('Net to grid',fmtS(q.net))+row('Carbon intensity',Math.round(zoneCI(z))+' g/kWh')+(M&&M.Z[z]?row('Money, net for the half-hour',(M.Z[z].net>=0?'+':'')+cash(M.Z[z].net,M.Z[z].cur,R.spStart))+fxTip(M.Z[z].cur,R.spStart):''); }
 
@@ -1204,7 +1253,7 @@ function flyTo(c){ const v=c==='europe'?Object.values(GEO.cty||{}).map(g=>g.view
 document.querySelectorAll('.ctytabs button').forEach(b=>b.onclick=()=>{ showCountry(b.dataset.c); flyTo(b.dataset.c); focus3d(b.dataset.c); });
 const SLUG={_A:'eastern',_B:'east-midlands',_C:'london',_D:'merseyside-n-wales',_E:'west-midlands',_F:'north-east',_G:'north-west',_H:'southern',_J:'south-east',_K:'south-wales',_L:'south-west',_M:'yorkshire',_N:'south-scotland',_P:'north-scotland',_NI:'northern-ireland',_IBO:'border',_IWE:'ie-west',_IMW:'mid-west',_ISW:'ie-south-west',_ISE:'ie-south-east',_IDU:'dublin',_IME:'mid-east',_IMI:'ie-midlands'};
 for(const [z,v] of Object.entries(GEO.zones)) if((v.fr||v.cty)&&v.slug&&!v.island) SLUG[z]=v.slug;
-function select(z,noHash,user){ if(GEO.zones[z]&&GEO.zones[z].island) return; selected=z; if(user) focus3d(ctyOf(z)); showCountry(ctyOf(z)); if(R&&isCty(z)&&!(R.cty&&R.cty[ctyOf(z)])) cPricePanel(ctyOf(z)); if(user&&innerWidth<900) setTimeout(()=>document.getElementById('zonepanel').scrollIntoView({behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth',block:'start'}),50); for(const [k,p] of Object.entries(zonePaths)) p.classList.toggle('sel',k===z); if(!noHash){ try{ history.replaceState(null,'','#'+SLUG[z]); }catch(e){} } if(R){ zonePanel(z); colourZones(); } }
+function select(z,noHash,user){ if(GAS.on){ if(user&&!(GEO.zones[z]&&GEO.zones[z].island)) gasCountry(gcc(ctyOf(z))); return; } if(GEO.zones[z]&&GEO.zones[z].island) return; selected=z; if(user) focus3d(ctyOf(z)); showCountry(ctyOf(z)); if(R&&isCty(z)&&!(R.cty&&R.cty[ctyOf(z)])) cPricePanel(ctyOf(z)); if(user&&innerWidth<900) setTimeout(()=>document.getElementById('zonepanel').scrollIntoView({behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth',block:'start'}),50); for(const [k,p] of Object.entries(zonePaths)) p.classList.toggle('sel',k===z); if(!noHash){ try{ history.replaceState(null,'','#'+SLUG[z]); }catch(e){} } if(R){ zonePanel(z); colourZones(); } }
 function zoneBal(z){ if(!BAL||isIE(z)||isCty(z)) return ''; const us=BAL.units.filter(u=>u.z===z); if(!us.length) return `<p class="ci">No balancing payments here in ${balPeriod()}.</p>`; const s=balSummary(us);
   const T=BAL.t, note=fxNote('GBP',T), parts=[]; if(s.up) parts.push(`<b>${gbp(s.up,T)}</b> paid to make ${mwh(s.vUp)} more`); if(s.downPaid) parts.push(`<b>${gbp(s.downPaid,T)}</b> paid to make ${mwh(s.vDownPaid)} less`); if(s.downBack) parts.push(`<b>${gbp(s.downBack,T)}</b> paid back for making ${mwh(s.vDownBack)} less`);
   return `<p class="ci">Balancing payments here, ${balPeriod()} (totals for the half-hour): ${parts.join('; ')}.${note?` <span class="hint">${note}</span>`:''}</p>`; }
@@ -1249,7 +1298,7 @@ function labels(){ const C=CURS[CUR], t=R?R.spStart:Date.now(), on=(b,v)=>{ b.cl
   const g=CURS[curAt('GBP',t)].tag, e=CURS[curAt('EUR',t)].tag;   // not the chosen currency where there is no rate
   document.getElementById('lgCur').textContent=g===e?g:`${g} in Britain, ${e} elsewhere`; document.getElementById('lgBal').textContent=g; }
 // after a change of currency, units, time zone or rates: everything that shows money or a time, from what is already loaded
-function refresh(){ labels(); if(!R) return; hideTip(); if(stampNow) stampNow(); panel(); pricePanel(); moneyPanel(); drawBal(); colourZones(); if(mode==='money'&&LS.view!=='land') drawLayers(); }
+function refresh(){ labels(); gasRefresh(); if(!R) return; hideTip(); if(stampNow) stampNow(); panel(); pricePanel(); moneyPanel(); drawBal(); colourZones(); if(mode==='money'&&LS.view!=='land') drawLayers(); }
 curSel.onchange=()=>{ CUR=curSel.value; keep('cur',CUR); refresh(); };
 document.querySelectorAll('.unitctl button[data-u]').forEach(b=>b.onclick=()=>{ UNIT=b.dataset.u; keep('unit',UNIT); refresh(); });
 document.querySelectorAll('.unitctl button[data-tz]').forEach(b=>b.onclick=()=>{ TZ=b.dataset.tz; keep('tz',TZ); clocks(); refresh(); });
@@ -1263,8 +1312,127 @@ tDots.onchange=e=>{ DOTS=e.target.checked?'on':'off'; try{ localStorage.setItem(
 calm.addEventListener('change',showDots); showDots();
 document.getElementById('tLabels').onchange=e=>svg.classList.toggle('hide-labels',!e.target.checked);
 svg.addEventListener('click',e=>{ if(!e.target.closest('.plant,.balmark')) hideTip(); });
+// ---------- Gas view: Power | Gas. Nothing below is fetched until the visitor first opens Gas (data/gas.json as a static file,
+// then /api/gas and /api/gas-prices from server/gas.mjs). Same map frame as the power view. data/gas.json says where each metered
+// point is; /api/gas says what flowed through it on one gas day (ENTSOG, GWh/d at the operators' gross calorific value).
+// Not drawn by design: storage (waiting for GIE), distribution and final-consumer points, and any point without a position.
+const GN={UK:'Britain',IE:'Ireland',NO:'Norway',RU:'Russia',UA:'Ukraine',BY:'Belarus',TR:'Türkiye',DZ:'Algeria',LY:'Libya',TN:'Tunisia',AZ:'Azerbaijan',AL:'Albania',MK:'North Macedonia',RS:'Serbia',BA:'Bosnia and Herzegovina',MD:'Moldova',SI:'Slovenia',LU:'Luxembourg',GE:'Georgia',MA:'Morocco',XK:'Kosovo',ME:'Montenegro',LT:'Lithuania',LV:'Latvia',EE:'Estonia',CY:'Cyprus',MT:'Malta'};
+const gcc=c=>c==='gb'?'UK':String(c).toUpperCase(), gname=c=>GN[c]||Countries.NAMES[c]||c;
+const gesc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const gfmt=v=>v>=10?Math.round(v).toLocaleString('en-GB'):v>=0.05?v.toFixed(1):'0';
+const gGas=el('g',{class:'L-gas'},svg), gPipes=el('g',{},gGas), gArrows=el('g',{},gGas);
+const gW=v=>Math.min(14,1.2+0.33*Math.sqrt(v));
+// An arrow lying along +x, centred on 0, in screen px: width grows with the square root of the flow, so 10 and 1,500 GWh/d both read
+function gArrowPath(v){ if(v<0.5) return 'M-3,0a3,3 0 1,0 6,0a3,3 0 1,0 -6,0';
+  const w=gW(v), L=18+w, hl=5+w*0.5, hw=w+7;
+  return `M${-L/2},${-w/2}H${L/2-hl}V${-hw/2}L${L/2},0L${L/2-hl},${hw/2}V${w/2}H${-L/2}Z`; }
+function gasOpenData(){ return GAS.dataP||=j(GEO.files.gas,30000).then(d=>{ GAS.data=d; GAS.ctr={};   // a country's middle: the mean of its nodes, so LNG and production arrows point inland
+    for(const n of d.nodes){ const c=n.cc[0], s=GAS.ctr[c]||(GAS.ctr[c]={x:0,y:0,n:0}); s.x+=n.x; s.y+=n.y; s.n++; }
+    for(const c of Object.values(GAS.ctr)){ c.x/=c.n; c.y/=c.n; }
+    // routes: Sodir and EMODnet thin; ODRÉ (France) a faint backdrop, as it is far denser than the rest. Not coloured by flow: flows are per point, not per pipe
+    for(const r of d.routes) el('path',{d:r.d,class:'gpipe '+r.source},gPipes);
+    return d; }).catch(e=>{ GAS.dataP=null; throw e; }); }
+// the flow of one node: its points' rows joined on any of its keys (each row once), netted along the node's axis
+function gasFig(n,rep,used){ const P=rep.points, A=rep.alias||{}, ks=[];
+  for(const k of n.pointKeys){ const r=P[k]?k:A[k]; if(r&&P[r]&&!used.has(r)&&!ks.includes(r)) ks.push(r); }
+  if(!ks.length&&!n.idle) return null;
+  const rows=ks.map(k=>P[k]); let v=0; ks.forEach(k=>used.add(k));
+  const ax=n.kind==='border'&&n.ax;
+  for(const p of rows){ const f=Number(p.flowGWhd)||0;   // a row's flow runs from p.from to p.to; else entry is into its country, exit out of it
+    if(ax){ const a=n.ax[0], b=n.ax[1]; v+=f*(p.from?(p.from===a?1:p.to===a?-1:0):p.dir==='entry'?(p.cc===b?1:p.cc===a?-1:0):(p.cc===b?-1:p.cc===a?1:0)); }
+    else v+=f*(p.dir==='entry'?1:-1); }
+  let ux,uy;
+  if(ax){ ux=n.ax[2]; uy=n.ax[3]; }
+  else { const c=GAS.ctr[n.cc[0]], dx=c.x-n.x, dy=c.y-n.y, d=Math.hypot(dx,dy); [ux,uy]=d>40?[dx/d,dy/d]:[0,-1]; }   // inland: towards the middle of the country's points
+  const s=v<0?-1:1;
+  return {n,keys:ks,rows,v:Math.abs(v),ux:ux*s,uy:uy*s,ops:[...new Set(rows.map(p=>p.operator).filter(Boolean))],ax:!!ax,fw:v>=0}; }
+function gasModel(rep){ const D=GAS.data, used=new Set(), figs=[];
+  for(const n of D.nodes){ if(n.kind==='storage') continue; const f=gasFig(n,rep,used); if(f) figs.push(f); }
+  const P=rep.points, A=rep.alias||{}, unl=[], seen=new Set(), listed=new Set(D.unplaced.map(u=>u[0]));
+  for(const u of D.unplaced){ const r=P[u[0]]?u[0]:A[u[0]]; if(r&&P[r]&&!used.has(r)&&!seen.has(r)){ seen.add(r); unl.push([u[1],u[2],u[3],P[r].flowGWhd]); } }
+  for(const [k,p] of Object.entries(P)) if(!used.has(k)&&!seen.has(k)&&!listed.has(k)&&['border','lng','production'].includes(p.type)&&Number(p.flowGWhd)>0.05&&!(k in A)) unl.push([p.name,p.cc,'no position on the map',p.flowGWhd]);
+  return {figs,unl:unl.sort((a,b)=>b[3]-a[3])}; }
+const GKIND={border:'Border point',lng:'LNG send-out',production:'Production entry',transfer:'Hand-over inside a country'};
+function gasTip(f){ const rep=GAS.cur[GAS.view], n=f.n, sched=rep.kind==='scheduled';
+  const dir=f.ax?`${gname(n.ax[f.fw?0:1])} → ${gname(n.ax[f.fw?1:0])}`:(f.fw?'into ':'out of ')+gname(n.cc[0]);
+  const keys=n.pointKeys.length>4?n.pointKeys.slice(0,4).join(', ')+` +${n.pointKeys.length-4}`:n.pointKeys.join(', ');
+  return `<b>${gesc(n.name)}</b><div class="hint">${GKIND[n.kind]||n.kind}${n.idle?' · idle: '+gesc(n.note||''):''}</div>`
+    +row('Flow',f.v<0.05?'none':`<b>${gfmt(f.v)}</b> GWh/d`)+(f.v>=0.05?row('Direction',gesc(dir)):'')+row('Gas day',rep.day)+row(sched?'<b>Scheduled</b>':'Measured',sched?'ENTSOG renomination':'ENTSOG physical flow')
+    +`<div class="hint" style="margin-top:4px">${f.ops.length?'Operator: '+gesc(f.ops.join(', '))+'. ':''}Keys: ${gesc(keys)}. ${sched?'What shippers have booked for today, not meter readings. ':''}${n.note&&!n.idle?gesc(n.note)+'. ':''}</div>`; }
+function drawGas(){ gArrows.innerHTML=''; const M=GAS.M; if(!GAS.on||!M) return; const rep=GAS.cur[GAS.view], sched=rep&&rep.kind==='scheduled', lab=document.getElementById('gLab').checked;
+  for(const f of M.figs.slice().sort((a,b)=>b.v-a.v)){ const n=f.n, ang=Math.atan2(f.uy,f.ux)*180/Math.PI;
+    const g=el('g',{transform:`translate(${n.x} ${n.y}) rotate(${ang}) scale(${1/K})`,class:'garrow'+(n.idle?' idle':sched?' sched':'')},gArrows);
+    el('path',{d:gArrowPath(f.v)},g);
+    g.addEventListener('mousemove',e=>showTip(e,gasTip(f))); g.addEventListener('mouseleave',hideTip); g.addEventListener('click',e=>{ showTip(e,gasTip(f)); gasCountry(gcc(n.cc[0]),true); });
+    if(lab&&!n.idle&&f.v>=(K>=1.2?100:K>=0.7?250:600)){ const t=el('text',{x:n.x,y:n.y-(gW(f.v)/2+9)/K,'font-size':10.5/K,'text-anchor':'middle',class:'glab'},gArrows); t.textContent=gfmt(f.v); } } }
+function gStamp(){ const rep=GAS.cur[GAS.view], e=document.getElementById('gstamp'), sched=GAS.view==='scheduled';
+  const head=sched?'<b class="gtag">SCHEDULED</b> for today: bookings, not meter readings':'<b>Measured</b> (ENTSOG physical flow)';
+  if(!rep) e.innerHTML=GAS.dataErr?`<span class="err">Could not load the gas map (${gesc(GAS.dataErr)}).</span>`:GAS.err?`<span class="err">Could not load gas flows (${gesc(GAS.err)}).</span>`:'Loading gas flows…';
+  else e.innerHTML=`${head} · gas day ${rep.day} · GWh/d`+(GAS.err?` · <span class="err">could not refresh (${gesc(GAS.err)}): showing the last good reply, fetched ${fmtT(new Date(rep.t))} ${tzName(rep.t)}</span>`:''); }
+async function gasFlow(){ const my=++GAS.seq, v=GAS.view, q='api/gas?view='+v+(v==='measured'&&GAS.day?'&day='+GAS.day:'');
+  gStamp();
+  try{ const r=await j(q,60000); if(my!==GAS.seq) return; if(!r||!r.points) throw new Error('empty reply'); GAS.cur[v]=r; GAS.err=''; if(v==='measured'){ const di=document.getElementById('gDay'); if(!GAS.day) di.max=r.day; di.value=r.day; } }
+  catch(e){ if(my!==GAS.seq) return; GAS.err=e.message; console.warn('gas',e); }   // a failed refresh keeps the last good reply and says so
+  gasShow(); }
+function gasShow(){ gStamp(); const rep=GAS.cur[GAS.view]; if(rep&&GAS.data){ GAS.M=gasModel(rep); drawGas(); } gasPanel(); }
+async function gasPrices(){ try{ const r=await j('api/gas-prices',30000); if(!r||!Array.isArray(r.prices)) throw new Error('empty reply'); GAS.prices=r; GAS.pErr=''; } catch(e){ GAS.pErr=e.message; console.warn('gas prices',e); } if(GAS.on) gasPanel(); }
+// the official price mix, each figure under its publisher's name; the server's €/MWh follow the currency and unit switches
+function gasPricePanel(){ const r=GAS.prices; if(!r) return GAS.pErr?`<p class="err">Gas prices unavailable (${gesc(GAS.pErr)}).</p>`:'<p class="hint">Loading…</p>';
+  const by={}; for(const p of r.prices) (by[p.source]||=[]).push(p);
+  const tag={'Trading Hub Europe':'imbalance price','National Gas':'balancing price','Energinet':'balancing price','ACER':'LNG price assessment'};
+  let h='<p class="hint" style="margin:0 0 6px">Free official prices only, each named by its publisher. These are not exchange hub prices (those are licensed and not shown), and they do not measure the same thing: an LNG assessment, a balancing price and an imbalance price differ.</p>';
+  for(const [s,ps] of Object.entries(by)){ h+=`<h3 style="margin:10px 0 2px">${gesc(s)}${tag[s]?` <span class="hint" style="font-weight:400">· ${tag[s]}</span>`:''}</h3><div class="balrows">`;
+    for(const p of ps){ const t=Date.parse(p.time+'T12:00:00Z');
+      h+=`<div class="br"><span>${gesc(p.label)}<div class="sub">${gesc(p.source)} · ${gesc(p.time)}${p.was?' · published as '+gesc(p.was):''}${p.rate?' · '+gesc(p.rate):''}</div></span><span>${price(p.value,'EUR',t)} ${puLab()}</span></div>`; }
+    h+='</div>'; }
+  const fxn=fxNote('EUR',Date.now()); if(fxn) h+=`<p class="hint">${fxn} The server's figures are in €/MWh.</p>`;
+  if(r.notes&&r.notes.length) h+=`<p class="hint">Not available now: ${r.notes.map(gesc).join('; ')}.</p>`;
+  if(GAS.pErr) h+=`<p class="hint"><span class="err">Could not refresh</span> (${gesc(GAS.pErr)}): last good figures, fetched ${fmtT(new Date(r.t))} ${tzName(r.t)}.</p>`;
+  return h; }
+function gasCtyPanel(){ const rep=GAS.cur[GAS.view], c=GAS.cc, M=GAS.M;
+  if(!rep) return '<p class="hint">Waiting for gas flows…</p>';
+  if(!c){ const top=Object.entries(rep.borders||{}).filter(([,v])=>v>=0.05).sort((a,b)=>b[1]-a[1]).slice(0,8);
+    return `<h2 style="margin-top:0">Click a country</h2><p class="hint">Its gas border flows appear here. Largest borders${rep.kind==='scheduled'?' (scheduled)':''}:</p><div class="balrows">${top.map(([k,v])=>{ const [a,b]=k.split('>'); return `<div class="br"><span>${gname(a)} → ${gname(b)}</span><span>${gfmt(v)} GWh/d</span></div>`; }).join('')}</div>`; }
+  const inn=[], out=[]; for(const [k,v] of Object.entries(rep.borders||{})){ if(v<0.05) continue; const [a,b]=k.split('>'); if(b===c) inn.push([a,v]); else if(a===c) out.push([b,v]); }
+  inn.sort((x,y)=>y[1]-x[1]); out.sort((x,y)=>y[1]-x[1]);
+  const sum=l=>l.reduce((s,x)=>s+x[1],0), sec=(l,w)=>l.length?l.map(([k,v])=>`<div class="br"><span>${w} ${gname(k)}</span><span>${gfmt(v)} GWh/d</span></div>`).join(''):'<div class="br"><span class="hint">no figure</span><span></span></div>';
+  const nodes=M?M.figs.filter(f=>f.n.cc[0]===c):[], tot=k=>nodes.filter(f=>f.n.kind===k).reduce((s,f)=>s+(f.fw?f.v:-f.v),0), lng=tot('lng'), prod=tot('production');
+  return `<h2 style="margin-top:0">${gname(c)}: gas</h2><p class="hint" style="margin-top:-6px">${rep.kind==='scheduled'?'<b>Scheduled</b> for':'Measured on'} gas day ${rep.day}. One figure per border, from ENTSOG, each flow counted once.</p>
+    <div class="tiles">${tileHtml('Gas in',gfmt(sum(inn)),'GWh/d across borders')+tileHtml('Gas out',gfmt(sum(out)),'GWh/d across borders')+tileHtml('LNG send-out',lng?gfmt(lng):'–','GWh/d, terminals on the map')+tileHtml('Production',prod?gfmt(prod):'–','GWh/d, entries on the map')}</div>
+    <h3>In</h3><div class="balrows">${sec(inn,'from')}</div><h3>Out</h3><div class="balrows">${sec(out,'to')}</div>`; }
+function gasPanel(){ if(!GAS.on) return; const set=(id,h)=>{ document.getElementById(id).innerHTML=h; };
+  set('gcty',gasCtyPanel()); set('gprices',gasPricePanel());
+  const u=GAS.M?GAS.M.unl:[];
+  set('gunpl',u.length?`<details><summary>${u.length} point${u.length>1?'s':''} with data not drawn</summary><p class="hint">These have figures but no position on the map. Their flows still count in the border totals.</p><table>${u.map(x=>`<tr><td>${gesc(x[0])}<div class="hint">${gesc(x[1]||'')} · ${gesc(x[2])}</div></td><td class="num">${gfmt(Number(x[3]))} GWh/d</td></tr>`).join('')}</table></details>`:''); }
+function gasCountry(c,keep){ if(!GAS.on) return; GAS.cc=GAS.cc===c&&!keep?null:c;   // a second click on the same country clears it
+  for(const [z,p] of Object.entries(zonePaths)) p.classList.toggle('gsel',!!GAS.cc&&gcc(ctyOf(z))===GAS.cc);
+  document.querySelectorAll('#map [data-cc]').forEach(p=>p.classList.toggle('gsel',!!GAS.cc&&p.dataset.cc===GAS.cc)); gasPanel();
+  if(innerWidth<900&&GAS.cc) setTimeout(()=>document.getElementById('gasaside').scrollIntoView({behavior:'auto',block:'start'}),50); }
+{ const lands=[...gLand.children]; GEO.land.forEach((l,i)=>{ const p=lands[i]; p.dataset.cc=l.id==='GB'?'UK':l.id; p.addEventListener('click',()=>gasCountry(p.dataset.cc)); p.addEventListener('mousemove',e=>{ if(GAS.on) showTip(e,`<b>${gname(p.dataset.cc)}</b><div class="hint">Click for its gas border flows</div>`); }); p.addEventListener('mouseleave',hideTip); }); }
+function setGasView(v){ GAS.view=v; document.querySelectorAll('.gasview button').forEach(b=>{ b.classList.toggle('on',b.dataset.gv===v); b.setAttribute('aria-pressed',b.dataset.gv===v); }); document.getElementById('gDay').disabled=v==='scheduled'; document.getElementById('gLatest').disabled=v==='scheduled'; hideTip(); gasFlow(); }
+function setGas(on){ if(on===GAS.on) return; if(on&&LS.view==='land') setView('flows');
+  GAS.on=on; document.body.classList.toggle('gas',on); document.querySelectorAll('.gasctl button').forEach(b=>{ b.classList.toggle('on',(b.dataset.g==='gas')===on); b.setAttribute('aria-pressed',(b.dataset.g==='gas')===on); }); hideTip();
+  const h1=document.querySelector('h1'); h1.dataset.p||=h1.textContent; h1.textContent=on?"Europe's gas – where it enters, where it flows":h1.dataset.p;
+  { const sb=document.getElementById('sub'); sb.dataset.p||=sb.textContent; sb.textContent=on?'Daily, from ENTSOG, the TSOs and national regulators: yesterday measured, or today as scheduled':sb.dataset.p; }
+  document.title=on?'Europe Gas Flow – daily indicative map':'Europe Power Flow – live indicative map';
+  svg.setAttribute('aria-label',on?'Map of Europe showing daily gas flows at metered border, LNG and production points':'Map of Europe showing estimated power flows between regions');
+  try{ history.replaceState(null,'',on?'#gas':(selected&&SLUG[selected]?'#'+SLUG[selected]:location.pathname+location.search)); }catch(e){}
+  clearInterval(GAS.timer);
+  if(!on){ gArrows.innerHTML=''; return; }
+  if(!GAS.seen){ GAS.seen=true; VIEW.w=Math.max(3100,3100*BASE.w/BASE.h); VIEW.h=VIEW.w*BASE.h/BASE.w; VIEW.x=400-VIEW.w/2; VIEW.y=230-VIEW.h/2; applyView(); }   // the whole of gas.json: x -960 to 2070, y -1290 to 1730
+  gStamp(); gasPanel(); gasFlow(); gasPrices();
+  gasOpenData().then(()=>{ GAS.dataErr=''; gasShow(); }).catch(e=>{ GAS.dataErr=e.message; gStamp(); });
+  GAS.timer=setInterval(()=>{ if(!document.hidden){ gasFlow(); gasPrices(); } },10*60000); }
+document.querySelectorAll('.gasctl button').forEach(b=>b.onclick=()=>{ const on=b.dataset.g==='gas', was=GAS.on; setGas(on); if(on&&was&&(GAS.dataErr||GAS.err)){ gasOpenData().then(()=>{ GAS.dataErr=''; gasShow(); }).catch(()=>{}); gasFlow(); gasPrices(); } });
+document.querySelectorAll('.gasview button').forEach(b=>b.onclick=()=>setGasView(b.dataset.gv));
+document.getElementById('gDay').onchange=e=>{ GAS.day=e.target.value; setGasView('measured'); };
+document.getElementById('gLab').onchange=()=>drawGas();
+document.getElementById('gLatest').onclick=()=>{ GAS.day=''; setGasView('measured'); };
+document.getElementById('lgGasArrows').innerHTML=[30,300,1500].map(v=>`<span><svg width="44" height="22" viewBox="-22 -11 44 22"><path d="${gArrowPath(v)}"/></svg>${v>=1000?v.toLocaleString('en-GB'):v}</span>`).join('');
+const gasRefresh=()=>{ if(!GAS.on) return; gasPanel(); drawGas(); };
 const fromHash=Object.keys(SLUG).find(k=>SLUG[k]===location.hash.slice(1));
 select(fromHash||'_C',!fromHash); updateLegendMoney(); if(location.hash==='#landscape3d'){ LS.dim='3d'; setView('land'); } else if(location.hash==='#windfarms'){ LS.dim='wind'; setView('land'); } else if(location.hash==='#landscape') setView('land');
+if(location.hash==='#gas') setGas(true);
 run(); setInterval(()=>{ if(offset===0&&!document.hidden) run(); },5*60000);
 // a hidden tab fetches nothing; on return, catch up if a refresh is due
 document.addEventListener('visibilitychange',()=>{ if(!document.hidden&&offset===0&&Date.now()-ranAt>=5*60000) run(); });

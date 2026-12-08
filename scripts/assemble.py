@@ -71,6 +71,12 @@ ab = R/'data/about.json'
 if ab.exists():
     a = json.loads(ab.read_text(encoding='utf-8'))
     geo['about'], geo['files']['about'] = list(a), ship('about', a)
+# the Gas view's map (data/gas.json): fetched when Gas is first opened. Only what the page draws; the build notes and the VIP table stay in the repo
+gas = R/'data/gas.json'
+if gas.exists():
+    g = json.loads(gas.read_text(encoding='utf-8'))
+    geo['files']['gas'] = ship('gas', {'nodes': [{k: v for k, v in n.items() if k != 'source'} for n in g['nodes']],
+        'routes': [{k: r[k] for k in ('id', 'name', 'd', 'source')} for r in g['routes']], 'unplaced': g['unplaced']})
 p = p.replace('<script>/*GEO*/</script>', '<script>const GEO=' + json.dumps(geo, ensure_ascii=False, separators=(',', ':')) + ';</script>')
 p = p.replace('<script>/*CFD*/</script>', '<script>const CFD=' + (R/'data/cfd.json').read_text(encoding='utf-8') + ';</script>')
 p = p.replace('<script>/*MODEL*/</script>', '<script>' + (R/'src/ireland.js').read_text(encoding='utf-8') + '</script>' + chr(10) + '<script>' + (R/'src/france.js').read_text(encoding='utf-8') + '</script>' + chr(10) + '<script>' + (R/'src/countries.js').read_text(encoding='utf-8') + '</script>' + chr(10) + '<script>' + (R/'src/model.js').read_text(encoding='utf-8') + '</script>')
