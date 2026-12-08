@@ -32,6 +32,9 @@ Several countries need an ENTSO-E Transparency Platform token. On the server, pu
 (owned by root, mode 600) before running `setup.sh`, which hands it to the service as a systemd credential. Locally, put
 it in `entsoe.key` at the repository root (git-ignored) or set `ENTSOE_TOKEN`. It is never in the bundle.
 
+Gas storage and LNG terminals need a free GIE API key (register at https://agsi.gie.eu/account). On the server put it in
+`/etc/power-flow/gie.key` (root only) and re-run `deploy/setup.sh`; locally use `gie.key` (git-ignored) or `GIE_KEY`.
+
 ## Europe (branch `europe`)
 
 29 countries (78 zones) are on the same map, each from its grid operator, market operator or ENTSO-E only (no
@@ -181,4 +184,5 @@ The code (everything in this repository apart from the data noted below) is rele
 - Irish region boundaries: © EuroGeographics, via Eurostat GISCO (check its terms before commercial use).
 - Region borders inside single-zone countries (NUTS 2024 level 2): © EuroGeographics, via Eurostat GISCO.
 - Gas flows (`server/gas.mjs`, `/api/gas`): ENTSOG Transparency Platform, Physical Flow (yesterday, measured) and Renomination (today, scheduled), per metered point and per border, in GWh/d; "ENTSOG TP [date] https://transparency.entsog.eu/". Read slowly and cached server-side.
+- Gas storage and LNG terminals (`server/gie.mjs`, `/api/gas-storage`): GIE AGSI+ and ALSI, per site at the operator's reported position, for the gas day before; GIE must be credited. `node test/gie.mjs` checks it offline.
 - Gas prices (`/api/gas-prices`), official ones only, never exchange hub prices: ACER LNG price assessment; National Gas SAP/SMP (Britain, converted at the ECB rate); Energinet balancing prices (CC BY 4.0, at Energinet's own rate); Trading Hub Europe imbalance prices (Germany).

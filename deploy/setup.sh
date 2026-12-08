@@ -66,6 +66,10 @@ done
 KEY=/etc/power-flow/entsoe.key
 CRED=
 [ -s "$KEY" ] && CRED="LoadCredential=entsoe:$KEY"
+# The GIE key (AGSI+ storage and ALSI LNG, server/gie.mjs), the same way: credential "gie"
+GIE_KEY=/etc/power-flow/gie.key
+[ -s "$GIE_KEY" ] && CRED="$CRED
+LoadCredential=gie:$GIE_KEY"
 
 cat > "$UNIT" <<EOF
 [Unit]

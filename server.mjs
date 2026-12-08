@@ -289,6 +289,7 @@ const feeds = new Map(Object.entries({
   gas: async () => (await gasModule()).respond(null, 'measured'),
   'gas-scheduled': async () => (await gasModule()).respond(null, 'scheduled'),
   'gas-prices': async () => (await gasModule()).prices(),
+  'gas-storage': async () => (await country('gie')).respond(),   // server/gie.mjs: storage and LNG sites, GIE AGSI+ / ALSI
   ...Object.fromEntries(COUNTRIES.map(cc => [cc, async () => (await country(cc)).respond(null)])),
 }).map(([name, build]) => {
   const feed = { name, build, keep: name === 'fx' ? KEEP_FX : KEEP, file: path.join(STATE, name + '.json'), body: null, at: 0, tried: 0, busy: null };
@@ -352,6 +353,11 @@ http.createServer(async (req, res) => {
           : JSON.stringify(name === 'fr' ? await franceResponse(t) : await (await country(name)).respond(t));
         return json(body, name === 'fx' || (t !== null && t < Date.now() - KEEP));
       } catch (e) { const code = e.code === 502 ? 502 : 500; return send(code, JSON.stringify({ error: e.message }), 'application/json'); }
+    }
+    // /api/gas-storage: the latest gas day's storage and LNG sites (server/gie.mjs)
+    if (url.pathname === '/api/gas-storage') {
+      try { return json(await lastGood(feeds.get('gas-storage')), false); }
+      catch (e) { return send(e.code === 502 ? 502 : 500, JSON.stringify({ error: e.message }), 'application/json'); }
     }
     // /api/gas?view=measured|scheduled&day=YYYY-MM-DD (no day: the latest) and /api/gas-prices
     if (url.pathname === '/api/gas' || url.pathname === '/api/gas-prices') {
