@@ -156,6 +156,33 @@ const round = () => {
   lone = new Set(all.filter(([, p], i) => looseCount.get(i) === 2 && !joined.has(i) && lineKm(p) < 0.5).map(([, p]) => p));
   return bridges.transmission.length + bridges.other.length; };
 for (let r = 0; r < 4 && round() > 0; r++);
+// Last, networks: pieces that touch (or were joined) form one network. Each separate network of 2 km or more is linked
+// to its nearest neighbour network, shortest links first (a minimum spanning tree), from a loose pipe end to the nearest
+// point of the other network, up to 40 km, never across the sea, France or another pipe. This is what makes a
+// fragmented country (Ireland) read as one network; those links are the least certain lines on the map.
+{ lines.transmission = chains(lines.transmission); lines.other = chains(lines.other);
+  const all = [...lines.transmission.map(p => ['transmission', p]), ...lines.other.map(p => ['other', p])];
+  const par = all.map((_, i) => i), find = i => par[i] === i ? i : (par[i] = find(par[i])), uni = (a, b) => { a = find(a); b = find(b); if (a !== b) par[a] = b; return a !== b; };
+  const vtx = gridFor(1, all.flatMap(([, p], i) => p.map((q, j) => [q, [i, j]])));
+  all.forEach(([, p], i) => { for (const e of [p[0], p.at(-1)]) for (const [k, j] of around(vtx, 1, e, 0.01)) if (k !== i && Math.hypot(all[k][1][j][0] - e[0], all[k][1][j][1] - e[1]) < 0.01) uni(i, k); });
+  const size = new Map(); all.forEach(([, p], i) => size.set(find(i), (size.get(find(i)) || 0) + lineKm(p)));
+  const segs = new Map(); all.forEach(([, p]) => { for (let j = 1; j < p.length; j++) { const a = p[j - 1], b = p[j];
+    for (let x = Math.floor(Math.min(a[0], b[0]) / 2); x <= Math.floor(Math.max(a[0], b[0]) / 2); x++) for (let y = Math.floor(Math.min(a[1], b[1]) / 2); y <= Math.floor(Math.max(a[1], b[1]) / 2); y++) { const k = x + ',' + y; (segs.get(k) || segs.set(k, []).get(k)).push([a, b]); } } });
+  const o = (p, q, r) => (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]);
+  const cuts = (a, b) => { const d = Math.hypot(b[0] - a[0], b[1] - a[1]); if (d < 0.5) return false; const u = [(b[0] - a[0]) / d, (b[1] - a[1]) / d], A = [a[0] + u[0] * 0.2, a[1] + u[1] * 0.2], B = [b[0] - u[0] * 0.2, b[1] - u[1] * 0.2], seen = new Set();
+    for (let t = 0; t <= d; t += 1) { const k = Math.floor((a[0] + u[0] * t) / 2) + ',' + Math.floor((a[1] + u[1] * t) / 2); if (seen.has(k)) continue; seen.add(k);
+      for (const [c, e] of segs.get(k) || []) if (o(A, B, c) * o(A, B, e) < 0 && o(c, e, A) * o(c, e, B) < 0) return true; } return false; };
+  const vtx5 = gridFor(5, all.flatMap(([, p], i) => p.map((q, j) => [q, [i, j]]))), cand = [];
+  all.forEach(([, p], i) => { if (size.get(find(i)) < 2) return;
+    for (const e of [p[0], p.at(-1)]) { if (around(vtx, 1, e, 0.01).some(([k, j]) => k !== i && Math.hypot(all[k][1][j][0] - e[0], all[k][1][j][1] - e[1]) < 0.01)) continue;
+      const best = new Map();   // nearest point in each other network
+      for (const [k, j] of around(vtx5, 5, e, 40)) { const r = find(k); if (r === find(i) || size.get(r) < 2) continue; const q = all[k][1][j], d = Math.hypot(q[0] - e[0], q[1] - e[1]);
+        if (d <= 40 && (!best.has(r) || d < best.get(r)[0])) best.set(r, [d, k, q]); }
+      for (const [d, k, q] of best.values()) cand.push([d, i, k, e, q]); } });
+  cand.sort((x, y) => x[0] - y[0]); let nL = 0;
+  for (const [d, i, k, e, q] of cand) { if (find(i) === find(k) || !okJoin(e, q) || cuts(e, q)) continue; uni(i, k);
+    const cls = all[i][0] === 'transmission' || all[k][0] === 'transmission' ? 'transmission' : 'other'; lines[cls].push([e, q]); bN++; bKm += d; nL++; }
+  stats.links = nL; }
 lines.transmission = chains(lines.transmission); lines.other = chains(lines.other);
 stats.chains = `${nWays} ways merged into ${lines.transmission.length + lines.other.length} chains`;
 stats.bridges = bN; stats.bridgeKm = Math.round(bKm);
@@ -169,7 +196,7 @@ const out = {
   compressors: comp.map(c => ({ x: r1(c.x), y: r1(c.y), name: c.name, operator: c.operator, osm: c.osm })),
 };
 writeFileSync(new URL('data/gas-osm.json', root), JSON.stringify(out));
-console.log(stats.chains);
+console.log(stats.chains); console.log(`${stats.links} network links`);
 console.log(`bridged ${stats.bridges} gaps, ${stats.bridgeKm} km in all`);
 console.log(`transmission ${Math.round(stats.transmission)} km in ${lines.transmission.length} ways, other ${Math.round(stats.other)} km in ${lines.other.length}, ${comp.length} compressor stations`);
 console.log('left out:', stats.dropped);
