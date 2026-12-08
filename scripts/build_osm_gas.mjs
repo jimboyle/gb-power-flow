@@ -214,15 +214,43 @@ stats.chains = `${nWays} ways merged into ${lines.transmission.length + lines.ot
 stats.bridges = bN; stats.bridgeKm = Math.round(bKm);
 // lone fragments under 0.5 km, joined to nothing, are dropped
 for (const c of ['transmission', 'other']) lines[c] = lines[c].filter(p => !lone.has(p));
+// Italy's gaps. OpenStreetMap maps little of Snam's network south of the Po valley (about 2,500 km in all of central and
+// southern Italy, almost none in Tuscany, Umbria or Lazio, against some 33,000 km in service). SciGRID_gas IGGIELGN (DLR,
+// Zenodo record 4767098, CC BY 4.0) has the whole transmission network, as straight runs between stations. Its Italian
+// segments are walked in 2 km steps, and only the stretches more than 8 km from any line already drawn are kept, each run
+// carried one step further at both ends so it meets the line it continues.
+const SG_URL = 'https://zenodo.org/records/4767098';
+let approx = [], approxKm = 0;
+{
+  const sg = JSON.parse(readFileSync(new URL('inputs/gas/scigrid/IGGIELGN_PipeSegments.geojson', root), 'utf8'));
+  const CELL = 8, NEAR = 8, have = new Map(), key = (x, y) => `${Math.floor(x / CELL)},${Math.floor(y / CELL)}`;
+  const addPt = p => { const k = key(p[0], p[1]); if (!have.has(k)) have.set(k, []); have.get(k).push(p); };
+  for (const c of ['transmission', 'other']) for (const l of lines[c]) for (let i = 0; i < l.length; i++) {
+    addPt(l[i]); if (i) { const a = l[i - 1], b = l[i], n = Math.floor(Math.hypot(b[0] - a[0], b[1] - a[1]) / 2); for (let j = 1; j < n; j++) addPt([a[0] + (b[0] - a[0]) * j / n, a[1] + (b[1] - a[1]) * j / n]); } }
+  const near = p => { const cx = Math.floor(p[0] / CELL), cy = Math.floor(p[1] / CELL);
+    for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) for (const q of have.get(`${cx + dx},${cy + dy}`) || []) if (Math.hypot(q[0] - p[0], q[1] - p[1]) < NEAR) return true; return false; };
+  for (const f of sg.features) {
+    if (!(f.properties.country_code || []).includes('IT') || f.geometry.type !== 'LineString') continue;
+    const pts = f.geometry.coordinates.map(([lon, lat]) => ll(lat, lon)), s = [];
+    for (let i = 1; i < pts.length; i++) { const a = pts[i - 1], b = pts[i], n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 2));
+      for (let j = i === 1 ? 0 : 1; j <= n; j++) s.push([a[0] + (b[0] - a[0]) * j / n, a[1] + (b[1] - a[1]) * j / n]); }
+    const free = s.map(p => !near(p) && onLand(p));
+    for (let i = 0; i < s.length;) { if (!free[i]) { i++; continue; } let j = i; while (j + 1 < s.length && free[j + 1]) j++;
+      const run = s.slice(Math.max(0, i - 1), Math.min(s.length, j + 2)), km = lineKm(run);
+      if (km >= 6) { approx.push(run); approxKm += km; } i = j + 1; }
+  }
+}
 // one path per class; simplified to 0.6 km (transmission) and 1.5 km (other)
 const path = (ls, tol) => ls.map(p => lineD(simplify(p, tol))).join('');
 const out = {
   source: { name: 'OpenStreetMap', url: 'https://www.openstreetmap.org/copyright', licence: 'ODbL 1.0', credit: '© OpenStreetMap contributors', via: 'Geofabrik ' + raw.source, date: String(raw.date).slice(0, 10) },
   transmission: path(lines.transmission, 0.6), other: path(lines.other, 1.5),
+  approx: path(approx, 0.6), approxSource: { name: 'SciGRID_gas IGGIELGN', publisher: 'DLR Institute of Networked Energy Systems', url: SG_URL, licence: 'CC BY 4.0', where: 'Italy, where OpenStreetMap has no line within 8 km' },
   compressors: comp.map(c => ({ x: r1(c.x), y: r1(c.y), name: c.name, operator: c.operator, osm: c.osm })),
 };
 writeFileSync(new URL('data/gas-osm.json', root), JSON.stringify(out));
 console.log(stats.chains); console.log(`${stats.links} network links, ${stats.deadEnds} dead ends joined`);
+console.log(`Italy gap fill from SciGRID_gas: ${approx.length} runs, ${Math.round(approxKm)} km`);
 console.log(`bridged ${stats.bridges} gaps, ${stats.bridgeKm} km in all`);
 console.log(`transmission ${Math.round(stats.transmission)} km in ${lines.transmission.length} ways, other ${Math.round(stats.other)} km in ${lines.other.length}, ${comp.length} compressor stations`);
 console.log('left out:', stats.dropped);

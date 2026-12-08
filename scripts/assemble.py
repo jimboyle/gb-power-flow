@@ -82,6 +82,7 @@ osm = R/'data/gas-osm.json'
 if osm.exists():
     o = json.loads(osm.read_text(encoding='utf-8'))
     geo['files']['gasOsm'] = ship('gasosm', {'transmission': relative(o['transmission'])[0] if o['transmission'] else '', 'other': relative(o['other'])[0] if o['other'] else '',
+        'approx': relative(o['approx'])[0] if o.get('approx') else '', 'approxSource': o.get('approxSource'),
         'compressors': [[c['x'], c['y'], c['name'] or '', c['operator'] or ''] for c in o['compressors']], 'source': o['source']})
 p = p.replace('<script>/*GEO*/</script>', '<script>const GEO=' + json.dumps(geo, ensure_ascii=False, separators=(',', ':')) + ';</script>')
 p = p.replace('<script>/*CFD*/</script>', '<script>const CFD=' + (R/'data/cfd.json').read_text(encoding='utf-8') + ';</script>')
