@@ -182,13 +182,13 @@ async function buildRoutes() {
   }
 
   // ODRÉ: the whole French transmission network. The files carry no name, diameter or pressure, so trunk lines cannot be
-  // told from laterals: everything is kept as one faint path per operator. Joined pieces under 2 km are dropped.
+  // told from laterals: everything is kept as one faint path per operator. Joined pieces under 2 km are dropped; paths are simplified to 2 km.
   for (const [id, name, file, ds] of [['fr-natran', 'NaTran network (France)', 'odre_grtgaz.geojson', 'trace-du-reseau-grt-250'], ['fr-terega', 'Teréga network (France)', 'odre_terega.geojson', 'terega-trace-du-reseau']]) {
     const g = await input(file, `https://odre.opendatasoft.com/api/explore/v2.1/catalog/datasets/${ds}/exports/geojson`);
     let d = '', km = 0;
     for (const l of joinLines(g.features.flatMap(f => lines(f.geometry)).filter(l => l.length > 1))) {
       const pts = l.map(proj), len = lineKm(pts); noteEnds('odre', name, pts);
-      if (len < 2) continue; km += len; d += lineD(simplify(pts, TOL));
+      if (len < 2) continue; km += len; d += lineD(simplify(pts, 2));   // 2 km: the faint backdrop needs no more, and it saves 30 KB
     }
     routes.push({ id, name, d, nodes: [], source: 'odre' }); count('odre', km);
   }
