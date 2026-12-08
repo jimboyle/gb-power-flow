@@ -67,14 +67,50 @@ for (const el of raw.ways) {
   }
 }
 
-// one path per class; simplified to 0.6 km (transmission) and 1.5 km (other), pieces under 0.5 km dropped
-const path = (ls, tol) => ls.filter(p => lineKm(p) >= 0.5).map(p => lineD(simplify(p, tol))).join('');
+// Bridging. OpenStreetMap often maps a pipeline in pieces that stop short of each other (Ireland: 610 pieces, 347 under
+// 500 m, and 191 piece ends 50 m to 2 km from the next piece), so the drawn network looks broken where the pipe is not.
+// Each piece end is joined to the nearest end of another piece within 2 km, if the join carries on roughly the way the
+// piece was heading (within 50 degrees), so two parallel pipes are not cross-linked; and to the nearest point of any
+// other piece within 0.3 km (a pipe meeting another mid-way). Longer gaps stay open: those pipes are not mapped.
+// Each bridge is drawn in its piece's class. The page says small gaps were bridged.
+const BR_END = 2, BR_MID = 0.3, BR_COS = Math.cos(50 * Math.PI / 180);
+const all = [...lines.transmission.map(p => ['transmission', p]), ...lines.other.map(p => ['other', p])];
+const cell = 2, grid = new Map(), key = (x, y) => Math.floor(x / cell) + ',' + Math.floor(y / cell);
+all.forEach(([, p], i) => p.forEach((q, j) => { const k = key(q[0], q[1]); (grid.get(k) || grid.set(k, []).get(k)).push([i, j]); }));
+const near = (q, i) => { const out = [], cx = Math.floor(q[0] / cell), cy = Math.floor(q[1] / cell);
+  for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) for (const h of grid.get((cx + dx) + ',' + (cy + dy)) || []) if (h[0] !== i) out.push(h);
+  return out; };
+const bridges = { transmission: [], other: [] }, seen = new Set(), linked = new Set(); let bKm = 0;
+all.forEach(([cls, p], i) => {
+  if (p.length < 2) return;
+  for (const [e, prev] of [[p[0], p[1]], [p.at(-1), p.at(-2)]]) {
+    let dl = Math.hypot(e[0] - prev[0], e[1] - prev[1]) || 1; const hx = (e[0] - prev[0]) / dl, hy = (e[1] - prev[1]) / dl;
+    let best = null, bd = Infinity, touch = false;
+    for (const [k, j] of near(e, i)) {
+      const o = all[k][1], q = o[j], d = Math.hypot(q[0] - e[0], q[1] - e[1]);
+      if (d < 0.01) { touch = true; linked.add(i).add(k); break; }   // already joined
+      const isEnd = j === 0 || j === o.length - 1;
+      if (isEnd ? d > BR_END || ((q[0] - e[0]) * hx + (q[1] - e[1]) * hy) / d < BR_COS : d > BR_MID) continue;
+      if (d < bd) { bd = d; best = [k, q]; }
+    }
+    if (touch || !best) continue;
+    const id = [Math.min(i, best[0]), Math.max(i, best[0])].join('-'); if (seen.has(id)) continue; seen.add(id);
+    bridges[cls].push([e, best[1]]); bKm += bd; linked.add(i).add(best[0]);
+  }
+});
+stats.bridges = bridges.transmission.length + bridges.other.length; stats.bridgeKm = Math.round(bKm);
+// short pieces are kept when they join or are bridged to another (they carry the network); lone ones under 0.5 km are dropped
+const keep = new Set(all.filter(([, p], i) => linked.has(i) || lineKm(p) >= 0.5).map(([, p]) => p));
+for (const c of ['transmission', 'other']) lines[c] = lines[c].filter(p => keep.has(p)).concat(bridges[c]);
+// one path per class; simplified to 0.6 km (transmission) and 1.5 km (other)
+const path = (ls, tol) => ls.map(p => lineD(simplify(p, tol))).join('');
 const out = {
   source: { name: 'OpenStreetMap', url: 'https://www.openstreetmap.org/copyright', licence: 'ODbL 1.0', credit: '© OpenStreetMap contributors', via: 'Geofabrik ' + raw.source, date: String(raw.date).slice(0, 10) },
   transmission: path(lines.transmission, 0.6), other: path(lines.other, 1.5),
   compressors: comp.map(c => ({ x: r1(c.x), y: r1(c.y), name: c.name, operator: c.operator, osm: c.osm })),
 };
 writeFileSync(new URL('data/gas-osm.json', root), JSON.stringify(out));
+console.log(`bridged ${stats.bridges} gaps, ${stats.bridgeKm} km in all`);
 console.log(`transmission ${Math.round(stats.transmission)} km in ${lines.transmission.length} ways, other ${Math.round(stats.other)} km in ${lines.other.length}, ${comp.length} compressor stations`);
 console.log('left out:', stats.dropped);
 console.log(`data/gas-osm.json: ${Math.round(JSON.stringify(out).length / 1024)} KB`);
