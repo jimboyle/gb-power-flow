@@ -11,7 +11,8 @@
 // What is kept:
 //   transmission  man_made=pipeline carrying gas with usage=transmission, or with no usage but run by a transmission
 //                 operator (TSO, below): the high-pressure network
-//   other         gas lines with no usage and another or no operator; drawn faint. Distribution, facility and
+//                 Lines with no usage and no operator count too, unless tagged low pressure or under 200 mm.
+//   other         gas lines with no usage and another operator, or small untagged ones; drawn faint. Distribution, facility and
 //                 gathering lines are left out.
 //   compressors   compressor stations (pipeline=substation + substation=compression, or man_made=compressor_station)
 // Left out: France, where ODRÉ's official NaTran and Teréga networks are drawn instead (data/gas.json), and lines under
@@ -28,7 +29,12 @@ const TSO = new RegExp(['Open ?Grid ?Europe', 'OGE', 'Gasunie', 'Fluxys', 'Thyss
   'GNI', 'Snam', 'Enagas', 'Enagás', 'REN Gasodutos', 'Gaz-System', 'GAZ-SYSTEM', 'NET4GAS', 'eustream', 'Eustream', 'FGSZ', 'Transgaz', 'Bulgartransgaz',
   'DESFA', 'Plinacro', 'Plinovodi', 'Swissgas', 'Transitgas', 'FluxSwiss', 'Gasgrid', 'Elering', 'Conexus', 'Amber Grid', 'Energinet', 'Swedegas', 'Nordion',
   'Gas Transmission System Operator', 'GTSOU', 'Srbijagas', 'Transbalkan', 'TAP', 'Trans Adriatic', 'BOTAŞ', 'BOTAS', 'Gassco', 'Gasum', 'Creos', 'Interconnector',
-  'BBL', 'Moldovatransgaz', 'Vestmoldtransgaz', 'Teréga'].join('|'), 'i');
+  'BBL', 'Moldovatransgaz', 'Vestmoldtransgaz', 'Teréga', 'Gas ?system', 'Булгартрансгаз', 'ICGB', 'TANAP', 'Nord Stream',
+  '^Gazprom$', '^Газпром$', 'трансгаз', 'Белтрансгаз', 'Infrastrutture Trasporto Gas', 'Gasdotti Italia', 'Adriatica LNG'].join('|'), 'i');
+// Much of the east and Italy is mapped with no usage and no operator at all (Poland 2,200 km, Italy 3,000, Ukraine 3,000).
+// Those are drawn as transmission unless the tags say they are small: low pressure or a diameter under 200 mm.
+const small = t => /^low$/i.test(t.pressure || '') || (+t.diameter > 0 && +t.diameter < 200);
+const bare = t => !t.usage && !t.operator && !small(t);
 const SEA = /underwater|submarine|offshore/i;
 
 const geo = JSON.parse(readFileSync(new URL('data/geo.json', root), 'utf8'));
@@ -62,7 +68,7 @@ for (const el of raw.ways) {
     const mid = pts[Math.floor(pts.length / 2)];
     if (inside(mid, france)) { drop('France (ODRÉ)'); continue; }
     if (!onLand(mid) && !onLand(pts[0]) && !onLand(pts.at(-1))) { drop('at sea'); continue; }
-    const cls = t.usage === 'transmission' || TSO.test(t.operator || '') ? 'transmission' : 'other';
+    const cls = t.usage === 'transmission' || TSO.test(t.operator || '') || bare(t) ? 'transmission' : 'other';
     lines[cls].push(pts); stats[cls] += lineKm(pts);
   }
 }
