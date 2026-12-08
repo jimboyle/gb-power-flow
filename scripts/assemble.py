@@ -77,6 +77,12 @@ if gas.exists():
     g = json.loads(gas.read_text(encoding='utf-8'))
     geo['files']['gas'] = ship('gas', {'nodes': [{k: v for k, v in n.items() if k != 'source'} for n in g['nodes']],
         'routes': [{k: r[k] for k in ('id', 'name', 'd', 'source')} for r in g['routes']], 'unplaced': g['unplaced']})
+# OpenStreetMap's gas network on land (data/gas-osm.json, ODbL, built by scripts/build_osm_gas.mjs): fetched with the gas map
+osm = R/'data/gas-osm.json'
+if osm.exists():
+    o = json.loads(osm.read_text(encoding='utf-8'))
+    geo['files']['gasOsm'] = ship('gasosm', {'transmission': relative(o['transmission'])[0] if o['transmission'] else '', 'other': relative(o['other'])[0] if o['other'] else '',
+        'compressors': [[c['x'], c['y'], c['name'] or '', c['operator'] or ''] for c in o['compressors']], 'source': o['source']})
 p = p.replace('<script>/*GEO*/</script>', '<script>const GEO=' + json.dumps(geo, ensure_ascii=False, separators=(',', ':')) + ';</script>')
 p = p.replace('<script>/*CFD*/</script>', '<script>const CFD=' + (R/'data/cfd.json').read_text(encoding='utf-8') + ';</script>')
 p = p.replace('<script>/*MODEL*/</script>', '<script>' + (R/'src/ireland.js').read_text(encoding='utf-8') + '</script>' + chr(10) + '<script>' + (R/'src/france.js').read_text(encoding='utf-8') + '</script>' + chr(10) + '<script>' + (R/'src/countries.js').read_text(encoding='utf-8') + '</script>' + chr(10) + '<script>' + (R/'src/model.js').read_text(encoding='utf-8') + '</script>')
