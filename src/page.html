@@ -153,8 +153,10 @@ h3{font-size:12.5px;margin:12px 0 4px;color:var(--text-secondary);font-weight:60
 .tctl{display:inline-flex;gap:6px;align-items:center}
 .tctl button{min-width:34px}
 .ctytabs{display:flex;flex-wrap:wrap;gap:4px 0;margin:0 0 12px}.ctytabs button{border-radius:0;padding:4px 12px;font-size:13px}.ctytabs button:first-child{border-radius:6px 0 0 6px}.ctytabs button:last-child{border-radius:0 6px 6px 0}.ctytabs button+button{border-left:none}.ctytabs button.on{background:var(--text-primary);color:var(--surface-1);border-color:var(--text-primary)}
-.unitctl{display:inline-flex;margin-left:8px}.unitctl button{border-radius:0;min-width:0;padding-left:8px;padding-right:8px}.unitctl button:first-child{border-radius:6px 0 0 6px}.unitctl button:last-child{border-radius:0 6px 6px 0;border-left:none}.unitctl button.on{background:var(--text-primary);color:var(--surface-1);border-color:var(--text-primary)}
-@media (max-width:600px){.unitctl{margin-left:0}}
+select{font:inherit;font-size:12.5px;border:1px solid var(--border);background:var(--surface-2);color:var(--text-primary);border-radius:6px;padding:3px 2px;cursor:pointer}select:hover{border-color:var(--text-muted)}
+#cur{margin-left:8px}.unitctl{display:inline-flex}.unitctl button{border-radius:0;min-width:0;padding-left:8px;padding-right:8px}.unitctl button:first-child{border-radius:6px 0 0 6px}.unitctl button:last-child{border-radius:0 6px 6px 0;border-left:none}.unitctl button.on{background:var(--text-primary);color:var(--surface-1);border-color:var(--text-primary)}
+@media (max-width:600px){#cur{margin-left:0}.status{flex-wrap:wrap}}
+@media (max-width:1700px){.long{display:none}}
 #live.on{background:var(--text-primary);color:var(--surface-1);border-color:var(--text-primary)}
 .toggles .mode{border-top:1px solid var(--border);margin-top:4px;padding-top:6px;display:flex;flex-direction:column;gap:5px}
 .toggles .mode b{font-weight:600;color:var(--text-primary);font-size:12px}
@@ -175,7 +177,7 @@ a{color:var(--div-neg)}
 <header>
   <h1>Europe's electricity – where it's made, where it flows</h1>
   <span class="sub" id="sub">Live, indicative, from each country's own grid operator</span>
-  <span class="status"><span class="tctl"><button id="prev" type="button" aria-label="Previous half-hour" title="Previous half-hour">◀</button><span id="stamp">Loading…</span><button id="next" type="button" aria-label="Next half-hour" title="Next half-hour" disabled>▶</button><button id="live" type="button" class="on" title="Back to live">Live</button></span><span class="unitctl" role="group" aria-label="Price units"><button type="button" data-u="kwh" title="Pence per kilowatt-hour, as on a household bill">p/kWh</button><button type="button" data-u="mwh" title="Pounds per megawatt-hour, as traded wholesale">£/MWh</button></span></span>
+  <span class="status"><span class="tctl"><button id="prev" type="button" aria-label="Previous half-hour" title="Previous half-hour">◀</button><span id="stamp">Loading…</span><button id="next" type="button" aria-label="Next half-hour" title="Next half-hour" disabled>▶</button><button id="live" type="button" class="on" title="Back to live">Live</button></span><select id="cur" aria-label="Currency" title="Currency for every price and payment"></select><span class="unitctl" role="group" aria-label="Price units"><button type="button" data-u="kwh" title="Per kilowatt-hour, as on a household bill">p/kWh</button><button type="button" data-u="mwh" title="Per megawatt-hour, as traded wholesale">£/MWh</button></span><span class="unitctl" role="group" aria-label="Time zone"><button type="button" data-tz="uk" title="Times in UK time">UK</button><button type="button" data-tz="cet" title="Times in central European time">CET</button></span></span>
 </header>
 <main>
   <div id="mapwrap">
@@ -188,13 +190,13 @@ a{color:var(--div-neg)}
       <div class="flowopts">
       <label><input type="checkbox" id="tPlants" checked> Power stations</label>
       <label><input type="checkbox" id="tLabels" checked> Flow values</label>
-      <label><input type="checkbox" id="tBal" checked> £ payments</label>
+      <label><input type="checkbox" id="tBal" checked> Payments</label>
       <label title="Starts off if your device asks for reduced motion"><input type="checkbox" id="tDots" checked> Moving dots</label>
       <div class="mode"><b>Colour regions by</b>
         <label><input type="radio" name="mode" value="balance" checked> Export / import</label>
         <label><input type="radio" name="mode" value="carbon"> Carbon intensity</label>
         <label><input type="radio" name="mode" value="origin"> Supply to selected region</label>
-        <label><input type="radio" name="mode" value="money"> Money in / out (£; € in Ireland)</label>
+        <label><input type="radio" name="mode" value="money"> Money in / out</label>
       </div>
       </div>
       <div class="landnote"><div class="viewctl dimctl" role="group" aria-label="Landscape style"><button type="button" data-d="2d" class="on" aria-pressed="true">Flat</button><button type="button" data-d="3d" aria-pressed="false" title="Tilted 3D view: drag to turn, pinch or scroll to zoom">3D</button><button type="button" data-d="wind" aria-pressed="false" title="Sea depth for offshore wind, with the wind farms">Wind farms</button></div><div class="landtext">Hills where more electricity is made than used nearby, valleys where more is used than made. Power runs downhill. Indicative only.</div></div>
@@ -214,7 +216,7 @@ a{color:var(--div-neg)}
       <div class="ends" id="lgEnds"><span>importing</span><span>balanced</span><span>exporting</span></div>
       <div class="row lg-power"><svg width="34" height="10"><line x1="2" y1="5" x2="32" y2="5" stroke="var(--flow)" stroke-width="4" stroke-linecap="round"/></svg>inter-regional flow (width ∝ MW)</div>
       <div class="row hint lg-power" style="margin:-2px 0 0 40px">dot speed compares flows within one island</div>
-      <div class="row lg-money" style="display:none"><svg width="34" height="10"><line x1="2" y1="5" x2="32" y2="5" stroke="var(--money)" stroke-width="4" stroke-linecap="round"/></svg>money paid for power (£; € within Ireland), flowing against it</div>
+      <div class="row lg-money" style="display:none"><svg width="34" height="10"><line x1="2" y1="5" x2="32" y2="5" stroke="var(--money)" stroke-width="4" stroke-linecap="round"/></svg><span>money paid for power (<span id="lgCur">£</span>), flowing against it</span></div>
       <div class="row lg-power"><svg width="34" height="10"><line x1="2" y1="5" x2="32" y2="5" stroke="var(--flow-ic)" stroke-width="4" stroke-linecap="round"/></svg>interconnector or border</div>
       <div class="row"><svg width="34" height="12"><circle cx="17" cy="6" r="5" fill="var(--f-wind)"/></svg>power station, area ∝ output</div>
       <div class="row hint" style="margin:-2px 0 0 34px">Britain: metered. Ireland: scheduled. France: large units metered hourly, the rest estimated. Belgium, Denmark, Norway: estimated from zone totals.</div>
@@ -224,7 +226,7 @@ a{color:var(--div-neg)}
       <div class="row"><svg width="34" height="20" viewBox="-10 -10 20 20"><path d="M0,-9 L8.1,-1.8 L2.4,-1.8 L2.4,9 L-2.4,9 L-2.4,-1.8 L-8.1,-1.8 Z" fill="var(--text-primary)"/></svg>paid to make more</div>
       <div class="row"><svg width="34" height="20" viewBox="-10 -10 20 20"><path d="M0,9 L8.1,1.8 L2.4,1.8 L2.4,-9 L-2.4,-9 L-2.4,1.8 L-8.1,1.8 Z" fill="var(--text-primary)"/></svg>paid to make less</div>
       <div class="row"><svg width="34" height="20" viewBox="-10 -10 20 20"><g transform="rotate(90)"><path d="M0,-9 L8.1,-1.8 L2.4,-1.8 L2.4,9 L-2.4,9 L-2.4,-1.8 L-8.1,-1.8 Z" fill="var(--text-primary)"/></g></svg>on an interconnector: paid abroad (pointing out) or received (pointing in)</div>
-      <div class="row" style="padding-left:40px">size = total £ paid in one half-hour (Britain only)</div>
+      <div class="row" style="padding-left:40px"><span>size = total <span id="lgBal">£</span> paid in one half-hour (Britain only)</span></div>
       </div>
     </div>
     </div>
@@ -241,6 +243,7 @@ a{color:var(--div-neg)}
     <div class="tiles" id="ptiles" style="margin-bottom:4px"></div>
     <div class="pchart" id="pchart" title="Click to jump to that half-hour"></div>
     <div class="pkeys"><span><i style="border-color:var(--text-primary)"></i>Wholesale (market index)</span><span><i style="border-color:var(--f-imports);border-top-style:dashed"></i>Imbalance price</span></div>
+    <p class="hint" id="pnote" style="margin:-2px 0 0"></p>
     <div id="balpanel"></div>
     </section>
     <section class="cty" data-c="ie" hidden>
@@ -284,6 +287,7 @@ a{color:var(--div-neg)}
       <p><b>Balancing payments.</b> Every unit in the Balancing Mechanism publishes the prices at which it will increase output (offers) or reduce it (bids), and the system operator's instructions are public. Elexon's indicative cashflows give what each unit was paid, or paid back, for those instructions in each half-hour. Wind farms usually have negative bid prices (they lose subsidy when switched off), so they are paid to reduce output; a unit with a positive bid price pays it back when turned down, because it had already sold that power in the market and no longer has to make it (for gas plant the bid roughly reflects the fuel saved; a wind farm saves no fuel but still returns the value of power it sold). Cashflows are published about half an hour after the period, so live view shows the latest published half-hour.</p>
       <p><b>Ireland.</b> The island of Ireland has its own grid, run by EirGrid (Republic) and SONI (Northern Ireland), joined to Britain only by the Moyle, East–West and Greenlink cables, whose metered flows come from Elexon. Station outputs are SEMO's 15-minute operational schedule (its plan for each unit, not a meter reading), scaled to EirGrid's metered generation, wind and solar for each jurisdiction where available; generation that is not scheduled is spread across regions. Units that could not be located are counted but not drawn. Demand is everything generated plus net imports less storage charging, split north and south by metered or forecast demand, and within the Republic 78% by 2022 census population and 22% by an assumed spread of data centres (mostly Dublin). Flows between the nine zones (Northern Ireland and the Republic's eight regions) use the same DC approximation over 16 indicative paths, and supply is traced through the cables in both directions. Prices are the all-island Single Electricity Market's day-ahead and imbalance prices, in euro; the money view for Ireland is wholesale only, with no support-scheme or balancing payments. Data: <a href="https://www.sem-o.com/" target="_blank" rel="noopener">SEMO</a> and <a href="https://www.semopx.com/" target="_blank" rel="noopener">SEMOpx</a> market reports, <a href="https://www.smartgriddashboard.com/" target="_blank" rel="noopener">EirGrid Smart Grid Dashboard</a>; Irish station locations © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a> (ODbL); Irish region boundaries © EuroGeographics, from Eurostat GISCO.</p>
       <p><b>France.</b> France's grid is run by RTE. Each of its twelve mainland regions has measured demand, output by fuel and net exchange every 15 minutes (RTE's éCO2mix real-time figures, published on <a href="https://odre.opendatasoft.com/" target="_blank" rel="noopener">ODRÉ</a>); Corsica is not in those figures. RTE also publishes the hourly output of 171 large units (every reactor, the larger gas, coal, oil and hydro plants, pumped storage and offshore wind), about an hour behind, on its <a href="https://www.services-rte.com/en/view-data-published-by-rte/generation-achieved-by-unit.html" target="_blank" rel="noopener">services portal</a>; those stations show that metered figure, scaled down only if together they exceed their region's 15-minute total. For every other station the map <i>estimates</i>: what is left of the region's measured output for that fuel is shared between them by installed capacity, weighted by how hard that kind of plant is running nationally. Stations come from the national register of production installations (RTE and the distribution operators), placed at the centre of their commune (geo.api.gouv.fr); offshore wind farms are drawn at sea. Britain's three links to France are metered by Elexon; RTE gives one scheduled exchange for each other border (Belgium and Germany together), adjusted so all borders add up to France's metered net import and shared between the regions they enter in fixed, indicative proportions. Flows between regions use the same DC approximation over 23 indicative paths. French day-ahead prices come from RTE's éCO2mix market figures, and imbalance prices from RTE's services portal, both every 15 minutes. Region boundaries © EuroGeographics, from Eurostat GISCO.</p>
+      <p><b>Currency and time.</b> Britain's prices and payments are published in pounds, Ireland's and the other countries' in euro (Poland's złoty prices are turned into euro at the National Bank of Poland's rate). The currency menu shows every figure in one currency: the pound, the euro, or the currency of a country on the map that does not use the euro. Each figure is converted at the <a href="https://www.ecb.europa.eu/stats/policy_and_exchange_rates/euro_reference_exchange_rates/html/index.en.html" target="_blank" rel="noopener">European Central Bank's euro foreign exchange reference rate</a> for its own day; the rates are set on working days and published about 16:00 CET, so a weekend or holiday uses the last working day's. They are quoted per euro, so any other pair (pounds to złoty, say) goes through the euro. These are reference rates, not what anyone traded at. A price per kWh is given the way each country quotes it: pence, cent, grosz, øre or öre, and whole koruna, forint and lei. If the rates cannot be read, each figure stays in the currency it was published in, and says so. The time switch shows every time in UK time or in central European time; Britain's settlement periods are numbered in UK time either way.</p>
       <p><b>Check against NESO.</b> NESO publishes forecast day-ahead flows across major boundaries (before constraint actions). Scotland→England (B6/SCOTEX) is the most useful comparison: when the model shows less than that forecast, the gap is mostly curtailed Scottish wind.</p>
       <p>Data: <a href="https://bmrs.elexon.co.uk/" target="_blank" rel="noopener">Elexon Insights (BMRS)</a> – FUELINST, PN, BOALF; <a href="https://www.neso.energy/data-portal" target="_blank" rel="noopener">NESO data portal</a> – embedded wind &amp; solar forecast, DNO licence-area boundaries. Sea depth: <a href="https://emodnet.ec.europa.eu/en/bathymetry" target="_blank" rel="noopener">EMODnet Bathymetry</a> (CC BY 4.0), resampled and simplified. Town populations for the landscape view: <a href="https://www.geonames.org/" target="_blank" rel="noopener">GeoNames</a> (CC BY 4.0). Great Britain map built by Tim Daw, 2026; Ireland added in this copy. <a href="https://github.com/TimDaw37/gb-power-flow" target="_blank" rel="noopener">Source code on GitHub</a> (MIT licence).</p>
     </details>
@@ -409,7 +413,7 @@ const row=(a,b)=>`<div class="r"><span>${a}</span><span>${b}</span></div>`;
 let R=null, selected=null, daRef=null;
 function zoneTip(z){ if(!R)return `<b>${ZN[z]}</b>`; const q=R.zones[z];
   if(q.nodata) return `<b>${ZN[z]}</b><div class="hint">${R.pending.has(ctyOf(z))?'Loading…':`No ${ADJ[ctyOf(z)]||''} data for this half-hour`}</div>`;
-  return `<b>${ZN[z]}</b>`+row('Generation',fmt(q.gen+q.embW+q.embS))+row('Imports landing here',fmt(q.ic))+row('Demand (est.)',fmt(q.demand))+(q.charge>1?row('Storage charging / exports',fmt(q.charge)):'')+row('Net to grid',fmtS(q.net))+row('Carbon intensity',Math.round(zoneCI(z))+' g/kWh')+(M&&M.Z[z]?row('Money, net for the half-hour',(M.Z[z].net>=0?'+':'')+cash(M.Z[z].net,M.Z[z].sym)):''); }
+  return `<b>${ZN[z]}</b>`+row('Generation',fmt(q.gen+q.embW+q.embS))+row('Imports landing here',fmt(q.ic))+row('Demand (est.)',fmt(q.demand))+(q.charge>1?row('Storage charging / exports',fmt(q.charge)):'')+row('Net to grid',fmtS(q.net))+row('Carbon intensity',Math.round(zoneCI(z))+' g/kWh')+(M&&M.Z[z]?row('Money, net for the half-hour',(M.Z[z].net>=0?'+':'')+cash(M.Z[z].net,M.Z[z].cur,R.spStart))+fxTip(M.Z[z].cur,R.spStart):''); }
 
 // ---------- data
 async function j(url,ms=25000){ const r=await fetch(url,{signal:AbortSignal.timeout?AbortSignal.timeout(ms):undefined}); if(!r.ok) throw new Error(r.status+' '+url.split('?')[0]); return r.json(); }
@@ -469,8 +473,41 @@ async function loadDaRef(r){ // NESO day-ahead B6 forecast, for comparison only
 }
 // ---------- prices & balancing payments (Elexon)
 const PL=Object.fromEntries(GEO.plants.map(x=>[x[0],x]));
-const cash=(v,sym)=>{ const a=Math.abs(v); return (v<0?'−':'')+sym+(a>=1e6?(a/1e6).toFixed(2)+'m':a>=1e3?Math.round(a/1e3)+'k':Math.round(a)); };
-const gbp=v=>cash(v,'£');
+// ---------- the header's three choices, kept in the browser: currency, price units, time zone
+const kept=k=>{ try{ return localStorage.getItem('gbpf-'+k); }catch(e){ return null; } }, keep=(k,v)=>{ try{ localStorage.setItem('gbpf-'+k,v); }catch(e){} };
+const HOME_TZ=(()=>{ try{ return Intl.DateTimeFormat().resolvedOptions().timeZone||''; }catch(e){ return ''; } })();
+// The pound, the euro and the currencies of the map's countries outside the euro. sym: as written with an amount (pre: in
+// front of it); tag: its name in a rate; sub and per: what a kWh is quoted in at home and how many make one (pence, cent,
+// grosz, øre in Denmark and Norway, öre in Sweden; koruna, forint and lei are quoted whole); dp: decimals per kWh.
+const CURS={GBP:{sym:'£',pre:1,tag:'£',sub:'p',per:100,dp:1,name:'pounds'},EUR:{sym:'€',pre:1,tag:'€',sub:'c',per:100,dp:1,name:'euro'},
+  PLN:{sym:'zł',tag:'zł',sub:'gr',per:100,dp:1},CZK:{sym:'Kč',tag:'Kč',sub:'Kč',per:1,dp:2},HUF:{sym:'Ft',tag:'Ft',sub:'Ft',per:1,dp:1},RON:{sym:'lei',tag:'lei',sub:'lei',per:1,dp:2},
+  DKK:{sym:'kr',tag:'DKK',sub:'øre',per:100,dp:1},SEK:{sym:'kr',tag:'SEK',sub:'öre',per:100,dp:1},NOK:{sym:'kr',tag:'NOK',sub:'øre',per:100,dp:1}};
+// with nothing stored, by the browser's time zone: £ in London, a national currency in its capital, € otherwise; UK time in London and Dublin
+const TZ_CUR={'Europe/London':'GBP','Europe/Warsaw':'PLN','Europe/Prague':'CZK','Europe/Budapest':'HUF','Europe/Bucharest':'RON','Europe/Copenhagen':'DKK','Europe/Stockholm':'SEK','Europe/Oslo':'NOK'};
+let UNIT=kept('unit')==='mwh'?'mwh':'kwh', CUR=CURS[kept('cur')]?kept('cur'):TZ_CUR[HOME_TZ]||'EUR';
+let TZ=['uk','cet'].includes(kept('tz'))?kept('tz'):HOME_TZ==='Europe/London'||HOME_TZ==='Europe/Dublin'?'uk':'cet';
+// Exchange rates: the European Central Bank's euro reference rates (working days, published about 16:00 CET), from /api/fx.
+// Every figure is held in the currency it is published in, £ in Britain and € elsewhere, and shown in the chosen one at
+// the rate of its own day by the ECB's calendar: that day's rate, or the latest working day's before it. The rates are
+// per euro, so any other pair goes through the euro. Without a rate a figure stays as published, and its note says so.
+let FX=null, fxAt=0, fxBusy=null, fxFailed=false;   // FX: [[day, { GBP: £ for one €, PLN: … }], …], oldest first
+const F_FXDAY=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Brussels'}), F_DM=new Intl.DateTimeFormat('en-GB',{day:'numeric',month:'short',timeZone:'UTC'});
+function fx(a,t,b=CUR){ if(a===b) return {f:1}; if(!FX) return null; const d=F_FXDAY.format(t);   // { f: one a in b, day, r: that day's rates }
+  for(let i=FX.length-1;i>=0;i--){ const [day,r]=FX[i], x=a==='EUR'?1:r[a], y=b==='EUR'?1:r[b]; if(day<=d&&x>0&&y>0) return {f:y/x,day,r}; }
+  return null; }
+const conv=(v,c,t)=>{ const x=fx(c,t); return v==null||!x?v:v*x.f; }, curAt=(c,t)=>fx(c,t)?CUR:c;   // a figure in c at time t: its value and its currency as shown
+function loadFx(){ if(fxBusy||(FX&&Date.now()-fxAt<3600000)) return;
+  fxBusy=j('api/fx',15000).then(d=>{ const rows=Object.entries(d).filter(([k,r])=>/^\d{4}-\d\d-\d\d$/.test(k)&&r&&r.GBP>0).sort((a,b)=>a[0]<b[0]?-1:1); if(!rows.length) throw new Error('no rates'); FX=rows; fxAt=Date.now(); fxFailed=false; })
+    .catch(e=>{ fxFailed=!FX; console.warn('exchange rates',e); }).finally(()=>{ fxBusy=null; refresh(); }); }
+// one line wherever a figure published in currency c was converted, or could not be
+function fxNote(c,t){ if(c===CUR) return ''; const x=fx(c,t), two=[c,CUR].filter(k=>k!=='EUR');
+  return x?`Converted at the ECB reference rate${two.length>1?'s':''}, ${two.map(k=>`${x.r[k]} ${CURS[k].tag}/€`).join(' and ')} (${F_DM.format(Date.parse(x.day))}).`
+    :fxFailed||FX?`Shown in ${CURS[c].name}, as published: the ECB exchange rate could not be read.`:''; }
+const fxTip=(c,t)=>{ const n=fxNote(c,t); return n?`<div class="hint" style="margin-top:4px">${n}</div>`:''; };
+const chartNote=(c,t)=>{ const n=fxNote(c,t); return n&&fx(c,t)?n+' The chart uses each day’s rate.':n; };
+const grp=v=>Math.abs(v)>=10000?Math.round(v).toLocaleString('en-GB'):String(Math.round(v));
+const cashIn=(v,k)=>{ const C=CURS[k], a=Math.abs(v), n=a>=1e9?(a/1e9).toFixed(2)+'bn':a>=1e6?(a/1e6).toFixed(2)+'m':a>=1e3?Math.round(a/1e3)+'k':Math.round(a); return (v<0?'−':'')+(C.pre?C.sym+n:n+' '+C.sym); };
+const cash=(v,c,t)=>cashIn(conv(v,c,t),curAt(c,t)), gbp=(v,t)=>cash(v,'GBP',t);   // an amount published in c, for the half-hour at t
 let PRICES=null, pricesAt=0, BAL=null; const balCache=new Map();
 async function loadPrices(){
   if(PRICES && Date.now()-pricesAt<4*60000) return PRICES;
@@ -513,23 +550,27 @@ function balSummary(units){ let up=0,downPaid=0,downBack=0,vUp=0,vDownPaid=0,vDo
   for(const u of units){ if(u.offer>0){ up+=u.offer; vUp+=u.voffer; } if(u.bid>0){ downPaid+=u.bid; vDownPaid-=u.vbid; } else if(u.bid<0){ downBack-=u.bid; vDownBack-=u.vbid; } }
   return {up,downPaid,downBack,vUp,vDownPaid,vDownBack,net:up+downPaid-downBack}; }
 const mwh=v=>v>=10?Math.round(v).toLocaleString('en-GB')+' MWh':v.toFixed(1)+' MWh';
-let UNIT='kwh'; try{ UNIT=localStorage.getItem('gbpf-unit')||'kwh'; }catch(e){}
-const pu=v=>UNIT==='kwh'?(v/10).toFixed(1)+'p':'£'+Math.round(v);   // price held in £/MWh; 1 £/MWh = 0.1 p/kWh
-const puLab=()=>UNIT==='kwh'?'/kWh':'/MWh', puAlt=v=>UNIT==='kwh'?'£'+Math.round(v)+'/MWh':(v/10).toFixed(1)+'p/kWh';
-const perMWh=(gb,v)=>v>0.5?` (about ${pu(gb/v)} per ${UNIT==='kwh'?'kWh':'MWh'})`:'';
+// a price per MWh in currency k: 8.5p or £85, 35.4 gr or 354 zł (1 £/MWh = 0.1 p/kWh; 1 Kč/MWh = 0.001 Kč/kWh)
+const fmtP=(v,k,u=UNIT)=>{ const C=CURS[k]; return u==='kwh'?(v/(1000/C.per)).toFixed(C.dp)+(C.pre?'':' ')+C.sub:C.pre?C.sym+grp(v):grp(v)+' '+C.sym; };
+const price=(v,c,t)=>fmtP(conv(v,c,t),curAt(c,t)), priceAlt=(v,c,t)=>fmtP(conv(v,c,t),curAt(c,t),UNIT==='kwh'?'mwh':'kwh')+(UNIT==='kwh'?'/MWh':'/kWh');
+const pu=(v,t)=>price(v,'GBP',t), pe=(v,t)=>price(v,'EUR',t);   // Britain's prices are held in £/MWh, everyone else's in €/MWh
+const puLab=()=>UNIT==='kwh'?'/kWh':'/MWh';
+const perMWh=(gb,v,t)=>v>0.5?` (about ${pu(gb/v,t)} per ${UNIT==='kwh'?'kWh':'MWh'})`:'';
 const balPeriod=()=>`${fmtT(new Date(BAL.t))}–${fmtT(new Date(BAL.t+1800000))}`;
 function unitBalText(u){ const out=[];
-  if(u.offer) out.push(`Paid ${gbp(u.offer)} to make ${u.voffer?mwh(u.voffer)+' more':'more'}${perMWh(u.offer,u.voffer)}`);
-  if(u.bid>0) out.push(`Paid ${gbp(u.bid)} to make ${u.vbid?mwh(-u.vbid)+' less':'less'}${perMWh(u.bid,-u.vbid)}`);
-  if(u.bid<0) out.push(`Paid back ${gbp(-u.bid)} for making ${u.vbid?mwh(-u.vbid)+' less':'less'} (power it had already sold but didn't make)`);
+  const t=BAL.t;
+  if(u.offer) out.push(`Paid ${gbp(u.offer,t)} to make ${u.voffer?mwh(u.voffer)+' more':'more'}${perMWh(u.offer,u.voffer,t)}`);
+  if(u.bid>0) out.push(`Paid ${gbp(u.bid,t)} to make ${u.vbid?mwh(-u.vbid)+' less':'less'}${perMWh(u.bid,-u.vbid,t)}`);
+  if(u.bid<0) out.push(`Paid back ${gbp(-u.bid,t)} for making ${u.vbid?mwh(-u.vbid)+' less':'less'} (power it had already sold but didn't make)`);
   return out; }
-const balTip=u=>`<b>${u.name}</b> · ${ZN[u.z]||''}<div style="margin-top:4px">${unitBalText(u).join('<br>')}</div><div class="hint" style="margin-top:4px">Totals for the half-hour ${balPeriod()}, not per hour</div>`;
-const PR=new Map();   // drawn station radius by position, so £ markers sit beside their station rather than on it
+const balTip=u=>`<b>${u.name}</b> · ${ZN[u.z]||''}<div style="margin-top:4px">${unitBalText(u).join('<br>')}</div><div class="hint" style="margin-top:4px">Totals for the half-hour ${balPeriod()}, not per hour</div>`+fxTip('GBP',BAL.t);
+const glyph=(t,y)=>{ const g=CURS[curAt('GBP',y)].sym; t.textContent=g; if(g.length>1) t.setAttribute('font-size',t.getAttribute('font-size')*(g.length>2?0.62:0.76)); };   // the currency inside a payment arrow
+const PR=new Map();   // drawn station radius by position, so payment markers sit beside their station rather than on it
 function drawBal(){
   gBal.innerHTML=''; if(!R) return; const shown=!document.getElementById('map').classList.contains('hide-plants');
   // biggest last so the largest payments sit on top
   for(const u of (BAL?BAL.units:[]).filter(u=>u.x!=null&&Math.abs(u.tot)>=1000).sort((a,b)=>Math.abs(a.tot)-Math.abs(b.tot))){
-    // block arrow with a £ inside; height grows with sqrt(£) so its area tracks the amount
+    // block arrow with the currency inside; height grows with sqrt(£) so its area tracks the amount, whatever currency is shown
     const upDir=Math.abs(u.offer)>=Math.abs(u.bid), h=(14+Math.sqrt(Math.abs(u.tot))/6)/Math.sqrt(K), s=upDir?-1:1;
     const hw=h*0.47, sw=h*0.27, hb=h*0.05;   // head half-width, shaft half-width, head base (from centre)
     // offset to the left of the station circle (names sit on the right), joined by a short leader line
@@ -538,11 +579,11 @@ function drawBal(){
     const c=el('g',{class:'balmark'},gBal);
     if(ox) el('line',{x1:u.x-pr,y1:u.y,x2:cx+sw,y2:u.y,class:'balleader','stroke-width':1.2/K},c);
     el('path',{d:`M${P(0,h/2)} L${P(hw,hb)} L${P(sw,hb)} L${P(sw,-h/2)} L${P(-sw,-h/2)} L${P(-sw,hb)} L${P(-hw,hb)} Z`,'stroke-width':Math.max(1.2/K,h*0.05)},c);
-    const t=el('text',{x:cx,y:u.y-s*h*0.14,'font-size':h*0.42},c); t.textContent='£';
+    const t=el('text',{x:cx,y:u.y-s*h*0.14,'font-size':h*0.42},c); glyph(t,BAL.t);
     c.addEventListener('mousemove',e=>showTip(e,balTip(u)));
     c.addEventListener('click',e=>{ e.stopPropagation(); showTip(e,balTip(u)); });
     c.addEventListener('mouseleave',hideTip); }
-  // interconnectors: £ paid abroad for imports (arrow points away from Britain) or received for exports (points towards it),
+  // interconnectors: money paid abroad for imports (arrow points away from Britain) or received for exports (points towards it),
   // one marker per country, part-way out along its links; valued at the GB market index price for the half-hour
   const pr=priceFor(R.spStart); if(!pr) return;
   const P=pr.P, icOff={INTELEC:[0,9],INTFR:[0,-6]}, byC={};
@@ -555,25 +596,37 @@ function drawBal(){
     const h=(14+Math.sqrt(Math.abs(q.gb))/6)/Math.sqrt(K), hw=h*0.47, sw=h*0.27, hb=h*0.05, ang=Math.atan2(dy,dx)*180/Math.PI+90;
     const c=el('g',{class:'balmark icmark'},gBal), a=el('g',{transform:`translate(${px.toFixed(1)},${py.toFixed(1)}) rotate(${ang.toFixed(1)})`},c);
     el('path',{d:`M0,${-h/2} L${hw},${-hb} L${sw},${-hb} L${sw},${h/2} L${-sw},${h/2} L${-sw},${-hb} L${-hw},${-hb} Z`,'stroke-width':Math.max(1.2/K,h*0.05)},a);
-    const t=el('text',{x:px-dx*h*0.14,y:py-dy*h*0.14,'font-size':h*0.42},c); t.textContent='£';
-    const tip=()=>`<b>${name}</b>`+row(out?'Britain pays, for imports':'Britain is paid, for exports',gbp(Math.abs(q.gb)))+
-      q.links.filter(l=>Math.abs(l[1])>=1).map(l=>row(l[0],`${fmt(Math.abs(l[1]))} ${l[1]>=0?'in':'out'} · ${gbp(Math.abs(l[2]))}`)).join('')+
-      row('Valued at',pu(P)+puLab())+`<div class="hint" style="margin-top:4px">For the half-hour, at the GB market price. The overseas seller is paid its own market's price; the difference goes to the link's owners.</div>`;
+    const t=el('text',{x:px-dx*h*0.14,y:py-dy*h*0.14,'font-size':h*0.42},c), T=R.spStart; glyph(t,T);
+    const tip=()=>`<b>${name}</b>`+row(out?'Britain pays, for imports':'Britain is paid, for exports',gbp(Math.abs(q.gb),T))+
+      q.links.filter(l=>Math.abs(l[1])>=1).map(l=>row(l[0],`${fmt(Math.abs(l[1]))} ${l[1]>=0?'in':'out'} · ${gbp(Math.abs(l[2]),T)}`)).join('')+
+      row('Valued at',pu(P,T)+puLab())+`<div class="hint" style="margin-top:4px">For the half-hour, at the GB market price. The overseas seller is paid its own market's price; the difference goes to the link's owners.</div>`+fxTip('GBP',T);
     c.addEventListener('mousemove',e=>showTip(e,tip())); c.addEventListener('click',e=>{ e.stopPropagation(); showTip(e,tip()); }); c.addEventListener('mouseleave',hideTip); }
 }
-const dtf=o=>new Intl.DateTimeFormat('en-GB',{...o,timeZone:'Europe/London'});
-const F_HM=dtf({hour:'2-digit',minute:'2-digit'}), F_DAY=dtf({weekday:'short',day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}), F_H=dtf({hour:'2-digit',hour12:false}), F_WD=dtf({weekday:'short'});
+// Times are shown in UK time or central European time, as chosen. (Requests to publishers keep their own calendars.)
+const ZONES={uk:'Europe/London',cet:'Europe/Brussels'}; let F_HM, F_DAY, F_H, F_WD;
+function clocks(){ const dtf=o=>new Intl.DateTimeFormat('en-GB',{...o,timeZone:ZONES[TZ]});
+  F_HM=dtf({hour:'2-digit',minute:'2-digit'}); F_DAY=dtf({weekday:'short',day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}); F_H=dtf({hour:'2-digit',hour12:false}); F_WD=dtf({weekday:'short'}); }
+clocks();
+const F_CETH=new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/Brussels',hour:'2-digit',hourCycle:'h23'});
+const cetName=t=>(+F_CETH.format(t)-new Date(t).getUTCHours()+24)%24===2?'CEST':'CET';   // by the date: summer time is two hours ahead of UTC
+const tzName=t=>TZ==='uk'?'UK time':cetName(t);
 // Two days of half-hourly prices; click to jump to a half-hour. Series are drawn in order; `dot` names the one marked at the chosen time.
+// c.cur is the currency the rows are published in: each is converted at its own day's rate. One currency for the whole
+// chart: if the earliest row has no rate, none is converted.
+const nice=v=>{ const pw=10**Math.floor(Math.log10(v)); return [1,2,2.5,5,10].map(m=>m*pw).find(x=>x>=v); };
 function priceChart(box,rows,c){
-  const W=box.clientWidth||340, H=130, m={l:34,r:6,t:8,b:18};
-  const vals=rows.flatMap(o=>c.series.map(s=>o[s.key])).filter(v=>v!=null), lo=Math.min(0,...vals), hi=Math.max(...vals,50);
+  const k=curAt(c.cur,rows[0].t), same=k===c.cur, C=CURS[k], floor=same?50:nice(50*fx(c.cur,rows[0].t).f);   // 50 a MWh, the least the scale and a gridline step cover
+  if(!same) rows=rows.map(o=>{ const q={t:o.t}; for(const s of c.series) q[s.key]=conv(o[s.key],c.cur,o.t); return q; });
+  const tickLab=v=>UNIT==='kwh'?+(v/(1000/C.per)).toFixed(4)+(C.pre?'':' ')+C.sub:C.pre?C.sym+v:grp(v)+' '+C.sym;
+  const vals=rows.flatMap(o=>c.series.map(s=>o[s.key])).filter(v=>v!=null), lo=Math.min(0,...vals), hi=Math.max(...vals,floor);
+  const raw=(hi-lo)/4, tk=Math.max(floor,nice(raw||1)), ticks=[];   /* about four gridlines whatever the range */ for(let v=Math.ceil(lo/tk)*tk;v<=hi;v+=tk) ticks.push(v||0);
+  const W=box.clientWidth||340, H=130, m={l:Math.max(34,8+5.6*Math.max(...ticks.map(v=>tickLab(v).length))),r:6,t:8,b:18}, half=C.pre?70:95;
   const t0=rows[0].t, t1=rows[rows.length-1].t, cur=rows.filter(o=>o.t<=R.spStart).pop()||rows[0];
   const X=t=>m.l+(W-m.l-m.r)*(t-t0)/Math.max(1,t1-t0), Y=v=>m.t+(H-m.t-m.b)*(1-(v-lo)/(hi-lo));
   const line=key=>{ let d='',pen=false; for(const o of rows){ if(o[key]==null){pen=false;continue;} d+=(pen?'L':'M')+X(o.t).toFixed(1)+','+Y(o[key]).toFixed(1); pen=true; } return d; };
-  const raw=(hi-lo)/4, pw=10**Math.floor(Math.log10(raw||1)), tk=Math.max(50,[1,2,2.5,5,10].map(m=>m*pw).find(v=>v>=raw)), ticks=[];   /* about four gridlines whatever the range */ for(let v=Math.ceil(lo/tk)*tk;v<=hi;v+=tk) ticks.push(v||0);
   const days=[]; for(const o of rows){ const h=+F_H.format(o.t); if(h===0&&new Date(o.t).getUTCMinutes()===0||h===0&&!days.length) days.push(o.t); }
   box.innerHTML=`<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${c.label}">
-    ${ticks.map(v=>`<line class="grid" x1="${m.l}" x2="${W-m.r}" y1="${Y(v)}" y2="${Y(v)}"/><text class="ax" x="${m.l-4}" y="${Y(v)+3.5}" text-anchor="end">${c.tick(v)}</text>`).join('')}
+    ${ticks.map(v=>`<line class="grid" x1="${m.l}" x2="${W-m.r}" y1="${Y(v)}" y2="${Y(v)}"/><text class="ax" x="${m.l-4}" y="${Y(v)+3.5}" text-anchor="end">${tickLab(v)}</text>`).join('')}
     ${[...new Set(days)].map(t=>`<line class="grid" x1="${X(t)}" x2="${X(t)}" y1="${m.t}" y2="${H-m.b}" stroke-dasharray="2 3"/><text class="ax" x="${X(t)+3}" y="${H-5}">${F_WD.format(t)}</text>`).join('')}
     ${c.series.map(s=>`<path d="${line(s.key)}" fill="none" stroke="${s.colour}" stroke-width="${s.width}"${s.dash?` stroke-dasharray="${s.dash}"`:''}/>`).join('')}
     <line x1="${X(R.spStart)}" x2="${X(R.spStart)}" y1="${m.t}" y2="${H-m.b}" stroke="var(--text-primary)" stroke-width="1"/>
@@ -582,66 +635,67 @@ function priceChart(box,rows,c){
   const svgc=box.querySelector('svg'), hov=box.querySelector('.hov');
   const near=e=>{ const r=svgc.getBoundingClientRect(), x=(e.clientX-r.left)*W/r.width; let best=rows[0]; for(const o of rows) if(Math.abs(X(o.t)-x)<Math.abs(X(best.t)-x)) best=o; return best; };
   svgc.onmousemove=e=>{ const o=near(e); hideTip();
-    const txt=`${fmtT(new Date(o.t),true)} · ${c.text(o)} ${puLab()}`, tx=Math.min(Math.max(X(o.t),m.l+70),W-m.r-70);
+    const txt=`${fmtT(new Date(o.t),true)} · ${c.series.slice().reverse().map(s=>o[s.key]!=null?fmtP(o[s.key],k):'–').join(' / ')} ${puLab()}`, tx=Math.min(Math.max(X(o.t),m.l+half),W-m.r-half);
     hov.innerHTML=`<line x1="${X(o.t)}" x2="${X(o.t)}" y1="${m.t}" y2="${H-m.b}" stroke="var(--text-muted)" stroke-dasharray="2 2"/><text x="${tx}" y="${m.t+9}" text-anchor="middle" style="font-size:11px;fill:var(--text-primary);paint-order:stroke;stroke:var(--surface-1);stroke-width:3px">${txt}</text>`; };
   svgc.onmouseleave=()=>{ hov.innerHTML=''; };
   svgc.onclick=e=>{ const o=near(e); if(!liveStart) return; const k=Math.round((liveStart-o.t)/1800000); if(k>=0&&k<=96&&k!==offset){ offset=k; step(); } };
 }
 function pricePanel(){
   const pt=document.getElementById('ptiles'), pc=document.getElementById('pchart'), bp=document.getElementById('balpanel');
+  const pn=document.getElementById('pnote'); pn.textContent='';
   if(!PRICES||!PRICES.length){ pt.innerHTML='<p class="hint">Price data unavailable.</p>'; pc.innerHTML=''; bp.innerHTML=''; return; }
   const at=PRICES.filter(o=>o.t<=R.spStart), cur=at[at.length-1]||PRICES[0];
   const midP=[...at].reverse().find(o=>o.mid!=null&&o.midVol>0)||[...at].reverse().find(o=>o.mid!=null), sysP=[...at].reverse().find(o=>o.sys!=null);
   const lab=o=>o&&o.t!==R.spStart?` (${fmtT(new Date(o.t))})`:'';
-  pt.innerHTML=`<div class="tile"><div class="k">Wholesale price</div><div class="v">${midP?pu(midP.mid):'–'}<span style="font-size:13px;font-weight:500"> ${puLab()}</span></div><div class="n">market index${lab(midP)}${midP?' · '+puAlt(midP.mid):''}</div></div>`+
-    `<div class="tile"><div class="k">Imbalance price</div><div class="v">${sysP?pu(sysP.sys):'–'}<span style="font-size:13px;font-weight:500"> ${puLab()}</span></div><div class="n">cash-out${lab(sysP)}${sysP?' · '+puAlt(sysP.sys):''}</div></div>`;
+  pt.innerHTML=`<div class="tile"><div class="k">Wholesale price</div><div class="v">${midP?pu(midP.mid,midP.t):'–'}<span style="font-size:13px;font-weight:500"> ${puLab()}</span></div><div class="n">market index${lab(midP)}${midP?' · '+priceAlt(midP.mid,'GBP',midP.t):''}</div></div>`+
+    `<div class="tile"><div class="k">Imbalance price</div><div class="v">${sysP?pu(sysP.sys,sysP.t):'–'}<span style="font-size:13px;font-weight:500"> ${puLab()}</span></div><div class="n">cash-out${lab(sysP)}${sysP?' · '+priceAlt(sysP.sys,'GBP',sysP.t):''}</div></div>`;
+  pn.textContent=chartNote('GBP',(midP||cur).t);
   // chart
-  priceChart(pc,PRICES,{label:'Wholesale and imbalance prices in Britain over the last two days', tick:v=>UNIT==='kwh'?v/10+'p':'£'+v, dot:'mid',
-    series:[{key:'sys',colour:'var(--f-imports)',width:1.6,dash:'4 3'},{key:'mid',colour:'var(--text-primary)',width:2}],
-    text:o=>`${o.mid!=null?pu(o.mid):'–'} / ${o.sys!=null?pu(o.sys):'–'}`});
+  priceChart(pc,PRICES,{label:'Wholesale and imbalance prices in Britain over the last two days', cur:'GBP', dot:'mid',
+    series:[{key:'sys',colour:'var(--f-imports)',width:1.6,dash:'4 3'},{key:'mid',colour:'var(--text-primary)',width:2}]});
   // balancing summary
   if(!BAL){ bp.innerHTML=`<h3>Balancing payments</h3><p class="hint">${R.live?'Not yet published for the last two hours.':'Not published for this half-hour.'}</p>`; return; }
   const s=balSummary(BAL.units);
   const windDown=BAL.units.filter(u=>u.bid>0&&(PL[u.u]||[])[4]==='WIND').reduce((a,u)=>a+u.bid,0);
   const top=BAL.units.slice().sort((a,b)=>Math.abs(b.tot)-Math.abs(a.tot)).slice(0,7);
   const per=BAL.t!==R.spStart?`, ${balPeriod()} (latest published)`:`, ${balPeriod()}`;
-  const dem=R.demand*0.5, addP=dem>0?s.net/dem/10:null;   // £ / MWh used -> p/kWh
+  const dem=R.demand*0.5, addP=dem>0?s.net/dem:null, T=BAL.t, note=fxNote('GBP',T);   // £ / MWh used
   bp.innerHTML=`<h3>Balancing payments${per}</h3>
-    <p class="hint" style="margin:2px 0 6px">When power can't get from where it's made to where it's needed, or supply and demand drift apart, the system operator pays stations to change their output. These are <b>total amounts for this one half-hour</b>, not rates per hour or per MW.</p>
+    <p class="hint" style="margin:2px 0 6px">When power can't get from where it's made to where it's needed, or supply and demand drift apart, the system operator pays stations to change their output. These are <b>total amounts for this one half-hour</b>, not rates per hour or per MW.${note?' '+note:''}</p>
     <div class="balrows">
-      <div class="br"><span>Paid to stations to make more<div class="sub">${mwh(s.vUp)} extra${perMWh(s.up,s.vUp)}</div></span><span>${gbp(s.up)}</span></div>
-      <div class="br"><span>Paid to stations to make less<div class="sub">${mwh(s.vDownPaid)} less${s.downPaid>0&&windDown/s.downPaid>0.5?` · ${Math.round(100*windDown/s.downPaid)}% to wind farms, which lose subsidy when switched off`:''}</div></span><span>${gbp(s.downPaid)}</span></div>
-      <div class="br"><span>Paid back by stations making less<div class="sub">${mwh(s.vDownBack)} less · power already sold but not made</div></span><span>${gbp(-s.downBack)}</span></div>
-      <div class="br"><span><b>Net cost for the half-hour</b>${addP!=null?`<div class="sub">about ${UNIT==='kwh'?addP.toFixed(1)+'p per kWh':'£'+Math.round(addP*10)+' per MWh'} if spread over all electricity used in it</div>`:''}</span><span><b>${gbp(s.net)}</b></span></div>
+      <div class="br"><span>Paid to stations to make more<div class="sub">${mwh(s.vUp)} extra${perMWh(s.up,s.vUp,T)}</div></span><span>${gbp(s.up,T)}</span></div>
+      <div class="br"><span>Paid to stations to make less<div class="sub">${mwh(s.vDownPaid)} less${s.downPaid>0&&windDown/s.downPaid>0.5?` · ${Math.round(100*windDown/s.downPaid)}% to wind farms, which lose subsidy when switched off`:''}</div></span><span>${gbp(s.downPaid,T)}</span></div>
+      <div class="br"><span>Paid back by stations making less<div class="sub">${mwh(s.vDownBack)} less · power already sold but not made</div></span><span>${gbp(-s.downBack,T)}</span></div>
+      <div class="br"><span><b>Net cost for the half-hour</b>${addP!=null?`<div class="sub">about ${pu(addP,T)} per ${UNIT==='kwh'?'kWh':'MWh'} if spread over all electricity used in it</div>`:''}</span><span><b>${gbp(s.net,T)}</b></span></div>
     </div>
     <h3>Largest payments in the half-hour</h3><div class="balrows">${top.map(u=>{ const up=Math.abs(u.offer)>=Math.abs(u.bid), v=up?u.voffer:-u.vbid;
-      return `<div class="br"><span>${u.name.replace(/ \(.*\)$/,'')}<div class="sub">${ZN[u.z]||'location unknown'} · ${v?mwh(v)+(up?' more':' less'):(up?'make more':'make less')}${u.tot<0?' · paid back':''}</div></span><span>${gbp(u.tot)}</span></div>`; }).join('')}</div>`;
+      return `<div class="br"><span>${u.name.replace(/ \(.*\)$/,'')}<div class="sub">${ZN[u.z]||'location unknown'} · ${v?mwh(v)+(up?' more':' less'):(up?'make more':'make less')}${u.tot<0?' · paid back':''}</div></span><span>${gbp(u.tot,T)}</span></div>`; }).join('')}</div>`;
 }
 const fmtT=(d,withDay)=>(withDay?F_DAY:F_HM).format(d);
-let loadSeq=0, stepTimer=null;
+let loadSeq=0, stepTimer=null, stampNow=null;   // stampNow writes the stamp again from what is loaded, after a change of time zone
 function getPeriod(key){ // one request per half-hour, shared by every caller
   if(!cache.has(key)) cache.set(key, fetchPeriod(key).catch(e=>{ cache.delete(key); throw e; }));
   return cache.get(key);
 }
 async function load(){
   const my=++loadSeq, stamp=document.getElementById('stamp');
-  stamp.textContent=offset===0||!liveStart?'Loading…':`Loading ${fmtT(new Date(liveStart-offset*1800000),true)}…`;
+  stamp.textContent=offset===0||!liveStart?'Loading…':`Loading ${fmtT(new Date(liveStart-offset*1800000),true)}…`; stampNow=null;
   const noEmb=r=>r.embMissing?' · <span class="err">no embedded estimate</span>':'';
   // first load only: show Britain, then the others as they arrive. A refresh keeps the full map until the new one is whole.
   const early=R?null:p=>{ if(my!==loadSeq) return; R=p; liveStart=p.spStart; draw(); drawBal();
-    stamp.innerHTML=`<b>Live</b> · ${fmtT(p.time)} UK time · loading ${p.pending.size} more…`+noEmb(p); };
+    (stampNow=()=>{ stamp.innerHTML=`<b>Live</b> · ${fmtT(p.time)} ${tzName(p.time)} · loading ${p.pending.size} more…`+noEmb(p); })(); labels(); };
   let r;
   if(offset===0){ r=await fetchPeriod(null,early); liveStart=r.spStart; cache.set(r.spStart,Promise.resolve(r)); }
   else r=await getPeriod(liveStart-offset*1800000);
   if(my!==loadSeq) return;            // a newer request has superseded this one
   R=r; daRef=r.daRef; BAL=(BAL&&r.live&&BAL.t>=r.spStart-5*1800000)||(BAL&&BAL.t===r.spStart)?BAL:null; draw(); drawBal(); pricePanel(); loadExtras(my);
   loadDaRef(r).then(()=>{ if(my===loadSeq&&R===r){ daRef=r.daRef||null; panel(); } });
-  stamp.innerHTML=r.live?`<b>Live</b> · ${fmtT(r.time)} UK time<span class="long"> · updates every 5 min</span>`+noEmb(r)+(r.ie?'':' · <span class="err">no Irish data</span>')+((m=>m.length?` · <span class="err">no ${m.join(', ')} data</span>`:'')(CTYS.filter(c=>!(r.cty&&r.cty[c])).map(c=>ADJ[c]||c))):`${fmtT(r.time,true)} UK time · period ${r.sp}`+noEmb(r);
+  (stampNow=()=>{ stamp.innerHTML=r.live?`<b>Live</b> · ${fmtT(r.time)} ${tzName(r.time)}<span class="long"> · updates every 5 min</span>`+noEmb(r)+(r.ie?'':' · <span class="err">no Irish data</span>')+((m=>m.length?` · <span class="err">no ${m.join(', ')} data</span>`:'')(CTYS.filter(c=>!(r.cty&&r.cty[c])).map(c=>ADJ[c]||c))):`${fmtT(r.time,true)} ${tzName(r.time)} · period ${r.sp}`+noEmb(r); })(); labels();
   document.getElementById('next').disabled=offset===0; document.getElementById('live').classList.toggle('on',offset===0);
 }
-function step(){ clearTimeout(stepTimer); const s=document.getElementById('stamp'); if(liveStart) s.textContent=offset===0?'Loading…':`Loading ${fmtT(new Date(liveStart-offset*1800000),true)}…`; document.getElementById('next').disabled=offset===0; stepTimer=setTimeout(run,250); }
+function step(){ clearTimeout(stepTimer); const s=document.getElementById('stamp'); stampNow=null; if(liveStart) s.textContent=offset===0?'Loading…':`Loading ${fmtT(new Date(liveStart-offset*1800000),true)}…`; document.getElementById('next').disabled=offset===0; stepTimer=setTimeout(run,250); }
 let ranAt=0;
-function run(){ ranAt=Date.now(); const my=loadSeq+1; load().catch(e=>{ if(my!==loadSeq) return; console.error(e); document.getElementById('stamp').innerHTML=`<span class="err">Could not load data (${e.message}).</span>`; }); }
+function run(){ ranAt=Date.now(); loadFx(); const my=loadSeq+1; load().catch(e=>{ if(my!==loadSeq) return; console.error(e); document.getElementById('stamp').innerHTML=`<span class="err">Could not load data (${e.message}).</span>`; }); }
 
 // ---------- drawing
 // Colours are mixed here in OKLab and written as plain rgb(): CSS color-mix() inside SVG fills is not reliable on every browser.
@@ -678,13 +732,16 @@ const farLive=c=>!!c.far&&!!(c.farSys==='ie'?R.ie:R.cty&&R.cty[c.farSys])&&!R.zo
 function natCI(){ let e=0,tot=0; for(const [f,v] of Object.entries(R.nat)){ e+=v*(EF[f]??300); tot+=v; } for(const c of R.ics) if(c.mw>0){ e+=c.mw*(farLive(c)?zoneCI(c.far):(EF_IC[c.key]??300)); tot+=c.mw; } return e/tot; }
 let mode='balance';
 const seq=(t,col)=>mixVar('--div-mid',col.replace(/^var\((.*)\)$/,'$1'),Math.max(0,Math.min(1,t)));
+// the money view's scale: net ÷ bill, with the bill taken as at least £20,000 for the half-hour, at the ECB rate where the
+// zone's figures are in euro (without a rate, 20,000 of its own currency), so small zones are held to one floor
+const billFloor=c=>{ const x=c==='GBP'?null:fx('GBP',R.spStart,c); return x?20000*x.f:20000; };
 function colourZones(){
   const lgT=document.getElementById('lgTitle'), lgR=document.getElementById('lgRamp'), lgE=document.getElementById('lgEnds');
   for(const [z,p] of Object.entries(zonePaths)){ const q=R.zones[z];
     if(q.nodata) p.style.fill='var(--land-abroad)';
     else if(mode==='balance') p.style.fill=divColor(q.net/Math.max(q.demand,300));
     else if(mode==='carbon') p.style.fill=seq(zoneCI(z)/300,'var(--carbon)');
-    else if(mode==='money') p.style.fill=M&&M.Z[z]?divColor(M.Z[z].net/Math.max(Math.abs(M.Z[z].use),20000)):'var(--div-mid)';
+    else if(mode==='money') p.style.fill=M&&M.Z[z]?divColor(M.Z[z].net/Math.max(Math.abs(M.Z[z].use),billFloor(M.Z[z].cur))):'var(--div-mid)';
     else p.style.fill=z===selected?'var(--div-neg)':seq(Math.sqrt((R.mix[selected]||{})[z]||0)/Math.sqrt(0.5),'var(--div-neg)');
   }
   if(mode==='balance'){ lgT.innerHTML='<b style="color:var(--text-primary)">Region balance</b> (net ÷ demand)'; lgR.style.background='linear-gradient(90deg,var(--div-neg),var(--div-mid),var(--div-pos))'; lgE.innerHTML='<span>importing</span><span>balanced</span><span>exporting</span>'; }
@@ -692,7 +749,7 @@ function colourZones(){
   else if(mode==='money'){ lgT.innerHTML=`<b style="color:var(--text-primary)">Money in / out</b>, net ÷ its electricity bill${M?'':' (waiting for prices)'}`; lgR.style.background='linear-gradient(90deg,var(--div-neg),var(--div-mid),var(--div-pos))'; lgE.innerHTML='<span>paying out</span><span>even</span><span>receiving</span>'; }
   else { lgT.innerHTML=`<b style="color:var(--text-primary)">Share of ${ZN[selected]}’s supply</b> by region of origin`; lgR.style.background='linear-gradient(90deg,var(--div-mid),var(--div-neg))'; lgE.innerHTML='<span>0%</span><span>12%</span><span>50%+</span>'; }
 }
-// ---------- money: who pays whom for the half-hour (£). Accounting convention, like the flow tracing.
+// ---------- money: who pays whom for the half-hour (£ in Britain, € elsewhere; shown in the chosen currency). Accounting convention, like the flow tracing.
 // Wholesale: every MWh used is paid for at the market index price, every MWh generated is paid it; imports are paid abroad.
 // CfD: generators on a Contract for Difference get (strike − reference price) on top, or pay it back when the price is above strike;
 //      the levy that funds it is paid by suppliers in proportion to the electricity they supply.
@@ -702,7 +759,7 @@ function money(){
   if(!R) return null; const pr=priceFor(R.spStart); if(!pr) return null;
   const P=pr.P, h=0.5, Z={}; let dTot=0;
   for(const z of GBFlow.ZONES){ const q=R.zones[z]; const exp=R.ics.filter(c=>c.zone===z&&c.mw<0).reduce((a,c)=>a-c.mw,0), stor=Math.max(0,q.charge-exp);
-    Z[z]={use:(q.demand+stor)*h*P, sell:(q.gen+q.embW+q.embS)*h*P, cfd:0, cfdN:0, cfdShare:0, bal:0, balShare:0, sym:'£'}; dTot+=q.demand; }
+    Z[z]={use:(q.demand+stor)*h*P, sell:(q.gen+q.embW+q.embS)*h*P, cfd:0, cfdN:0, cfdShare:0, bal:0, balShare:0, cur:'GBP'}; dTot+=q.demand; }
   let imp=0, exp=0; for(const c of R.ics){ if(c.mw>0) imp+=c.mw*h*P; else exp+=-c.mw*h*P; }
   let cfdTot=0;
   for(const u of R.units){ const k=CFD[u.u]; if(!k||!(u.mw>0)||!Z[u.z]) continue; const mwh=u.mw*h/k.length;
@@ -714,34 +771,35 @@ function money(){
   let ie=null; const ip=R.iep, da=ip&&ip.da&&ip.da.eur!=null?ip.da.eur:null, Pi=da!=null?da:(ip&&ip.imb?ip.imb.eur:null);
   if(R.ie&&Pi!=null){ ie={P:Pi, kind:da!=null?'day-ahead':'imbalance', t:da!=null?R.spStart:ip.imb.t};
     for(const z of IEGrid.ZONES){ const q=R.zones[z], out=R.ics.filter(c=>c.far===z&&c.mw>0).reduce((a,c)=>a+c.mw,0), stor=Math.max(0,q.charge-out);
-      const u=(q.demand+stor)*h*Pi, sell=(q.gen+q.embW+q.embS)*h*Pi; Z[z]={use:u, sell, cfd:0, cfdN:0, cfdShare:0, bal:0, balShare:0, wholesale:sell-u, net:sell-u, ie:true, sym:'€'}; } }
+      const u=(q.demand+stor)*h*Pi, sell=(q.gen+q.embW+q.embS)*h*Pi; Z[z]={use:u, sell, cfd:0, cfdN:0, cfdShare:0, bal:0, balShare:0, wholesale:sell-u, net:sell-u, ie:true, cur:'EUR'}; } }
   // France and the countries after it: wholesale only, in euro, at each zone's own day-ahead price for the half-hour
   const out={}; for(const c of R.ics) if(c.far&&c.mw>0) out[c.far]=(out[c.far]||0)+c.mw;   // exports, so they are not counted as storage
   for(const f of R.xflows||[]){ if(f.mw>0&&f.b) out[f.b]=(out[f.b]||0)+f.mw; if(f.mw<0&&f.a) out[f.a]=(out[f.a]||0)-f.mw; }
   const cty={};
   for(const [cc,res] of Object.entries(R.cty||{})) for(const z of Object.keys(res.zones)){ const q=R.zones[z]; if(q.nodata) continue; const Pz=zonePrice(z,R.spStart); if(Pz==null) continue;
     const stor=Math.max(0,q.charge-(out[z]||0)), u=(q.demand+stor)*h*Pz, sell=(q.gen+q.embW+q.embS)*h*Pz;
-    Z[z]={use:u, sell, cfd:0, cfdN:0, cfdShare:0, bal:0, balShare:0, wholesale:sell-u, net:sell-u, ie:true, cty:cc, sym:'€', P:Pz}; cty[cc]=true; }
+    Z[z]={use:u, sell, cfd:0, cfdN:0, cfdShare:0, bal:0, balShare:0, wholesale:sell-u, net:sell-u, ie:true, cty:cc, cur:'EUR', P:Pz}; cty[cc]=true; }
   return {P, pt:pr.t, Z, imp, exp, cfdTot, balTot, use, ie, cty};
 }
-let M=null; window.__gbpf={money:()=>money(),ZN:()=>ZN};  // for checking figures from the console
-function moneyRows(q){ const r=(a,v,sub)=>`<tr><td>${a}${sub?`<div class="hint">${sub}</div>`:''}</td><td class="num">${v>=0?'+':''}${cash(v,q.sym)}</td></tr>`;
-  if(q.ie) return `<table class="mtab">${r('Paid for electricity used',-q.use)}${r('Received for electricity generated',q.sell)}<tr class="tot"><td>Net ${q.net>=0?'received':'paid out'}</td><td class="num">${q.net>=0?'+':''}${cash(q.net,q.sym)}</td></tr></table><p class="hint">Wholesale only, at ${q.cty?`${q.cty==='fr'?'the French':'its zone’s'} day-ahead price, ${pe(q.P)}${puLab()}`:'the Single Electricity Market '+M.ie.kind+' price'}.</p>`;
+let M=null; window.__gbpf={money:()=>money(),ZN:()=>ZN,fx:()=>FX};  // for checking figures from the console
+function moneyRows(q){ const T=R.spStart, note=fxNote(q.cur,T), r=(a,v,sub)=>`<tr><td>${a}${sub?`<div class="hint">${sub}</div>`:''}</td><td class="num">${v>=0?'+':''}${cash(v,q.cur,T)}</td></tr>`;
+  if(q.ie) return `<table class="mtab">${r('Paid for electricity used',-q.use)}${r('Received for electricity generated',q.sell)}<tr class="tot"><td>Net ${q.net>=0?'received':'paid out'}</td><td class="num">${q.net>=0?'+':''}${cash(q.net,q.cur,T)}</td></tr></table><p class="hint">Wholesale only, at ${q.cty?`${q.cty==='fr'?'the French':'its zone’s'} day-ahead price, ${pe(q.P,T)}${puLab()}`:'the Single Electricity Market '+M.ie.kind+' price'}.${note?' '+note:''}</p>`;
   return `<table class="mtab">${r('Paid for electricity used',-q.use)}${r('Received for electricity generated',q.sell)}
     ${q.cfd?r('CfD difference payments',q.cfd,q.cfd<0?'generators paying back: price above strike':`to ${q.cfdN} contract unit${q.cfdN>1?'s':''}`):''}${r('Share of the CfD levy',-q.cfdShare,q.cfdShare<0?'refunded: CfD generators are paying back':'paid by its consumers')}
     ${BAL?r('Balancing payments to units here',q.bal)+r('Share of balancing costs',-q.balShare):''}
-    <tr class="tot"><td>Net ${q.net>=0?'received':'paid out'}</td><td class="num">${q.net>=0?'+':''}${cash(q.net,q.sym)}</td></tr></table>`; }
+    <tr class="tot"><td>Net ${q.net>=0?'received':'paid out'}</td><td class="num">${q.net>=0?'+':''}${cash(q.net,q.cur,T)}</td></tr></table>${note?`<p class="hint">${note}</p>`:''}`; }
 function moneyPanel(){
   const mp=document.getElementById('moneypanel'); M=money();
   if(!M){ mp.innerHTML=''; return; }
   const ranked=(ie,cc)=>Object.entries(M.Z).filter(([,q])=>!!q.ie===ie&&(q.cty||null)===(cc||null)).sort((a,b)=>b[1].net-a[1].net), top=ranked(false);
-  const line=([z,q])=>`<div class="br"><span>${ZN[z]}</span><span>${q.net>=0?'+':''}${cash(q.net,q.sym)}</span></div>`;
+  const T=R.spStart, gbNote=fxNote('GBP',T), euNote=fxNote('EUR',T); let said=false; const once=()=>said||!euNote?'':(said=true,' '+euNote);   // the euro figures' note, on the first of their lists
+  const line=([z,q])=>`<div class="br"><span>${ZN[z]}</span><span>${q.net>=0?'+':''}${cash(q.net,q.cur,T)}</span></div>`;
   mp.innerHTML=`<h3>Money for the half-hour ${fmtT(new Date(R.spStart))}–${fmtT(new Date(R.spStart+1800000))}</h3>
-    <p class="hint" style="margin:2px 0 6px">Who pays whom, at ${pu(M.P)}${puLab()} (market index${M.pt!==R.spStart?', '+fmtT(new Date(M.pt)):''}). Electricity used: <b>${gbp(M.use)}</b>. CfD difference payments: <b>${gbp(M.cfdTot)}</b>${M.cfdTot<0?' (returned by generators)':''}. Balancing: <b>${BAL?gbp(M.balTot):'not yet published'}</b>. ${M.imp>=M.exp?`Net paid abroad for imports: <b>${gbp(M.imp-M.exp)}</b>`:`Net received from abroad for exports: <b>${gbp(M.exp-M.imp)}</b>`}.</p>
+    <p class="hint" style="margin:2px 0 6px">Who pays whom, at ${pu(M.P,T)}${puLab()} (market index${M.pt!==R.spStart?', '+fmtT(new Date(M.pt)):''}). Electricity used: <b>${gbp(M.use,T)}</b>. CfD difference payments: <b>${gbp(M.cfdTot,T)}</b>${M.cfdTot<0?' (returned by generators)':''}. Balancing: <b>${BAL?gbp(M.balTot,T):'not yet published'}</b>. ${M.imp>=M.exp?`Net paid abroad for imports: <b>${gbp(M.imp-M.exp,T)}</b>`:`Net received from abroad for exports: <b>${gbp(M.exp-M.imp,T)}</b>`}.${gbNote?' '+gbNote:''}</p>
     <div class="balrows">${top.map(line).join('')}</div>
     <p class="hint" style="margin-top:6px">An accounting picture: regions that export are paid for what they sell. CfD amounts are estimates from current strike prices (LCCC, ${CFD._asof}) against the half-hour price; about 1.3 GW of small distribution-connected CfD capacity is not counted. Choose <b>Money in / out</b> on the map to see it.</p>`+
-    (M.ie?`<h3>Ireland, same half-hour</h3><p class="hint" style="margin:2px 0 6px">Wholesale only, at ${pe(M.ie.P)}${puLab()} (SEM ${M.ie.kind} price${M.ie.t!==R.spStart?', '+fmtT(new Date(M.ie.t)):''}).</p><div class="balrows">${ranked(true).map(line).join('')}</div>`:'')+
-    CTYS.filter(cc=>M.cty&&M.cty[cc]).map(cc=>`<h3>${CN[cc]}, same half-hour</h3><p class="hint" style="margin:2px 0 6px">Wholesale only, at each zone's day-ahead price.</p><div class="balrows">${ranked(true,cc).map(line).join('')}</div>`).join('');
+    (M.ie?`<h3>Ireland, same half-hour</h3><p class="hint" style="margin:2px 0 6px">Wholesale only, at ${pe(M.ie.P,T)}${puLab()} (SEM ${M.ie.kind} price${M.ie.t!==R.spStart?', '+fmtT(new Date(M.ie.t)):''}).${once()}</p><div class="balrows">${ranked(true).map(line).join('')}</div>`:'')+
+    CTYS.filter(cc=>M.cty&&M.cty[cc]).map(cc=>`<h3>${CN[cc]}, same half-hour</h3><p class="hint" style="margin:2px 0 6px">Wholesale only, at each zone's day-ahead price.${once()}</p><div class="balrows">${ranked(true,cc).map(line).join('')}</div>`).join('');
 }
 // ---------- landscape view: surplus as hills, shortfall as valleys (indicative)
 // Every country on the map, one method: each station's output is placed at its location (offshore: where its cable comes
@@ -984,8 +1042,8 @@ function drawLayers(){
   }
   for(const z in NODE){ const c=el('circle',{cx:NODE[z][0],cy:NODE[z][1],r:(isIE(z)?5:7)/K,fill:'var(--flow)',stroke:'var(--surface-1)','stroke-width':2/K,style:'cursor:pointer'},gFlow); c.addEventListener('click',()=>select(z,false,true)); c.addEventListener('mousemove',e=>showTip(e,zoneTip(z))); c.addEventListener('mouseleave',hideTip); }
 }
-function drawMoney(){ // £ runs against the power: from the region using it to the region (or country) selling it
-  const P=M.P, h=0.5, mw2gb=mw=>Math.abs(mw)*h*Math.abs(P), wd=gb=>width(gb/Math.max(Math.abs(P)*h,1));
+function drawMoney(){ // money runs against the power: from the region using it to the region (or country) selling it
+  const T=R.spStart, P=M.P, h=0.5, mw2gb=mw=>Math.abs(mw)*h*Math.abs(P), wd=gb=>width(gb/Math.max(Math.abs(P)*h,1));
   const icOff={INTELEC:[0,9],INTFR:[0,-6]}, byC={};
   for(const c of R.ics){ if(Math.abs(c.mw)<1)continue; const o=icOff[c.key]||[0,0]; const land=[c.x1+o[0],c.y1+o[1]]; const far=clipToView(land,[c.x2+o[0],c.y2+o[1]]);
     const toAbroad=(c.mw>0)===(P>=0); const a=toAbroad?land:far, b=toAbroad?far:land, gb=mw2gb(c.mw), cv=curve(a,b,0.05), g=el('g',{},gIC);
@@ -993,24 +1051,24 @@ function drawMoney(){ // £ runs against the power: from the region using it to 
     const an=el('path',{d:cv.d,class:'flowanim','stroke-width':Math.max(1.2/K,wd(gb)*0.45)},g); an.style.animationDuration=Math.max(0.5,6-Math.abs(c.mw)/250)*K+'s';
     arrowHead(g,cv,gb/Math.max(Math.abs(P)*h,1),'money');
     const hit=el('path',{d:cv.d,class:'hit','stroke-width':18/K},g);
-    hit.addEventListener('mousemove',e=>showTip(e,`<b>${c.name}</b> (${c.country})`+row(toAbroad?'Paid abroad for imports':'Paid to GB for exports',gbp(gb))+row('Power',fmt(Math.abs(c.mw)))+'<div class="hint">for the half-hour</div>'));
+    hit.addEventListener('mousemove',e=>showTip(e,`<b>${c.name}</b> (${c.country})`+row(toAbroad?'Paid abroad for imports':'Paid to GB for exports',gbp(gb,T))+row('Power',fmt(Math.abs(c.mw)))+'<div class="hint">for the half-hour</div>'+fxTip('GBP',T)));
     hit.addEventListener('mouseleave',hideTip);
-    if(c.far){ const t=el('text',{x:cv.mx,y:cv.my-9/K,class:'iclabel','text-anchor':'middle'},gIC); t.textContent=`${c.name} ${gbp(gb)}`; continue; }
+    if(c.far){ const t=el('text',{x:cv.mx,y:cv.my-9/K,class:'iclabel','text-anchor':'middle'},gIC); t.textContent=`${c.name} ${gbp(gb,T)}`; continue; }
     (byC[c.country] ||= {gb:0,pts:[],land:[]}); byC[c.country].gb+=(toAbroad?-1:1)*gb; byC[c.country].pts.push(far); byC[c.country].land.push(land); }
   for(const [name,o] of Object.entries(byC)){ const lx=o.pts.reduce((s,p)=>s+p[0],0)/o.pts.length, ly=o.pts.reduce((s,p)=>s+p[1],0)/o.pts.length, ax=o.land[0][0], ay=o.land[0][1];
     const anchor=lx>ax?'start':'end'; const t=el('text',{x:Math.max(BASE.x+6,Math.min(BASE.x+BASE.w-6,lx+(lx>ax?8:-8)/K)),y:Math.min(BASE.y+BASE.h-10,ly+(ly>ay?22:-8)/K),class:'iclabel','text-anchor':ly>BASE.y+BASE.h-40?'middle':anchor},gIC);
-    t.textContent=o.gb<0?`${name}: paid ${gbp(-o.gb)}`:`${name}: pays ${gbp(o.gb)}`;
+    t.textContent=o.gb<0?`${name}: paid ${gbp(-o.gb,T)}`:`${name}: pays ${gbp(o.gb,T)}`;
     if(anchor==='start'){ const w=t.getComputedTextLength(), x0=+t.getAttribute('x'), xr=BASE.x+BASE.w-6; if(x0+w>xr){ t.setAttribute('x',xr-w); t.setAttribute('y',+t.getAttribute('y')-16/K); } } }
   for(const f of R.flows){ if(Math.abs(f.mw)<20)continue; const powerFrom=f.mw>=0?f.a:f.b, powerTo=f.mw>=0?f.b:f.a;
-    const fp=f.cty?(M.Z[f.a]?.P??M.Z[f.b]?.P??null):f.ie?(M.ie?M.ie.P:null):P; if(fp==null) continue; const sym=f.ie||f.cty?'€':'£';
+    const fp=f.cty?(M.Z[f.a]?.P??M.Z[f.b]?.P??null):f.ie?(M.ie?M.ie.P:null):P; if(fp==null) continue; const cur=f.ie||f.cty?'EUR':'GBP';
     const payer=fp>=0?powerTo:powerFrom, payee=fp>=0?powerFrom:powerTo, gb=Math.abs(f.mw)*h*Math.abs(fp), cv=curve(NODE[payer],NODE[payee],0.1), g=el('g',{},gFlow);
     el('path',{d:cv.d,class:'flow money','stroke-width':width(f.mw)},g);
     const an=el('path',{d:cv.d,class:'flowanim','stroke-width':Math.max(1.2/K,width(f.mw)*0.45)},g); an.style.animationDuration=flowSecs(f)*K+'s';
     arrowHead(g,cv,f.mw,'money');
     const hit=el('path',{d:cv.d,class:'hit','stroke-width':20/K},g);
-    hit.addEventListener('mousemove',e=>showTip(e,`<b>${f.label}</b>`+row(`${ZN[payer]} pays ${ZN[payee]}`,cash(gb,sym))+row('for power flowing the other way',fmt(Math.abs(f.mw)))+'<div class="hint">wholesale, for the half-hour</div>'));
+    hit.addEventListener('mousemove',e=>showTip(e,`<b>${f.label}</b>`+row(`${ZN[payer]} pays ${ZN[payee]}`,cash(gb,cur,T))+row('for power flowing the other way',fmt(Math.abs(f.mw)))+'<div class="hint">wholesale, for the half-hour</div>'+fxTip(cur,T)));
     hit.addEventListener('mouseleave',hideTip);
-    if(Math.abs(f.mw)>=labelMin(f)){ const off=14/K+width(f.mw)/2; const t=el('text',{x:cv.mx+cv.nx*off,y:cv.my+cv.ny*off+6/K,class:'mlabel'},gFlow); t.textContent=cash(gb,sym); } }
+    if(Math.abs(f.mw)>=labelMin(f)){ const off=14/K+width(f.mw)/2; const t=el('text',{x:cv.mx+cv.nx*off,y:cv.my+cv.ny*off+6/K,class:'mlabel'},gFlow); t.textContent=cash(gb,cur,T); } }
   for(const z in NODE){ const c=el('circle',{cx:NODE[z][0],cy:NODE[z][1],r:(isIE(z)?5:7)/K,fill:'var(--money)',stroke:'var(--surface-1)','stroke-width':2/K,style:'cursor:pointer'},gFlow); c.addEventListener('click',()=>select(z,false,true)); c.addEventListener('mousemove',e=>showTip(e,zoneTip(z))); c.addEventListener('mouseleave',hideTip); }
 }
 function stack(container,keys,parts){ // parts: {key: mw}
@@ -1035,24 +1093,22 @@ function panel(){
   countryView(shownCty);
   if(selected) zonePanel(selected);
 }
-const pe=v=>UNIT==='kwh'?(v/10).toFixed(1)+'c':'€'+Math.round(v);   // SEM prices, held in €/MWh
 function ieCI(){ let e=0,tot=0; for(const [f,v] of Object.entries(R.ie.nat)){ e+=v*(EF[f]??300); tot+=v; } for(const c of R.ics) if(c.farSys==='ie'&&c.mw<0){ e+=-c.mw*zoneCI(c.zone); tot+=-c.mw; } return tot?e/tot:0; }
 const tileHtml=(k,v,n)=>`<div class="tile"><div class="k">${k}</div><div class="v">${v}</div><div class="n">${n}</div></div>`;
 function iePricePanel(){
   if(!R) return;
   const ip=R.iep, da=ip&&ip.da, prev=ip&&ip.prev, imb=ip&&ip.imb, shown=da||prev, wait=ip===undefined?'loading':'not available';
-  const per=v=>`${v}<span style="font-size:13px;font-weight:500"> ${puLab()}</span>`, alt=eur=>UNIT==='kwh'?'€'+Math.round(eur)+'/MWh':(eur/10).toFixed(1)+'c/kWh';
+  const T=R.spStart, per=v=>`${v}<span style="font-size:13px;font-weight:500"> ${puLab()}</span>`, alt=(eur,t)=>priceAlt(eur,'EUR',t);
   document.getElementById('ieptiles').innerHTML=
-    tileHtml('Day-ahead price',per(shown?pe(shown.eur):'–'),da?alt(da.eur):prev?`<b>${fmtT(new Date(prev.t),true)}</b>, the latest listed · ${alt(prev.eur)}`:wait)+
-    tileHtml('Imbalance price',per(imb?pe(imb.eur):'–'),imb?`${fmtT(new Date(imb.t))} · ${alt(imb.eur)}`:wait);
+    tileHtml('Day-ahead price',per(shown?pe(shown.eur,shown.t??T):'–'),da?alt(da.eur,T):prev?`<b>${fmtT(new Date(prev.t),true)}</b>, the latest listed · ${alt(prev.eur,prev.t)}`:wait)+
+    tileHtml('Imbalance price',per(imb?pe(imb.eur,imb.t):'–'),imb?`${fmtT(new Date(imb.t))} · ${alt(imb.eur,imb.t)}`:wait);
   const box=document.getElementById('iepchart'), note=document.getElementById('iepnote'), end=liveStart||R.spStart, rows=[];
   for(let t=end-48*3600000;t<=end;t+=1800000) rows.push({t,da:IEGrid.DA.get(t)??null,imb:IEGrid.IMB.get(t)??null});
   if(!rows.some(o=>o.da!=null||o.imb!=null)){ box.innerHTML=`<p class="hint">${ip===undefined?'Loading Irish prices…':'Irish price data unavailable.'}</p>`; note.textContent=''; return; }
-  priceChart(box,rows,{label:'Day-ahead and imbalance prices in Ireland over the last two days, in euro', tick:v=>UNIT==='kwh'?v/10+'c':'€'+v, dot:'da',
-    series:[{key:'imb',colour:'var(--f-imports)',width:1.6,dash:'4 3'},{key:'da',colour:'var(--text-primary)',width:2}],
-    text:o=>`${o.da!=null?pe(o.da):'–'} / ${o.imb!=null?pe(o.imb):'–'}`});
+  priceChart(box,rows,{label:'Day-ahead and imbalance prices in Ireland over the last two days', cur:'EUR', dot:'da',
+    series:[{key:'imb',colour:'var(--f-imports)',width:1.6,dash:'4 3'},{key:'da',colour:'var(--text-primary)',width:2}]});
   const last=rows.filter(o=>o.da!=null).pop();
-  note.textContent=last&&last.t>=end?'':`Day-ahead results are listed about a day late${last?`, so that line stops at ${fmtT(new Date(last.t),true)}`:''}.`;
+  note.textContent=[last&&last.t>=end?'':`Day-ahead results are listed about a day late${last?`, so that line stops at ${fmtT(new Date(last.t),true)}`:''}.`,chartNote('EUR',(shown&&shown.t)||T)].filter(Boolean).join(' ');
 }
 function irelandPanel(){
   if(!R) return;
@@ -1089,18 +1145,19 @@ const czones=cc=>Object.keys(GEO.zones).filter(z=>ctyOf(z)===cc&&!GEO.zones[z].i
 const priceZone=cc=>selected&&ctyOf(selected)===cc?selected:(czones(cc).find(z=>zonePrice(z,R.spStart)!=null)||czones(cc)[0]);
 function cPricePanel(cc){
   const tiles=document.getElementById(cc+'ptiles'), box=document.getElementById(cc+'pchart'), note=document.getElementById(cc+'pnote'), z=priceZone(cc), many=czones(cc).length>1&&cc!=='fr';
-  const now=zonePrice(z,R.spStart), per=v=>`${v}<span style="font-size:13px;font-weight:500"> ${puLab()}</span>`, alt=eur=>UNIT==='kwh'?'€'+Math.round(eur)+'/MWh':(eur/10).toFixed(1)+'c/kWh';
+  const T=R.spStart, now=zonePrice(z,T), per=v=>`${v}<span style="font-size:13px;font-weight:500"> ${puLab()}</span>`, alt=(eur,t)=>priceAlt(eur,'EUR',t);
   // imbalance: the latest published half-hour at or before the one shown
   let it=null; for(let t=R.spStart;t>=R.spStart-3*3600000&&it==null;t-=1800000) if(zoneImb(z,t)!=null) it=t;
   const imb=it!=null?zoneImb(z,it):null, imbL=it!=null?zoneImb(z,it,true):null, at=many?` in ${ZN[z]}`:'';
-  tiles.innerHTML=tileHtml('Day-ahead price'+at,per(now!=null?pe(now):'–'),now!=null?`${fmtT(new Date(R.spStart))} · ${alt(now)}`:'not available')+
-    tileHtml('Imbalance price'+at,per(imb!=null?pe(imb):'–'),imb!=null?`${fmtT(new Date(it))}, if short · ${alt(imb)}${imbL!=null&&imbL!==imb?`<br>if long ${pe(imbL)}${puLab()}`:''}`:'not published');
+  tiles.innerHTML=tileHtml('Day-ahead price'+at,per(now!=null?pe(now,T):'–'),now!=null?`${fmtT(new Date(T))} · ${alt(now,T)}`:'not available')+
+    tileHtml('Imbalance price'+at,per(imb!=null?pe(imb,it):'–'),imb!=null?`${fmtT(new Date(it))}, if short · ${alt(imb,it)}${imbL!=null&&imbL!==imb?`<br>if long ${pe(imbL,it)}${puLab()}`:''}`:'not published');
   const end=liveStart||R.spStart, rows=[]; for(let t=end-48*3600000;t<=end+86400000;t+=1800000) rows.push({t,da:zonePrice(z,t),imb:zoneImb(z,t)});
   while(rows.length&&rows[rows.length-1].da==null&&rows[rows.length-1].imb==null) rows.pop();
   if(!rows.some(o=>o.da!=null||o.imb!=null)){ box.innerHTML=`<p class="hint">No price data for ${many?ZN[z]:CN[cc]}.</p>`; note.textContent=''; return; }
-  priceChart(box,rows,{label:`Day-ahead and imbalance prices${at} over the last two days, with the day ahead, in euro`, tick:v=>UNIT==='kwh'?v/10+'c':'€'+v, dot:'da',
-    series:[{key:'imb',colour:'var(--f-imports)',width:1.6,dash:'4 3'},{key:'da',colour:'var(--text-primary)',width:2}], text:o=>`${o.da!=null?pe(o.da):'–'} / ${o.imb!=null?pe(o.imb):'–'}`});
-  note.textContent='Day-ahead results are known a day in advance, so that line runs past now. The imbalance price shown is the one for those short of their contracts.'+(many?` Showing ${ZN[z]}: pick another zone on the map for its prices.`:'')+(cc==='fr'?' Both from RTE.':'');
+  priceChart(box,rows,{label:`Day-ahead and imbalance prices${at} over the last two days, with the day ahead`, cur:'EUR', dot:'da',
+    series:[{key:'imb',colour:'var(--f-imports)',width:1.6,dash:'4 3'},{key:'da',colour:'var(--text-primary)',width:2}]});
+  note.textContent='Day-ahead results are known a day in advance, so that line runs past now. The imbalance price shown is the one for those short of their contracts.'+(many?` Showing ${ZN[z]}: pick another zone on the map for its prices.`:'')+(cc==='fr'?' Both from RTE.':'')+(n=>n?' '+n:'')(chartNote('EUR',T))
+    +(cc==='pl'&&CUR==='PLN'&&fx('EUR',T)?' PSE publishes these prices in złoty. The map holds them in euro, at the National Bank of Poland’s rate, and turns them back at the ECB’s, so they can differ a little from PSE’s own złoty figures.':'');   // server/pl.mjs
 }
 function countryPanel(cc){
   if(!R) return; const set=(id,html)=>{ document.getElementById(id).innerHTML=html; }, F=R.cty&&R.cty[cc], name=CN[cc];
@@ -1149,8 +1206,8 @@ const SLUG={_A:'eastern',_B:'east-midlands',_C:'london',_D:'merseyside-n-wales',
 for(const [z,v] of Object.entries(GEO.zones)) if((v.fr||v.cty)&&v.slug&&!v.island) SLUG[z]=v.slug;
 function select(z,noHash,user){ if(GEO.zones[z]&&GEO.zones[z].island) return; selected=z; if(user) focus3d(ctyOf(z)); showCountry(ctyOf(z)); if(R&&isCty(z)&&!(R.cty&&R.cty[ctyOf(z)])) cPricePanel(ctyOf(z)); if(user&&innerWidth<900) setTimeout(()=>document.getElementById('zonepanel').scrollIntoView({behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth',block:'start'}),50); for(const [k,p] of Object.entries(zonePaths)) p.classList.toggle('sel',k===z); if(!noHash){ try{ history.replaceState(null,'','#'+SLUG[z]); }catch(e){} } if(R){ zonePanel(z); colourZones(); } }
 function zoneBal(z){ if(!BAL||isIE(z)||isCty(z)) return ''; const us=BAL.units.filter(u=>u.z===z); if(!us.length) return `<p class="ci">No balancing payments here in ${balPeriod()}.</p>`; const s=balSummary(us);
-  const parts=[]; if(s.up) parts.push(`<b>${gbp(s.up)}</b> paid to make ${mwh(s.vUp)} more`); if(s.downPaid) parts.push(`<b>${gbp(s.downPaid)}</b> paid to make ${mwh(s.vDownPaid)} less`); if(s.downBack) parts.push(`<b>${gbp(s.downBack)}</b> paid back for making ${mwh(s.vDownBack)} less`);
-  return `<p class="ci">Balancing payments here, ${balPeriod()} (totals for the half-hour): ${parts.join('; ')}.</p>`; }
+  const T=BAL.t, note=fxNote('GBP',T), parts=[]; if(s.up) parts.push(`<b>${gbp(s.up,T)}</b> paid to make ${mwh(s.vUp)} more`); if(s.downPaid) parts.push(`<b>${gbp(s.downPaid,T)}</b> paid to make ${mwh(s.vDownPaid)} less`); if(s.downBack) parts.push(`<b>${gbp(s.downBack,T)}</b> paid back for making ${mwh(s.vDownBack)} less`);
+  return `<p class="ci">Balancing payments here, ${balPeriod()} (totals for the half-hour): ${parts.join('; ')}.${note?` <span class="hint">${note}</span>`:''}</p>`; }
 function zonePanel(z){
   const q=R.zones[z], mix=R.mix[z], fm=R.fmix[z];
   if(q.nodata){ document.getElementById('zonepanel').innerHTML=`<h2>${ZN[z]}</h2><p class="hint">${R.pending.has(ctyOf(z))?'Loading…':`No ${ADJ[ctyOf(z)]||''} data for this half-hour.`}</p>`; return; }
@@ -1183,8 +1240,20 @@ function updateLegendMoney(){ document.querySelectorAll('.lg-power').forEach(n=>
 document.addEventListener('keydown',e=>{ if(e.target.closest('input,textarea'))return; if(e.key==='ArrowLeft')document.getElementById('prev').click(); if(e.key==='ArrowRight'&&offset>0)document.getElementById('next').click(); });
 document.getElementById('fkeys').innerHTML=FUELS.filter(f=>f[0]!=='Imports').map(([k])=>`<span><i class="sw" style="background:${FCOL[k]}"></i>${k==='Other'?'Other (storage, oil, coal)':k}</span>`).join('');
 document.getElementById('tPlants').onchange=e=>{ svg.classList.toggle('hide-plants',!e.target.checked); drawBal(); };
-function setUnit(u){ UNIT=u; try{ localStorage.setItem('gbpf-unit',u); }catch(e){} document.querySelectorAll('.unitctl button').forEach(b=>{ b.classList.toggle('on',b.dataset.u===u); b.setAttribute('aria-pressed',b.dataset.u===u); }); if(R){ countryView(shownCty); if(PRICES){ pricePanel(); moneyPanel(); } } }
-document.querySelectorAll('.unitctl button').forEach(b=>b.onclick=()=>setUnit(b.dataset.u)); setUnit(UNIT);
+// the header's switches: what they say follows the currency and the date (CET, or CEST in summer); the legend's too
+const curSel=document.getElementById('cur'); curSel.innerHTML=Object.entries(CURS).map(([k,C])=>`<option value="${k}">${C.sym} ${k}</option>`).join('');
+function labels(){ const C=CURS[CUR], t=R?R.spStart:Date.now(), on=(b,v)=>{ b.classList.toggle('on',v); b.setAttribute('aria-pressed',v); };
+  curSel.value=CUR;
+  document.querySelectorAll('.unitctl button[data-u]').forEach(b=>{ b.textContent=b.dataset.u==='kwh'?`${C.sub}/kWh`:`${C.sym}/MWh`; on(b,b.dataset.u===UNIT); });
+  document.querySelectorAll('.unitctl button[data-tz]').forEach(b=>{ if(b.dataset.tz==='cet') b.textContent=cetName(t); on(b,b.dataset.tz===TZ); });
+  const g=CURS[curAt('GBP',t)].tag, e=CURS[curAt('EUR',t)].tag;   // not the chosen currency where there is no rate
+  document.getElementById('lgCur').textContent=g===e?g:`${g} in Britain, ${e} elsewhere`; document.getElementById('lgBal').textContent=g; }
+// after a change of currency, units, time zone or rates: everything that shows money or a time, from what is already loaded
+function refresh(){ labels(); if(!R) return; hideTip(); if(stampNow) stampNow(); panel(); pricePanel(); moneyPanel(); drawBal(); colourZones(); if(mode==='money'&&LS.view!=='land') drawLayers(); }
+curSel.onchange=()=>{ CUR=curSel.value; keep('cur',CUR); refresh(); };
+document.querySelectorAll('.unitctl button[data-u]').forEach(b=>b.onclick=()=>{ UNIT=b.dataset.u; keep('unit',UNIT); refresh(); });
+document.querySelectorAll('.unitctl button[data-tz]').forEach(b=>b.onclick=()=>{ TZ=b.dataset.tz; keep('tz',TZ); clocks(); refresh(); });
+labels();
 document.getElementById('tBal').onchange=e=>svg.classList.toggle('hide-bal',!e.target.checked);
 // the moving dots follow the system's reduced-motion setting until the visitor chooses for themselves
 const calm=matchMedia('(prefers-reduced-motion: reduce)'), tDots=document.getElementById('tDots');

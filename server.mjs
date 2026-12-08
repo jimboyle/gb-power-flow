@@ -9,6 +9,7 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { readdirSync, readFileSync, writeFileSync, renameSync, mkdirSync } from 'node:fs';
+import { memo, fetchRetry } from './server/util.mjs';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url)), PORT = Number(process.env.PORT) || 5190;
 const FILES = { '/': ['index.html', 'text/html; charset=utf-8'], '/index.html': ['index.html', 'text/html; charset=utf-8'],
@@ -253,6 +254,23 @@ async function franceResponse(t) {
 }
 let frLast = null;
 
+// --- Exchange rates, at /api/fx: the European Central Bank's euro foreign exchange reference rates, units of each currency
+// for one euro, working days, published about 16:00 CET (free to reuse with the source named). Only the currencies of the
+// map's countries are passed on: { 'YYYY-MM-DD': { GBP, PLN, CZK, HUF, RON, DKK, SEK, NOK }, ... }. The 90-day file is kept
+// 6 hours. Not a country: there is no server/fx.mjs.
+const ECB = 'https://www.ecb.europa.eu/stats/eurofxref/eurofxref-hist-90d.xml';
+const FX_CURRENCIES = ['GBP', 'PLN', 'CZK', 'HUF', 'RON', 'DKK', 'SEK', 'NOK'];
+const fxRates = () => memo('fx|ecb', 6 * 36e5, async () => {
+  const x = await fetchRetry(ECB, { as: 'text', timeout: 20000 }), out = {};
+  for (const day of x.split(/<Cube\s+time=/).slice(1)) {
+    const d = /^['"](\d{4}-\d\d-\d\d)['"]/.exec(day)?.[1], r = {};
+    for (const m of day.matchAll(/currency=['"]([A-Z]{3})['"]\s+rate=['"]([\d.]+)['"]/g)) if (FX_CURRENCIES.includes(m[1]) && +m[2] > 0) r[m[1]] = +m[2];
+    if (d && Object.keys(r).length) out[d] = r;
+  }
+  if (!Object.keys(out).length) throw Object.assign(new Error('no rates in the ECB file'), { code: 502 });
+  return Object.fromEntries(Object.entries(out).sort());
+});
+
 // Countries added under docs/COUNTRY.md: one module each in server/, loaded on first use
 const COUNTRIES = (() => { try { return readdirSync(path.join(ROOT, 'server')).map(f => /^([a-z]{2})\.mjs$/.exec(f)?.[1]).filter(Boolean); } catch { return []; } })();
 const modules = new Map();
@@ -261,14 +279,15 @@ const country = cc => { if (!modules.has(cc)) modules.set(cc, import(pathToFileU
 // ---------- the last good live reply for each feed: served at once, renewed behind, kept on disk over restarts
 const STATE = process.env.STATE_DIRECTORY?.split(':')[0] || path.join(ROOT, 'cache');   // systemd sets it (StateDirectory=)
 try { mkdirSync(STATE, { recursive: true }); } catch (e) { console.warn('cache:', e.message); }
-const KEEP = 3 * 36e5, RENEW = 4 * 60000;
+const KEEP = 3 * 36e5, RENEW = 4 * 60000, KEEP_FX = 7 * 864e5;   // a rate table stays good over a long weekend
 const feeds = new Map(Object.entries({
   fr: () => franceResponse(null),
   'ie-prices': () => IE.priceRows(),
+  fx: fxRates,
   ...Object.fromEntries(COUNTRIES.map(cc => [cc, async () => (await country(cc)).respond(null)])),
 }).map(([name, build]) => {
-  const feed = { name, build, file: path.join(STATE, name + '.json'), body: null, at: 0, tried: 0, busy: null };
-  try { const s = JSON.parse(readFileSync(feed.file, 'utf8')); if (Date.now() - s.at < KEEP) Object.assign(feed, { body: s.body, at: s.at }); } catch {}
+  const feed = { name, build, keep: name === 'fx' ? KEEP_FX : KEEP, file: path.join(STATE, name + '.json'), body: null, at: 0, tried: 0, busy: null };
+  try { const s = JSON.parse(readFileSync(feed.file, 'utf8')); if (Date.now() - s.at < feed.keep) Object.assign(feed, { body: s.body, at: s.at }); } catch {}
   return [name, feed];
 }));
 // `at` is when this reply first appeared: a publisher (or module) that keeps repeating one does not keep it young
@@ -285,7 +304,7 @@ function renew(feed) {
 }
 const renewBehind = feed => renew(feed).catch(e => console.warn(`${feed.name}:`, e.message));
 async function lastGood(feed) {
-  if (!feed.body || Date.now() - feed.at >= KEEP) return renew(feed);
+  if (!feed.body || Date.now() - feed.at >= feed.keep) return renew(feed);
   if (Date.now() - feed.tried > RENEW) renewBehind(feed);
   return feed.body;
 }
@@ -317,15 +336,16 @@ http.createServer(async (req, res) => {
       if (!/^\d{4}-\d\d-\d\d$/.test(date) || Number.isNaN(t) || t > Date.now() + 864e5 || t < Date.now() - 8 * 864e5) return send(400, '{"error":"date out of range"}', 'application/json');
       return json(JSON.stringify(await eirgrid(date)), date < today());
     }
-    // /api/fr and /api/<cc> for each server/<cc>.mjs (docs/COUNTRY.md); Ireland's SEMO relay at /api/ie and /api/ie-prices
+    // /api/fr and /api/<cc> for each server/<cc>.mjs (docs/COUNTRY.md); Ireland's SEMO relay at /api/ie and /api/ie-prices;
+    // the ECB's exchange rates at /api/fx, which take no time
     const name = /^\/api\/([a-z]{2}|ie-prices)$/.exec(url.pathname)?.[1];
     if (name && (name === 'ie' || feeds.has(name))) {
-      const s = url.searchParams.get('t'), t = s == null || s === '' || name === 'ie-prices' ? null : +s;
+      const s = url.searchParams.get('t'), t = s == null || s === '' || name === 'ie-prices' || name === 'fx' ? null : +s;
       if (t !== null && (!Number.isFinite(t) || t > Date.now() + 36e5 || t < Date.now() - 8 * 864e5)) return send(400, '{"error":"t out of range"}', 'application/json');
       try {
         const body = name === 'ie' ? JSON.stringify(await ieStep(t ?? Date.now())) : t === null ? await lastGood(feeds.get(name))
           : JSON.stringify(name === 'fr' ? await franceResponse(t) : await (await country(name)).respond(t));
-        return json(body, t !== null && t < Date.now() - KEEP);
+        return json(body, name === 'fx' || (t !== null && t < Date.now() - KEEP));
       } catch (e) { const code = e.code === 502 ? 502 : 500; return send(code, JSON.stringify({ error: e.message }), 'application/json'); }
     }
     const f = files.get(url.pathname);
