@@ -68,40 +68,99 @@ for (const el of raw.ways) {
 }
 
 // Bridging. OpenStreetMap often maps a pipeline in pieces that stop short of each other (Ireland: 610 pieces, 347 under
-// 500 m, and 191 piece ends 50 m to 2 km from the next piece), so the drawn network looks broken where the pipe is not.
-// Each piece end is joined to the nearest end of another piece within 2 km, if the join carries on roughly the way the
-// piece was heading (within 50 degrees), so two parallel pipes are not cross-linked; and to the nearest point of any
-// other piece within 0.3 km (a pipe meeting another mid-way). Longer gaps stay open: those pipes are not mapped.
-// Each bridge is drawn in its piece's class. The page says small gaps were bridged.
-const BR_END = 2, BR_MID = 0.3, BR_COS = Math.cos(50 * Math.PI / 180);
-const all = [...lines.transmission.map(p => ['transmission', p]), ...lines.other.map(p => ['other', p])];
-const cell = 2, grid = new Map(), key = (x, y) => Math.floor(x / cell) + ',' + Math.floor(y / cell);
-all.forEach(([, p], i) => p.forEach((q, j) => { const k = key(q[0], q[1]); (grid.get(k) || grid.set(k, []).get(k)).push([i, j]); }));
-const near = (q, i) => { const out = [], cx = Math.floor(q[0] / cell), cy = Math.floor(q[1] / cell);
-  for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) for (const h of grid.get((cx + dx) + ',' + (cy + dy)) || []) if (h[0] !== i) out.push(h);
+// 500 m, piece ends up to tens of km apart), so the drawn network looks broken where the pipe is not. The owner chose
+// (2026-12-08) a joined-up drawing over strict accuracy, so loose ends are joined by straight lines, by logic:
+//   1. touching: an end within 10 m of another piece is already joined
+//   2. end to end: loose ends are paired, best pair first, when each end points towards the other (within 60 degrees
+//      of its heading over its last km), so parallel pipes are not cross-linked; score = distance divided by how well
+//      the headings line up. Pieces under 1 km (marker-post fragments, heading unreliable) join only within 2 km;
+//      joins over 5 km need both pieces 3 km or longer and in line within 35 degrees; over 25 km, both 5 km or longer
+//      and within 25 degrees; nothing over 60 km. Up to four rounds: pieces joined in one round count as one longer
+//      pipe in the next, so a pipe mapped in fragments still gets its long gaps closed
+//   3. end to pipe: an end still loose joins the nearest point of another piece within 3 km that it heads towards
+//      (within 45 degrees; 1 km for short pieces; 15 km within 30 degrees for pieces 3 km or longer), or within 0.5 km
+//      in any direction (a branch meeting a main)
+//   No join over 3 km may cut across an existing pipe: a real gap carries a pipe on, it does not cross another
+// No join crosses the sea or enters France (ODRÉ draws France). Each join is drawn as transmission if either side is.
+// First, OpenStreetMap ways that meet end to end (and only there) are merged into one chain, so a pipe mapped as many
+// short ways counts as one long pipe below; that also shrinks the file.
+const chains = ls => { const kf = q => Math.round(q[0] * 50) + ',' + Math.round(q[1] * 50), at = new Map(), seen = new Set(), out = [];
+  ls.forEach((p, i) => { for (const e of [0, 1]) { const k = kf(e ? p.at(-1) : p[0]); (at.get(k) || at.set(k, []).get(k)).push([i, e]); } });
+  const walk = (i, fromEnd) => { let pts = fromEnd ? [...ls[i]].reverse() : [...ls[i]]; seen.add(i);
+    for (;;) { const nx = (at.get(kf(pts.at(-1))) || []).filter(([j]) => !seen.has(j)); if ((at.get(kf(pts.at(-1))) || []).length !== 2 || nx.length !== 1) return pts;
+      const [j, e] = nx[0]; seen.add(j); pts = pts.concat((e ? [...ls[j]].reverse() : ls[j]).slice(1)); } };
+  ls.forEach((p, i) => { if (seen.has(i)) return; for (const e of [0, 1]) if ((at.get(kf(e ? p.at(-1) : p[0])) || []).length !== 2) { out.push(walk(i, !!e)); return; } });
+  ls.forEach((p, i) => { if (!seen.has(i)) out.push(walk(i, false)); });   // closed loops
   return out; };
-const bridges = { transmission: [], other: [] }, seen = new Set(), linked = new Set(); let bKm = 0;
-all.forEach(([cls, p], i) => {
-  if (p.length < 2) return;
-  for (const [e, prev] of [[p[0], p[1]], [p.at(-1), p.at(-2)]]) {
-    let dl = Math.hypot(e[0] - prev[0], e[1] - prev[1]) || 1; const hx = (e[0] - prev[0]) / dl, hy = (e[1] - prev[1]) / dl;
-    let best = null, bd = Infinity, touch = false;
-    for (const [k, j] of near(e, i)) {
-      const o = all[k][1], q = o[j], d = Math.hypot(q[0] - e[0], q[1] - e[1]);
-      if (d < 0.01) { touch = true; linked.add(i).add(k); break; }   // already joined
-      const isEnd = j === 0 || j === o.length - 1;
-      if (isEnd ? d > BR_END || ((q[0] - e[0]) * hx + (q[1] - e[1]) * hy) / d < BR_COS : d > BR_MID) continue;
-      if (d < bd) { bd = d; best = [k, q]; }
-    }
-    if (touch || !best) continue;
-    const id = [Math.min(i, best[0]), Math.max(i, best[0])].join('-'); if (seen.has(id)) continue; seen.add(id);
-    bridges[cls].push([e, best[1]]); bKm += bd; linked.add(i).add(best[0]);
-  }
-});
-stats.bridges = bridges.transmission.length + bridges.other.length; stats.bridgeKm = Math.round(bKm);
-// short pieces are kept when they join or are bridged to another (they carry the network); lone ones under 0.5 km are dropped
-const keep = new Set(all.filter(([, p], i) => linked.has(i) || lineKm(p) >= 0.5).map(([, p]) => p));
-for (const c of ['transmission', 'other']) lines[c] = lines[c].filter(p => keep.has(p)).concat(bridges[c]);
+const nWays = lines.transmission.length + lines.other.length;
+const gridFor = (cell, pts) => { const g = new Map();
+  for (const [q, v] of pts) { const k = Math.floor(q[0] / cell) + ',' + Math.floor(q[1] / cell); (g.get(k) || g.set(k, []).get(k)).push(v); } return g; };
+const around = (g, cell, q, r) => { const out = [], cx = Math.floor(q[0] / cell), cy = Math.floor(q[1] / cell), n = Math.ceil(r / cell);
+  for (let dx = -n; dx <= n; dx++) for (let dy = -n; dy <= n; dy++) for (const v of g.get((cx + dx) + ',' + (cy + dy)) || []) out.push(v); return out; };
+// heading at an end: from the point about 1 km back along the piece
+const heading = (p, atEnd) => { const seq = atEnd ? [...p].reverse() : p, e = seq[0]; let b = seq[1];
+  for (const q of seq) { b = q; if (Math.hypot(q[0] - e[0], q[1] - e[1]) >= 1) break; }
+  const d = Math.hypot(e[0] - b[0], e[1] - b[1]) || 1; return [(e[0] - b[0]) / d, (e[1] - b[1]) / d]; };
+const okJoin = (a, b) => { const m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], d = Math.hypot(a[0] - b[0], a[1] - b[1]);
+  return !inside(m, france) && (d < 2 || onLand(m)); };
+const C2 = Math.cos(60 * Math.PI / 180), C2L = Math.cos(35 * Math.PI / 180), C2X = Math.cos(25 * Math.PI / 180), C3 = Math.cos(45 * Math.PI / 180);
+let bN = 0, bKm = 0, lone = new Set();
+// one round: merge chains, find loose ends, join them; joined pieces become longer chains for the next round
+const round = () => {
+  lines.transmission = chains(lines.transmission); lines.other = chains(lines.other);
+  const all = [...lines.transmission.map(p => ['transmission', p]), ...lines.other.map(p => ['other', p])];
+  const vtx = gridFor(1, all.flatMap(([, p], i) => p.map((q, j) => [q, [i, j]])));
+  // segments by 2 km cell, to reject long joins that cut across an existing pipe
+  const segs = new Map(); all.forEach(([, p], i) => { for (let j = 1; j < p.length; j++) { const a = p[j - 1], b = p[j];
+    const x0 = Math.floor(Math.min(a[0], b[0]) / 2), x1 = Math.floor(Math.max(a[0], b[0]) / 2), y0 = Math.floor(Math.min(a[1], b[1]) / 2), y1 = Math.floor(Math.max(a[1], b[1]) / 2);
+    for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) { const k = x + ',' + y; (segs.get(k) || segs.set(k, []).get(k)).push([a, b]); } } });
+  const cross = (a, b, c, d) => { const o = (p, q, r) => (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]);
+    return o(a, b, c) * o(a, b, d) < 0 && o(c, d, a) * o(c, d, b) < 0; };
+  const cuts = (a, b) => { const d = Math.hypot(b[0] - a[0], b[1] - a[1]); if (d <= 3) return false; const seen = new Set();
+    // shrink the join 0.2 km at each end so the pipes it joins do not count
+    const u = [(b[0] - a[0]) / d, (b[1] - a[1]) / d], A = [a[0] + u[0] * 0.2, a[1] + u[1] * 0.2], B = [b[0] - u[0] * 0.2, b[1] - u[1] * 0.2];
+    for (let t = 0; t <= d; t += 1) { const k = Math.floor((a[0] + u[0] * t) / 2) + ',' + Math.floor((a[1] + u[1] * t) / 2); if (seen.has(k)) continue; seen.add(k);
+      for (const [c, e] of segs.get(k) || []) if (cross(A, B, c, e)) return true; } return false; };
+  const ends = [], looseCount = new Map();
+  all.forEach(([, p], i) => { if (p.length < 2) return;
+    for (const atEnd of [false, true]) { const e = atEnd ? p.at(-1) : p[0];
+      const touch = around(vtx, 1, e, 0.01).some(([k, j]) => k !== i && Math.hypot(all[k][1][j][0] - e[0], all[k][1][j][1] - e[1]) < 0.01);
+      if (!touch) { ends.push({ i, e, h: heading(p, atEnd), L: lineKm(p) }); looseCount.set(i, (looseCount.get(i) || 0) + 1); } } });
+  const bridges = { transmission: [], other: [] }, joined = new Set();
+  const add = (i, k, a, b) => { const cls = all[i][0] === 'transmission' || all[k][0] === 'transmission' ? 'transmission' : 'other';
+    bridges[cls].push([a, b]); bN++; bKm += Math.hypot(a[0] - b[0], a[1] - b[1]); joined.add(i).add(k); };
+  // end to end
+  const endGrid = gridFor(5, ends.map((x, n) => [x.e, n])), pairs = [];
+  ends.forEach((a, n) => { for (const m of around(endGrid, 5, a.e, 60)) { if (m <= n) continue; const b = ends[m]; if (b.i === a.i) continue;
+    const dx = b.e[0] - a.e[0], dy = b.e[1] - a.e[1], d = Math.hypot(dx, dy); if (d > 60 || d < 0.01) continue;
+    const ca = (dx * a.h[0] + dy * a.h[1]) / d, cb = -(dx * b.h[0] + dy * b.h[1]) / d, short = Math.min(a.L, b.L);
+    if (short < 1 && d > 2) continue;                                   // a fragment's heading means little: near joins only
+    if (d > 25 && (short < 5 || ca < C2X || cb < C2X)) continue;        // very long: both pieces long and closely in line
+    if (d > 5 && (short < 3 || ca < C2L || cb < C2L)) continue;         // long: both pieces substantial and in line
+    if (d >= 0.5 && (ca < C2 || cb < C2)) continue;
+    pairs.push([d / ((ca + cb) / 2 + 0.5), n, m]); } });
+  pairs.sort((x, y) => x[0] - y[0]);
+  const used = new Set();
+  for (const [, n, m] of pairs) { if (used.has(n) || used.has(m)) continue; const a = ends[n], b = ends[m];
+    if (!okJoin(a.e, b.e) || cuts(a.e, b.e)) continue; used.add(n).add(m); add(a.i, b.i, a.e, b.e); }
+  // end to pipe
+  const vtx3 = gridFor(3, all.flatMap(([, p], i) => p.map((q, j) => [q, [i, j]])));
+  const C3F = Math.cos(30 * Math.PI / 180);
+  ends.forEach((a, n) => { if (used.has(n)) return; let best = null, bs = Infinity; const reach = a.L < 1 ? 1 : a.L < 3 ? 3 : 15;
+    for (const [k, j] of around(vtx3, 3, a.e, reach)) { if (k === a.i) continue; const q = all[k][1][j];
+      const dx = q[0] - a.e[0], dy = q[1] - a.e[1], d = Math.hypot(dx, dy); if (d > reach || d < 0.01) continue;
+      const c = (dx * a.h[0] + dy * a.h[1]) / d; if (d > 0.5 && c < C3 || d > 3 && c < C3F) continue;
+      const sc = d / (Math.max(c, 0) + 0.5); if (sc < bs) { bs = sc; best = [k, q]; } }
+    if (best && okJoin(a.e, best[1]) && !cuts(a.e, best[1])) { used.add(n); add(a.i, best[0], a.e, best[1]); } });
+  for (const c of ['transmission', 'other']) lines[c] = lines[c].concat(bridges[c]);
+  lone = new Set(all.filter(([, p], i) => looseCount.get(i) === 2 && !joined.has(i) && lineKm(p) < 0.5).map(([, p]) => p));
+  return bridges.transmission.length + bridges.other.length; };
+for (let r = 0; r < 4 && round() > 0; r++);
+lines.transmission = chains(lines.transmission); lines.other = chains(lines.other);
+stats.chains = `${nWays} ways merged into ${lines.transmission.length + lines.other.length} chains`;
+stats.bridges = bN; stats.bridgeKm = Math.round(bKm);
+// lone fragments under 0.5 km, joined to nothing, are dropped
+for (const c of ['transmission', 'other']) lines[c] = lines[c].filter(p => !lone.has(p));
 // one path per class; simplified to 0.6 km (transmission) and 1.5 km (other)
 const path = (ls, tol) => ls.map(p => lineD(simplify(p, tol))).join('');
 const out = {
@@ -110,6 +169,7 @@ const out = {
   compressors: comp.map(c => ({ x: r1(c.x), y: r1(c.y), name: c.name, operator: c.operator, osm: c.osm })),
 };
 writeFileSync(new URL('data/gas-osm.json', root), JSON.stringify(out));
+console.log(stats.chains);
 console.log(`bridged ${stats.bridges} gaps, ${stats.bridgeKm} km in all`);
 console.log(`transmission ${Math.round(stats.transmission)} km in ${lines.transmission.length} ways, other ${Math.round(stats.other)} km in ${lines.other.length}, ${comp.length} compressor stations`);
 console.log('left out:', stats.dropped);
