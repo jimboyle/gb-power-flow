@@ -2438,13 +2438,14 @@ function unitBalText(u){ const out=[];
   return out; }
 const balTip=u=>`<b>${u.name}</b> · ${ZN[u.z]||''}<div style="margin-top:4px">${unitBalText(u).join('<br>')}</div><div class="hint" style="margin-top:4px">Totals for the half-hour ${balPeriod()}, not per hour</div>`+fxTip('GBP',BAL.t);
 const glyph=(t,y)=>{ const g=CURS[curAt('GBP',y)].sym; t.textContent=g; if(g.length>1) t.setAttribute('font-size',t.getAttribute('font-size')*(g.length>2?0.62:0.76)); };   // the currency inside a payment arrow
+const payH=v=>(9+Math.sqrt(Math.abs(v))/14)/Math.sqrt(K);   // payment arrow height: grows with sqrt(£) so area tracks the amount; kept small so arrows don't hide the map
 const PR=new Map();   // drawn station radius by position, so payment markers sit beside their station rather than on it
 function drawBal(){
   gBal.innerHTML=''; if(!R) return; const shown=!document.getElementById('map').classList.contains('hide-plants');
   // biggest last so the largest payments sit on top
   for(const u of (BAL?BAL.units:[]).filter(u=>u.x!=null&&Math.abs(u.tot)>=1000).sort((a,b)=>Math.abs(a.tot)-Math.abs(b.tot))){
     // block arrow with the currency inside; height grows with sqrt(£) so its area tracks the amount, whatever currency is shown
-    const upDir=Math.abs(u.offer)>=Math.abs(u.bid), h=(14+Math.sqrt(Math.abs(u.tot))/6)/Math.sqrt(K), s=upDir?-1:1;
+    const upDir=Math.abs(u.offer)>=Math.abs(u.bid), h=payH(u.tot), s=upDir?-1:1;
     const hw=h*0.47, sw=h*0.27, hb=h*0.05;   // head half-width, shaft half-width, head base (from centre)
     // offset to the left of the station circle (names sit on the right), joined by a short leader line
     const pr=shown?(PR.get(u.x+','+u.y)||0):0, ox=pr?pr+5/K+hw:0, cx=u.x-ox;
@@ -2466,7 +2467,7 @@ function drawBal(){
   for(const [name,q] of Object.entries(byC)){ if(Math.abs(q.gb)<1000) continue;
     const lx=q.lx/q.n, ly=q.ly/q.n, fx=q.fx/q.n, fy=q.fy/q.n, L=Math.hypot(fx-lx,fy-ly)||1, ux=(fx-lx)/L, uy=(fy-ly)/L;
     const px=lx+ux*L*0.68, py=ly+uy*L*0.68, out=q.gb>0, dx=out?ux:-ux, dy=out?uy:-uy;
-    const h=(14+Math.sqrt(Math.abs(q.gb))/6)/Math.sqrt(K), hw=h*0.47, sw=h*0.27, hb=h*0.05, ang=Math.atan2(dy,dx)*180/Math.PI+90;
+    const h=payH(q.gb), hw=h*0.47, sw=h*0.27, hb=h*0.05, ang=Math.atan2(dy,dx)*180/Math.PI+90;
     const c=el('g',{class:'balmark icmark'},gBal), a=el('g',{transform:`translate(${px.toFixed(1)},${py.toFixed(1)}) rotate(${ang.toFixed(1)})`},c);
     el('path',{d:`M0,${-h/2} L${hw},${-hb} L${sw},${-hb} L${sw},${h/2} L${-sw},${h/2} L${-sw},${-hb} L${-hw},${-hb} Z`,'stroke-width':Math.max(1.2/K,h*0.05)},a);
     const t=el('text',{x:px-dx*h*0.14,y:py-dy*h*0.14,'font-size':h*0.42},c), T=R.spStart; glyph(t,T);
