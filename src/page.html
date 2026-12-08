@@ -654,9 +654,9 @@ function drawBal(){
     q.gb+=v; q.mw+=c.mw; q.links.push([c.name,c.mw,v]); if(!q.best||Math.abs(c.mw)>Math.abs(q.best.mw)) q.best={land,far,mw:c.mw}; }
   for(const [name,q] of Object.entries(byC)){ if(Math.abs(q.gb)<1000) continue;
     // the same curve the link is drawn with (drawn from the sending end), so the marker sits on the line
-    const B=q.best, fwd=B.mw<0, cv=curve(fwd?B.land:B.far,fwd?B.far:B.land,0.05), t=fwd?0.3:0.7, u=1-t, [a0,c0,b0]=[cv.a,cv.c,cv.b];
-    const px=u*u*a0[0]+2*u*t*c0[0]+t*t*b0[0], py=u*u*a0[1]+2*u*t*c0[1]+t*t*b0[1];
-    let tx=u*(c0[0]-a0[0])+t*(b0[0]-c0[0]), ty=u*(c0[1]-a0[1])+t*(b0[1]-c0[1]); const L=Math.hypot(tx,ty)||1; tx/=L; ty/=L; if(!fwd){ tx=-tx; ty=-ty; }   // unit vector, Britain outwards
+    const B=q.best, fwd=B.mw<0, cv=curve(fwd?B.land:B.far,fwd?B.far:B.land,0.05), f=fwd?0.3:0.7, u=1-f, [a0,c0,b0]=[cv.a,cv.c,cv.b];
+    const px=u*u*a0[0]+2*u*f*c0[0]+f*f*b0[0], py=u*u*a0[1]+2*u*f*c0[1]+f*f*b0[1];
+    let tx=u*(c0[0]-a0[0])+f*(b0[0]-c0[0]), ty=u*(c0[1]-a0[1])+f*(b0[1]-c0[1]); const L=Math.hypot(tx,ty)||1; tx/=L; ty/=L; if(!fwd){ tx=-tx; ty=-ty; }   // unit vector, Britain outwards
     const out=q.gb>0, dx=out?tx:-tx, dy=out?ty:-ty;
     const h=payH(q.gb), hw=h*0.47, sw=h*0.27, hb=h*0.05, ang=Math.atan2(dy,dx)*180/Math.PI+90;
     const c=el('g',{class:'balmark icmark'},gBal), a=el('g',{transform:`translate(${px.toFixed(1)},${py.toFixed(1)}) rotate(${ang.toFixed(1)})`},c);
