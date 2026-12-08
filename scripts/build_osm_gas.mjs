@@ -160,6 +160,7 @@ for (let r = 0; r < 4 && round() > 0; r++);
 // to its nearest neighbour network, shortest links first (a minimum spanning tree), from a loose pipe end to the nearest
 // point of the other network, up to 40 km, never across the sea, France or another pipe. This is what makes a
 // fragmented country (Ireland) read as one network; those links are the least certain lines on the map.
+// Then dead ends: see below.
 { lines.transmission = chains(lines.transmission); lines.other = chains(lines.other);
   const all = [...lines.transmission.map(p => ['transmission', p]), ...lines.other.map(p => ['other', p])];
   const par = all.map((_, i) => i), find = i => par[i] === i ? i : (par[i] = find(par[i])), uni = (a, b) => { a = find(a); b = find(b); if (a !== b) par[a] = b; return a !== b; };
@@ -182,7 +183,22 @@ for (let r = 0; r < 4 && round() > 0; r++);
   cand.sort((x, y) => x[0] - y[0]); let nL = 0;
   for (const [d, i, k, e, q] of cand) { if (find(i) === find(k) || !okJoin(e, q) || cuts(e, q)) continue; uni(i, k);
     const cls = all[i][0] === 'transmission' || all[k][0] === 'transmission' ? 'transmission' : 'other'; lines[cls].push([e, q]); bN++; bKm += d; nL++; }
-  stats.links = nL; }
+  stats.links = nL;
+  // dead ends: a pipe 3 km or longer that still stops short joins the nearest other pipe it roughly faces (within 60
+  // degrees), up to 20 km, without crossing another pipe
+  const all2 = [...lines.transmission.map(p => ['transmission', p]), ...lines.other.map(p => ['other', p])];
+  const v1 = gridFor(1, all2.flatMap(([, p], i) => p.map((q, j) => [q, [i, j]]))), v5 = gridFor(5, all2.flatMap(([, p], i) => p.map((q, j) => [q, [i, j]])));
+  const CD = Math.cos(60 * Math.PI / 180), add2 = []; let nD = 0;
+  all2.forEach(([cls, p], i) => { if (p.length < 2 || lineKm(p) < 3) return;
+    for (const atEnd of [false, true]) { const e = atEnd ? p.at(-1) : p[0];
+      if (around(v1, 1, e, 0.01).some(([k, j]) => k !== i && Math.hypot(all2[k][1][j][0] - e[0], all2[k][1][j][1] - e[1]) < 0.01)) continue;
+      const h = heading(p, atEnd); let best = null, bs = Infinity;
+      for (const [k, j] of around(v5, 5, e, 20)) { if (k === i) continue; const q = all2[k][1][j], dx = q[0] - e[0], dy = q[1] - e[1], d = Math.hypot(dx, dy);
+        if (d > 20 || d < 0.01) continue; const c = (dx * h[0] + dy * h[1]) / d; if (c < CD) continue;
+        const sc = d / (c + 0.3); if (sc < bs) { bs = sc; best = [k, q, d]; } }
+      if (best && okJoin(e, best[1]) && !cuts(e, best[1])) add2.push([cls === 'transmission' || all2[best[0]][0] === 'transmission' ? 'transmission' : 'other', [e, best[1]], best[2]]); } });
+  for (const [c, l, d] of add2) { lines[c].push(l); bN++; bKm += d; nD++; }
+  stats.deadEnds = nD; }
 lines.transmission = chains(lines.transmission); lines.other = chains(lines.other);
 stats.chains = `${nWays} ways merged into ${lines.transmission.length + lines.other.length} chains`;
 stats.bridges = bN; stats.bridgeKm = Math.round(bKm);
@@ -196,7 +212,7 @@ const out = {
   compressors: comp.map(c => ({ x: r1(c.x), y: r1(c.y), name: c.name, operator: c.operator, osm: c.osm })),
 };
 writeFileSync(new URL('data/gas-osm.json', root), JSON.stringify(out));
-console.log(stats.chains); console.log(`${stats.links} network links`);
+console.log(stats.chains); console.log(`${stats.links} network links, ${stats.deadEnds} dead ends joined`);
 console.log(`bridged ${stats.bridges} gaps, ${stats.bridgeKm} km in all`);
 console.log(`transmission ${Math.round(stats.transmission)} km in ${lines.transmission.length} ways, other ${Math.round(stats.other)} km in ${lines.other.length}, ${comp.length} compressor stations`);
 console.log('left out:', stats.dropped);
