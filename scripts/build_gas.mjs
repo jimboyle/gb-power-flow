@@ -18,9 +18,15 @@
 //               2 a register: Marktstammdatenregister (Bundesnetzagentur, DL-DE BY 2.0) for German storage and LNG units,
 //                 and Eurostat GISCO LAU 2024 (municipal boundaries, (c) EuroGeographics) for the municipality a point is
 //                 named after: a border point sits where that municipality meets the neighbouring country;
-//               3 by hand: the place the operator names (terminal, port, landfall, metering station).
-//               Every row carries a hand position as well. Rows of kinds 1 and 2 must land within 12 km of it, so a
-//               wrong name or a wrong guess stops the build instead of drawing a point in the wrong place.
+//                 the national gazetteers Kadaster PDOK Locatieserver (Netherlands, BAG settlements) and the ONS Index of
+//                 Place Names in Great Britain (Office for National Statistics, OGL), and the EMODnet Human Activities
+//                 port locations (European Commission) for terminals that stand inside a named port;
+//               3 nothing published found: the row says `unverified`, keeps the position the operator's description
+//                 implies (terminal, port, landfall, metering station) and is printed at the end of every build.
+//               Every row carries that described position as well. Rows with a source must land within 12 km of it, so
+//               a wrong name or a wrong guess stops the build instead of drawing a point in the wrong place.
+//               Owner rule (8 Dec 2026): original publishers only, so an own guess is never a source. Each node records
+//               the URL of the layer or service its position came from (`url`).
 //
 // What a node is
 //   One physical site and one role. ENTSOG lists a site once per operator and often once more as a virtual point, so a
@@ -40,6 +46,17 @@ const root = new URL('../', import.meta.url), cache = new URL('inputs/gas/', roo
 const TP = 'https://transparency.entsog.eu/api/v1/';
 // The gas day used only to report how many flowing points the table covers. It does not change data/gas.json.
 const FLOW_DAY = process.env.GAS_DAY || '2026-12-06';
+// Where each position layer is published; every node carries the one it was placed from (`url`).
+const EMODNET_WFS = 'https://ows.emodnet-humanactivities.eu/wfs?service=WFS&version=2.0.0&request=GetFeature&typeNames=emodnet:';
+const ONS = 'https://services1.arcgis.com/ESMARspQHYMw9BZ9/ArcGIS/rest/services/Index%20of%20Place%20Names%20in%20Great%20Britain%20(July%202016)_new/FeatureServer/0';
+const PDOK = 'https://api.pdok.nl/bzk/locatieserver/search/v3_1/free';
+const URLS = {
+  sodir: 'https://factmaps.sodir.no/api/rest/services/DataService/Data/FeatureServer/6100',
+  emodnet: EMODNET_WFS + 'pipelines', port: EMODNET_WFS + 'portlocations',
+  odre: 'https://odre.opendatasoft.com/explore/dataset/trace-du-reseau-grt-250/',
+  lau: 'https://gisco-services.ec.europa.eu/distribution/v2/lau/geojson/LAU_RG_01M_2024_4326.geojson',
+  mastr: 'https://www.marktstammdatenregister.de/MaStR', ons: ONS, pdok: PDOK,
+};
 const nap = ms => new Promise(r => setTimeout(r, ms));
 const r1 = v => Math.round(v * 10) / 10;
 
@@ -165,7 +182,7 @@ async function buildRoutes() {
     const p = f.properties, name = (p.name || '').trim(), named = EMODNET_NAMES.find(n => n[0].test(name));
     const parts = lines(f.geometry).map(l => l.map(proj)); if (!parts.length) continue;
     if (/^Gas/.test(p.medium || '')) for (const pts of parts) noteEnds('emodnet', name, pts);   // every gas line may place a terminal, drawn or not
-    else if (named) for (const pts of parts) noteEnds('emodnet', name, pts);
+    else if (named || /^Gasoducto Magreb$/.test(name)) for (const pts of parts) noteEnds('emodnet', name, pts);   // Maghreb–Europe: EMODnet leaves its medium empty, so only its ends are used (Tarifa), not drawn
     const km = parts.reduce((s, pts) => s + lineKm(pts), 0);
     const ok = named || (p.status === 'Active' && /^Gas/.test(p.medium || '') && p.country !== 'Norway' && km >= 25 && parseFloat(p.size_in) >= 16 && !DEAD.test(name));
     if (ok) cand.push({ name, named, parts, km });
@@ -245,12 +262,15 @@ async function loadLau() {
 //   where  border: the two systems it joins, e.g. 'DE NL'. Other kinds: the country it stands in.
 //   lat, lon  the hand position: the terminal, landfall, station or border crossing the operator names. It is the
 //          position itself when `how` is empty, and the cross-check otherwise.
-//   how    ''                 by hand (source 3); the note says what was placed
+//   how    ''                 nothing published found: the row is `unverified`; the note says what was placed
 //          'sodir:Name'       nearest end of that Sodir line; 'sodir~:Name' its nearest vertex (a landfall along a line)
 //          'emodnet:REGEX'    nearest end of an EMODnet gas line of that name ('emodnet' alone: of any gas line)
 //          'lau:CC:Name'      centre of that municipality (GISCO LAU 2024); '#ID' instead of CC:Name gives the GISCO id
 //          'lau:CC:Name>XX'   where that municipality meets country XX, nearest the hand position
 //          'lau:A|B'          where municipalities A and B meet
+//          'port:NAME'        EMODnet port location of that name (the terminal stands in that port; the position is the port's)
+//          'ons:Name|TYPE'    ONS Index of Place Names, GB: the place of that name and type (LOC locality, PAR parish, BUA built-up area)
+//          'pdok:TYPE:Name'   Kadaster PDOK Locatieserver: the first object of that type (woonplaats) of that name
 //          'mastr:REGEX'      Marktstammdatenregister units of that name: their coordinates, or their municipality's centre
 //          '…+odre'           then moved to the nearest vertex of the French network within 4 km (the pipe itself)
 //   note   what was placed, for hand rows; a remark otherwise. '*' at the start marks a line or point that carries no gas now.
@@ -285,10 +305,10 @@ const SITES = [
   ['badajoz', 'Badajoz / Campo Maior', B, 'ES PT', 38.99, -7.03, 'lau:ES:Badajoz>PT', 'ITP-00064 ITP-00286'],
   ['tui', 'Valença do Minho / Tui', B, 'ES PT', 42.04, -8.645, 'lau:ES:Tui>PT', 'ITP-00052'],
   ['almeria', 'Almería (Medgaz)', B, 'DZ ES', 36.84, -2.39, '', 'ITP-00048', 'Medgaz landfall, Playa del Perdigal, east of Almería'],
-  ['tarifa', 'Tarifa (Maghreb – Europe)', B, 'ES MA', 36.10, -5.80, '', 'ITP-00082', 'Maghreb–Europe landfall on the coast of Tarifa municipality, near Zahara de los Atunes (to about 5 km)'],
+  ['tarifa', 'Tarifa (Maghreb – Europe)', B, 'ES MA', 36.10, -5.80, 'emodnet:Gasoducto Magreb', 'ITP-00082', 'Maghreb–Europe landfall on the coast of Tarifa municipality, near Zahara de los Atunes (to about 5 km)'],
   // ----- Italy
   ['mazara', 'Mazara del Vallo (Transmed)', B, 'DZ IT', 37.66, 12.53, '', 'ITP-00093', 'Transmed landfall at Capo Feto, Mazara del Vallo'],
-  ['gela', 'Gela (Greenstream)', B, 'IT LY', 37.06, 14.27, '', 'ITP-00074', 'Greenstream landfall and receiving terminal, Gela'],
+  ['gela', 'Gela (Greenstream)', B, 'IT LY', 37.06, 14.27, 'port:Gela', 'ITP-00074', 'Greenstream landfall and receiving terminal, Gela'],
   ['melendugno', 'Melendugno (TAP)', B, 'AL IT', 40.30, 18.39, '', 'ITP-00008', 'TAP landfall at San Foca, Melendugno'],
   ['passo-gries', 'Passo Gries / Griespass', B, 'CH IT', 46.46, 8.37, 'lau:IT:Formazza>CH', 'ITP-00136'],
   ['bizzarone', 'Bizzarone', B, 'CH IT', 45.835, 8.945, 'lau:IT:Bizzarone>CH', 'ITP-00278'],
@@ -343,8 +363,8 @@ const SITES = [
   ['zeebrugge-izt', 'Zeebrugge (Interconnector)', B, 'BE UK', 51.33, 3.18, 'emodnet:BACTON TO ZEEBRUGE', 'ITP-00061'],
   ['bacton-bbl', 'Bacton (BBL)', B, 'NL UK', 52.86, 1.47, 'emodnet:BBL BALGZAND TO BACTON', 'ITP-00207'],
   ['julianadorp', 'Julianadorp / Balgzand (BBL)', B, 'NL UK', 52.88, 4.70, 'emodnet:BBL BALGZAND TO BACTON', 'ITP-00063'],
-  ['moffat', 'Moffat', B, 'IE UK', 55.33, -3.44, '', 'ITP-00090', 'National Gas offtake at Moffat, where the line to the Irish interconnectors leaves the British network'],
-  ['twynholm', 'Twynholm (SNIP)', B, 'NI UK', 54.86, -4.08, '', 'ITP-00077', 'offtake at Twynholm for the Scotland – Northern Ireland pipeline'],
+  ['moffat', 'Moffat', B, 'IE UK', 55.33, -3.44, 'ons:Moffat|LOC', 'ITP-00090', 'National Gas offtake at Moffat, where the line to the Irish interconnectors leaves the British network'],
+  ['twynholm', 'Twynholm (SNIP)', B, 'NI UK', 54.86, -4.08, 'ons:Twynholm|LOC', 'ITP-00077', 'offtake at Twynholm for the Scotland – Northern Ireland pipeline'],
   ['south-north', 'South North CSEP', B, 'IE NI', 54.11, -6.36, '', 'ITP-00222', 'the South–North pipeline at the border north of Dundalk (to about 5 km)'],
   // ----- Baltic states and Finland
   ['balticconnector', 'Balticconnector (Inkoo)', B, 'EE FI', 60.01, 23.98, 'emodnet:Balticconnector', 'ITP-00550', 'one ENTSOG point for the whole line; drawn at the Finnish landfall'],
@@ -367,41 +387,41 @@ const SITES = [
   ['komotini', 'Komotini (IGB)', B, 'BG GR', 41.10, 25.47, '', 'ITP-00275 ITP-00450', 'where the Greece–Bulgaria interconnector (IGB) starts, east of Komotini; TAP and DESFA both feed it'],
   ['kipoi', 'Kipoi', B, 'GR TR', 40.955, 26.33, '', 'ITP-00046 ITP-00274', 'the Kipoi border crossing on the Evros: DESFA from Botaş, and TAP from TANAP'],
   ['nea-mesimvria', 'Nea Mesimvria (TAP to DESFA)', T, 'GR', 40.75, 22.78, '', 'ITP-00427', 'TAP offtake at Nea Mesimvria, west of Thessaloniki'],
-  ['stara-zagora', 'Stara Zagora (IGB to Bulgartransgaz)', T, 'BG', 42.42, 25.63, '', 'ITP-00276', 'the end of IGB at Stara Zagora'],
+  ['stara-zagora', 'Stara Zagora (IGB to Bulgartransgaz)', T, 'BG', 42.42, 25.63, 'lau:#BG_SZR31', 'ITP-00276', 'the end of IGB at Stara Zagora'],
   ['carrickfergus', 'Carrickfergus', T, 'UK', 54.72, -5.81, '', 'ITP-00298', 'hand-over from Premier Transmission to GNI (UK) at Carrickfergus'],
 
   // ----- LNG terminals: the terminal or the FSRU berth
-  ['lng-zeebrugge', 'Zeebrugge LNG', L, 'BE', 51.355, 3.215, '', 'LNG-00017', 'Fluxys LNG terminal in the outer port of Zeebrugge'],
+  ['lng-zeebrugge', 'Zeebrugge LNG', L, 'BE', 51.355, 3.215, 'port:Zeebrugge', 'LNG-00017', 'Fluxys LNG terminal in the outer port of Zeebrugge'],
   ['lng-dunkerque', 'Dunkerque LNG', L, 'FR', 51.035, 2.195, '+odre', 'LNG-00047', 'terminal at Loon-Plage, west harbour of Dunkerque'],
   ['lng-montoir', 'Montoir-de-Bretagne', L, 'FR', 47.305, -2.135, '+odre', 'LNG-00024', 'Elengy terminal on the Loire'],
   ['lng-fos', 'Fos (Tonkin and Cavaou)', L, 'FR', 43.41, 4.875, '+odre', 'LNG-00029', 'the two Elengy terminals at Fos-sur-Mer, 4 km apart'],
-  ['lng-le-havre', 'Le Havre (FSRU)', L, 'FR', 49.475, 0.15, '', 'LNG-00071', 'FSRU berth in the port of Le Havre'],
-  ['lng-gate', 'Gate terminal', L, 'NL', 51.975, 4.075, '', 'LNG-00027', 'Gate terminal on the Maasvlakte, Rotterdam'],
-  ['lng-eemshaven', 'Eems Energy Terminal', L, 'NL', 53.455, 6.835, '', 'LNG-00068', 'the FSRUs at Eemshaven'],
+  ['lng-le-havre', 'Le Havre (FSRU)', L, 'FR', 49.475, 0.15, 'port:Le Havre', 'LNG-00071', 'FSRU berth in the port of Le Havre'],
+  ['lng-gate', 'Gate terminal', L, 'NL', 51.975, 4.075, 'pdok:woonplaats:Maasvlakte', 'LNG-00027', 'Gate terminal on the Maasvlakte, Rotterdam'],
+  ['lng-eemshaven', 'Eems Energy Terminal', L, 'NL', 53.455, 6.835, 'pdok:woonplaats:Eemshaven', 'LNG-00068', 'the FSRUs at Eemshaven'],
   ['lng-wilhelmshaven', 'Wilhelmshaven (LNG 1 and 2)', L, 'DE', 53.64, 8.11, 'mastr:^LNG-Terminal Wilhelmshaven', 'LNG-00083 LNG-00066 LNG-00080'],
   ['lng-brunsbuttel', 'Brunsbüttel (FSRU)', L, 'DE', 53.89, 9.17, 'mastr:^LNG-Terminal Brunsbüttel', 'LNG-00060'],
   ['lng-stade', 'Stade (FSRU)', L, 'DE', 53.65, 9.51, 'mastr:^LNG-Terminal Stade', 'LNG-00078'],
-  ['lng-mukran', 'Mukran (Deutsche Ostsee)', L, 'DE', 54.485, 13.585, '', 'LNG-00079 LNG-00075', 'Deutsche ReGas terminal in the port of Mukran on Rügen; ENTSOG still names both points Baltic Energy Gate'],
-  ['lng-swinoujscie', 'Świnoujście', L, 'PL', 53.91, 14.295, '', 'LNG-00006', 'terminal east of the mouth of the Świna'],
-  ['lng-klaipeda', 'Klaipėda (FSRU)', L, 'LT', 55.665, 21.14, '', 'LNG-00030', 'FSRU Independence in the port of Klaipėda'],
-  ['lng-inkoo', 'Inkoo (FSRU)', L, 'FI', 60.015, 23.95, '', 'LNG-00072', 'FSRU Exemplar at the deep-water port of Inkoo (to about 3 km)'],
-  ['lng-hamina', 'Hamina', L, 'FI', 60.535, 27.17, '', 'LNG-00011', 'Hamina LNG terminal in the port of Hamina'],
-  ['lng-milford-haven', 'Milford Haven (South Hook and Dragon)', L, 'UK', 51.705, -5.05, '', 'LNG-00049', 'two terminals 4 km apart on the Haven, one ENTSOG point'],
-  ['lng-grain', 'Isle of Grain', L, 'UK', 51.445, 0.71, '', 'LNG-00008', 'Grain LNG on the Medway'],
-  ['lng-sines', 'Sines', L, 'PT', 37.935, -8.845, '', 'LNG-00026', 'REN Atlântico terminal in the port of Sines'],
-  ['lng-mugardos', 'Mugardos', L, 'ES', 43.46, -8.24, '', 'LNG-00021', 'Reganosa terminal in the Ría de Ferrol'],
-  ['lng-musel', 'El Musel (Gijón)', L, 'ES', 43.565, -5.70, '', 'LNG-00016', 'terminal in the port of El Musel'],
-  ['lng-bilbao', 'Bilbao', L, 'ES', 43.365, -3.09, '', 'LNG-00013', 'Bahía de Bizkaia Gas at Zierbena'],
-  ['lng-barcelona', 'Barcelona', L, 'ES', 41.335, 2.155, '', 'LNG-00012', 'Enagás terminal in the port of Barcelona'],
+  ['lng-mukran', 'Mukran (Deutsche Ostsee)', L, 'DE', 54.485, 13.585, 'port:Sassnitz', 'LNG-00079 LNG-00075', 'Deutsche ReGas terminal in the port of Mukran on Rügen; ENTSOG still names both points Baltic Energy Gate'],
+  ['lng-swinoujscie', 'Świnoujście', L, 'PL', 53.91, 14.295, 'port:Swinoujscie', 'LNG-00006', 'terminal east of the mouth of the Świna'],
+  ['lng-klaipeda', 'Klaipėda (FSRU)', L, 'LT', 55.665, 21.14, 'port:Klaipeda', 'LNG-00030', 'FSRU Independence in the port of Klaipėda'],
+  ['lng-inkoo', 'Inkoo (FSRU)', L, 'FI', 60.015, 23.95, 'port:Inkoo', 'LNG-00072', 'FSRU Exemplar at the deep-water port of Inkoo (to about 3 km)'],
+  ['lng-hamina', 'Hamina', L, 'FI', 60.535, 27.17, 'port:Hamina', 'LNG-00011', 'Hamina LNG terminal in the port of Hamina'],
+  ['lng-milford-haven', 'Milford Haven (South Hook and Dragon)', L, 'UK', 51.705, -5.05, 'port:Milford Haven', 'LNG-00049', 'two terminals 4 km apart on the Haven, one ENTSOG point'],
+  ['lng-grain', 'Isle of Grain', L, 'UK', 51.445, 0.71, 'ons:Isle of Grain|PAR', 'LNG-00008', 'Grain LNG on the Medway'],
+  ['lng-sines', 'Sines', L, 'PT', 37.935, -8.845, 'port:Sines', 'LNG-00026', 'REN Atlântico terminal in the port of Sines'],
+  ['lng-mugardos', 'Mugardos', L, 'ES', 43.46, -8.24, 'lau:ES:Mugardos', 'LNG-00021', 'Reganosa terminal in the Ría de Ferrol'],
+  ['lng-musel', 'El Musel (Gijón)', L, 'ES', 43.565, -5.70, 'port:Gijón', 'LNG-00016', 'terminal in the port of El Musel'],
+  ['lng-bilbao', 'Bilbao', L, 'ES', 43.365, -3.09, 'lau:ES:Zierbena', 'LNG-00013', 'Bahía de Bizkaia Gas at Zierbena'],
+  ['lng-barcelona', 'Barcelona', L, 'ES', 41.335, 2.155, 'port:Barcelona', 'LNG-00012', 'Enagás terminal in the port of Barcelona'],
   ['lng-sagunto', 'Sagunto', L, 'ES', 39.645, -0.215, '', 'LNG-00023', 'Saggas terminal in the port of Sagunto'],
-  ['lng-cartagena', 'Cartagena', L, 'ES', 37.575, -0.955, '', 'LNG-00022', 'Enagás terminal at Escombreras'],
-  ['lng-huelva', 'Huelva', L, 'ES', 37.18, -6.905, '', 'LNG-00018', 'Enagás terminal at Palos de la Frontera'],
-  ['lng-panigaglia', 'Panigaglia', L, 'IT', 44.075, 9.83, '', 'LNG-00019', 'terminal in the Gulf of La Spezia'],
+  ['lng-cartagena', 'Cartagena', L, 'ES', 37.575, -0.955, 'port:Cartagena', 'LNG-00022', 'Enagás terminal at Escombreras'],
+  ['lng-huelva', 'Huelva', L, 'ES', 37.18, -6.905, 'lau:ES:Palos de la Frontera', 'LNG-00018', 'Enagás terminal at Palos de la Frontera'],
+  ['lng-panigaglia', 'Panigaglia', L, 'IT', 44.075, 9.83, 'port:La Spezia', 'LNG-00019', 'terminal in the Gulf of La Spezia'],
   ['lng-olt', 'OLT Offshore LNG Toscana', L, 'IT', 43.645, 9.99, '', 'LNG-00004', 'FSRU about 22 km off Livorno'],
-  ['lng-piombino', 'Piombino (FSRU)', L, 'IT', 42.935, 10.545, '', 'LNG-00069', 'FSRU in the port of Piombino'],
+  ['lng-piombino', 'Piombino (FSRU)', L, 'IT', 42.935, 10.545, 'port:Piombino', 'LNG-00069', 'FSRU in the port of Piombino'],
   ['lng-ravenna', 'Ravenna (FSRU)', L, 'IT', 44.50, 12.42, '', 'LNG-00082', 'FSRU about 8 km off Punta Marina'],
   ['lng-adriatic', 'Adriatic LNG (Porto Levante)', L, 'IT', 45.09, 12.585, '', 'LNG-00015', 'offshore terminal about 15 km off Porto Levante; ENTSOG names its onshore entry, Cavarzere'],
-  ['lng-krk', 'Krk (FSRU)', L, 'HR', 45.205, 14.535, '', 'LNG-00032', 'FSRU at Omišalj on Krk'],
+  ['lng-krk', 'Krk (FSRU)', L, 'HR', 45.205, 14.535, 'port:Omisalj', 'LNG-00032', 'FSRU at Omišalj on Krk'],
   ['lng-revithoussa', 'Revithoussa (Agia Triada)', L, 'GR', 37.96, 23.40, '', 'LNG-00014', 'terminal on Revithoussa island; ENTSOG names its onshore entry, Agia Triada'],
   ['lng-alexandroupolis', 'Alexandroupolis (FSRU)', L, 'GR', 40.745, 25.73, '', 'LNG-00042', 'FSRU about 17 km south-west of Alexandroupolis; ENTSOG names its onshore entry, Amfitriti'],
 
@@ -409,7 +429,7 @@ const SITES = [
   ['bacton-ukcs', 'Bacton (UK fields)', P, 'UK', 52.86, 1.46, 'emodnet:SHEARWATER TO BACTON', 'PRD-00156'],
   ['teesside', 'Teesside', P, 'UK', 54.62, -1.11, 'emodnet:CATS TRUNKLINE', 'LNG-00007', 'ENTSOG keys it LNG-, but its type is a production point: the CATS and Teesside gas plants'],
   ['barrow', 'Barrow', P, 'UK', 54.09, -3.18, 'emodnet:RIVERS ONSHORE TERMINAL', 'PRD-00151'],
-  ['burton-point', 'Burton Point', P, 'UK', 53.26, -3.03, '', 'PRD-00152', 'network entry for Liverpool Bay gas, on the Dee near Burton (to about 5 km)'],
+  ['burton-point', 'Burton Point', P, 'UK', 53.26, -3.03, 'ons:Burton|LOC', 'PRD-00152', 'network entry for Liverpool Bay gas, on the Dee near Burton (to about 5 km)'],
   ['nybro', 'Nybro', P, 'DK', 55.68, 8.41, '', 'ITP-00097', 'Nybro gas treatment plant north-west of Varde, where Danish North Sea gas lands (to about 5 km)'],
   ['nl-production', 'Dutch production (national total)', P, 'NL', 52.95, 4.79, '', 'PRD-00196', 'one figure for every Dutch field; drawn at the Den Helder gas plant, where the offshore lines land'],
 
@@ -447,7 +467,7 @@ const SITES = [
   ['ugs-haidach', 'Haidach', S, 'AT', 47.98, 13.25, 'lau:AT:Straßwalchen', 'UGS-00274'],
   // Netherlands, Belgium, Denmark, Sweden
   ['ugs-norg', 'Norg', S, 'NL', 53.10, 6.45, 'lau:NL:Noordenveld', 'UGS-00146'],
-  ['ugs-grijpskerk', 'Grijpskerk', S, 'NL', 53.26, 6.31, '', 'UGS-00145', 'NAM storage at Grijpskerk'],
+  ['ugs-grijpskerk', 'Grijpskerk', S, 'NL', 53.26, 6.31, 'pdok:woonplaats:Grijpskerk', 'UGS-00145', 'NAM storage at Grijpskerk'],
   ['ugs-bergermeer', 'Bergermeer and Alkmaar', S, 'NL', 52.65, 4.72, '', 'UGS-00149 UGS-00160', 'TAQA storages at Bergermeer and Alkmaar, 3 km apart'],
   ['ugs-zuidwending', 'Zuidwending', S, 'NL', 53.08, 6.93, 'lau:NL:Veendam', 'UGS-00138'],
   ['ugs-loenhout', 'Loenhout', S, 'BE', 51.40, 4.64, 'lau:BE:Wuustwezel', 'UGS-00002'],
@@ -456,13 +476,13 @@ const SITES = [
   ['ugs-skallen', 'Skallen', S, 'SE', 56.66, 12.88, '', 'UGS-00014', 'Swedegas rock cavern at Skallen, near Halmstad (to about 5 km)'],
   // Britain
   ['rough', 'Rough', S, 'UK', 53.83, 0.44, 'emodnet:ROUGH 47/3B IMPORT/EXPORT', 'UGS-00235'],
-  ['ugs-hornsea', 'Hornsea (Atwick)', S, 'UK', 53.94, -0.19, '', 'UGS-00282 UGS-00409 UGS-00423', 'SSE salt caverns at Atwick, north of Hornsea'],
-  ['ugs-aldbrough', 'Aldbrough', S, 'UK', 53.83, -0.09, '', 'UGS-00279', 'SSE and Equinor salt caverns at Aldbrough'],
+  ['ugs-hornsea', 'Hornsea (Atwick)', S, 'UK', 53.94, -0.19, 'ons:Atwick|PAR', 'UGS-00282 UGS-00409 UGS-00423', 'SSE salt caverns at Atwick, north of Hornsea'],
+  ['ugs-aldbrough', 'Aldbrough', S, 'UK', 53.83, -0.09, 'ons:Aldbrough|PAR', 'UGS-00279', 'SSE and Equinor salt caverns at Aldbrough'],
   ['ugs-hatfield-moor', 'Hatfield Moor', S, 'UK', 53.55, -0.94, '', 'UGS-00280 UGS-00408 UGS-00420 ITP-00279', 'depleted field under Hatfield Moors, east of Doncaster'],
-  ['ugs-holford', 'Holford', S, 'UK', 53.22, -2.42, '', 'UGS-00181', 'Uniper salt caverns at Byley, Cheshire'],
-  ['ugs-stublach', 'Stublach', S, 'UK', 53.24, -2.41, '', 'UGS-00216', 'Storengy salt caverns at Stublach, Cheshire'],
-  ['ugs-hill-top', 'Hill Top Farm and Hole House Farm', S, 'UK', 53.145, -2.435, '', 'UGS-00182 UGS-00178', 'two salt cavern sites at Warmingham, Cheshire, 1 km apart'],
-  ['ugs-humbly-grove', 'Humbly Grove', S, 'UK', 51.20, -1.02, '', 'UGS-00275', 'depleted oil field near Alton, Hampshire'],
+  ['ugs-holford', 'Holford', S, 'UK', 53.22, -2.42, 'ons:Byley|PAR', 'UGS-00181', 'Uniper salt caverns at Byley, Cheshire'],
+  ['ugs-stublach', 'Stublach', S, 'UK', 53.24, -2.41, 'ons:Stublach|LOC', 'UGS-00216', 'Storengy salt caverns at Stublach, Cheshire'],
+  ['ugs-hill-top', 'Hill Top Farm and Hole House Farm', S, 'UK', 53.145, -2.435, 'ons:Warmingham|PAR', 'UGS-00182 UGS-00178', 'two salt cavern sites at Warmingham, Cheshire, 1 km apart'],
+  ['ugs-humbly-grove', 'Humbly Grove', S, 'UK', 51.20, -1.02, 'ons:Herriard|PAR', 'UGS-00275', 'depleted oil field near Alton, Hampshire'],
   // France: Storengy sells its sites in groups, each one ENTSOG point. Each is drawn at its main site.
   ['ugs-lussagnet', 'Lussagnet', S, 'FR', 43.77, -0.23, 'lau:FR:Lussagnet+odre', 'UGS-00017'],
   ['ugs-atlantique', 'Storengy Atlantique (at Chémery)', S, 'FR', 47.35, 1.48, 'lau:FR:Chémery+odre', 'ITP-00541', 'a group of sites (Chémery, Céré-la-Ronde, Soings); drawn at Chémery'],
@@ -472,7 +492,7 @@ const SITES = [
   // the rest of Europe: single sites only
   ['ugs-szoreg', 'Szőreg-1', S, 'HU', 46.22, 20.20, '', 'UGS-00547', 'strategic storage in the Szőreg-1 field, by Szeged (to about 5 km)'],
   ['ugs-cornegliano', 'Cornegliano Laudense', S, 'IT', 45.28, 9.47, 'lau:IT:Cornegliano Laudense', 'UGS-00475'],
-  ['ugs-carrico', 'Carriço', S, 'PT', 39.97, -8.80, '', 'UGS-00010', 'REN salt caverns at Carriço, Pombal (to about 5 km)'],
+  ['ugs-carrico', 'Carriço', S, 'PT', 39.97, -8.80, 'lau:PT:Carriço', 'UGS-00010', 'REN salt caverns at Carriço, Pombal (to about 5 km)'],
   ['ugs-dolni-bojanovice', 'Dolní Bojanovice', S, 'CZ', 48.86, 17.03, 'lau:CZ:Dolní Bojanovice', 'UGS-00069 UGS-00537'],
   ['ugs-lab', 'Láb', S, 'SK', 48.37, 16.97, 'lau:SK:Láb', 'UGS-00538'],
   ['ugs-wierzchowice', 'Wierzchowice', S, 'PL', 51.46, 17.38, 'lau:PL:Krośnice', 'UGS-00426'],
@@ -513,6 +533,7 @@ async function main() {
   const land = new Map(geo.land.map(l => [l.id, parsePath(l.d).map(boxed)]));
   const { routes, ends, verts, whole, stats } = await buildRoutes();
   const lau = await loadLau();
+  const ports = (await input('emodnet_portlocations.json', EMODNET_WFS + 'portlocations&outputFormat=application/json&srsName=EPSG:4326')).features.map(f => ({ n: f.properties.port, src: f.properties.source, p: ll(f.geometry.coordinates[1], f.geometry.coordinates[0]) }));
 
   // --- pass 1: which municipalities are needed
   const lauSpecs = how => (/^lau:/.test(how) ? how.slice(4).split('+')[0].split('>')[0].split('|') : []);
@@ -535,7 +556,7 @@ async function main() {
   for (const r of ic) for (const k of [r.pointKey, r.fromPointKey, r.toPointKey]) if (k && !known.has(k)) known.set(k, { pointKey: k, pointLabel: (k === r.fromPointKey ? r.fromPointLabel : k === r.toPointKey ? r.toPointLabel : r.pointLabel) || r.pointLabel, hasData: true });
   for (const [id, name, kind, where, lat, lon, how, keys, note = ''] of SITES) {
     const hint = ll(lat, lon), sys = where.split(' ');
-    let p = hint, source = 'hand: ' + note.replace(/^\*/, '');
+    let p = hint, source = 'unverified: ' + note.replace(/^\*/, '');
     const [main, snap] = how.split('+');
     try {
       if (/^(sodir|emodnet)/.test(main)) {   // 1: the end (or with ~ a vertex) of an official line
@@ -567,6 +588,20 @@ async function main() {
         } else { p = centre(A.rings); source = `lau: centre of ${A.u[2]} (${A.u[1]})`; }
         if (cand) { const near = cand.reduce((x, y) => (dist(y, hint) < dist(x, hint) ? y : x)), grp = cand.filter(v => dist(v, near) <= 3);   // the stretch of that border nearest the hand position
           p = [grp.reduce((s, v) => s + v[0], 0) / grp.length, grp.reduce((s, v) => s + v[1], 0) / grp.length]; }
+      } else if (/^port:/.test(main)) {   // 2: EMODnet port locations (European Commission)
+        const hit = ports.filter(q => q.n === main.slice(5)).reduce((a, q) => (!a || dist(q.p, hint) < dist(a.p, hint) ? q : a), null);
+        if (!hit) throw new Error('no EMODnet port ' + main.slice(5));
+        p = hit.p; source = `emodnet: port location ${hit.n} (${hit.src})`;
+      } else if (/^ons:/.test(main)) {   // 2: ONS Index of Place Names in Great Britain
+        const [nm, ty] = main.slice(4).split('|'), hits = (await input('ons_' + slug(nm) + '.json', ONS + '/query?f=json&outFields=place15nm,descnm,lad15nm,lat,long&where=' + encodeURIComponent(`place15nm='${nm}'`))).features
+          .map(f => f.attributes).filter(a => a.descnm === ty);
+        if (!hits.length) throw new Error(`no ONS place ${nm} (${ty})`);
+        const a = hits.map(h => ({ h, p: ll(h.lat, h.long) })).reduce((x, y) => (dist(y.p, hint) < dist(x.p, hint) ? y : x));
+        p = a.p; source = `ons: ${nm} (${ty}, ${a.h.lad15nm}), Index of Place Names in Great Britain`;
+      } else if (/^pdok:/.test(main)) {   // 2: Kadaster PDOK Locatieserver
+        const [ty, nm] = main.slice(5).split(/:(.*)/), d = (await input('pdok_' + slug(nm) + '.json', PDOK + '?rows=10&fl=weergavenaam,centroide_ll,type&q=' + encodeURIComponent(nm))).response.docs.find(x => x.type === ty);
+        if (!d) throw new Error(`no PDOK ${ty} ${nm}`);
+        const [lo, la] = d.centroide_ll.match(/-?[\d.]+/g).map(Number); p = ll(la, lo); source = `pdok: ${ty} ${d.weergavenaam} (Kadaster BAG)`;
       } else if (/^mastr:/.test(main)) {   // 2: the German register
         const re = new RegExp(main.slice(6)), us = units.filter(u => re.test(u.EinheitName));
         if (!us.length) throw new Error('no MaStR unit matches ' + main);
@@ -577,12 +612,13 @@ async function main() {
       }
       if (main && dist(p, hint) > 12) throw new Error(`${source} is ${Math.round(dist(p, hint))} km from the hand position`);
       if (snap === 'odre') { const v = verts.odre.reduce((a, e) => (dist(e.p, p) < dist(a.p, p) ? e : a));
-        if (dist(v.p, p) <= 4) { p = v.p; source = (main ? source + '; ' : '') + `odre: on the ${v.name.replace(/ \(France\)/, '')}` + (main ? '' : ' at the ' + note.replace(/^the /, '')); }
-        else if (!main) source = 'hand: ' + note; }
+        if (dist(v.p, p) <= 4) { p = v.p; source = (main ? source + '; ' : '') + `odre: on the ${v.name.replace(/ \(France\)/, '')}` + (main ? '' : ' at the ' + note.replace(/^the /, '')); } }
     } catch (e) { problems.push(`${id}: ${e.message}`); continue; }
     const pointKeys = keys.split(' ').flatMap(k => [k, ...(subs.get(k) || [])]).filter((k, i, a) => a.indexOf(k) === i);
     for (const k of pointKeys) { if (!known.has(k)) problems.push(`${id}: ENTSOG has no ${k}`); if (usedKeys.has(k)) problems.push(`${k} is in ${usedKeys.get(k)} and ${id}`); usedKeys.set(k, id); }
+    const layer = /^(sodir|emodnet|lau|mastr|port|ons|pdok)/.exec(main)?.[1] || (/odre:/.test(source) ? 'odre' : null);
     const n = { id, name, x: r1(p[0]), y: r1(p[1]), kind, cc: sys, pointKeys, source };
+    if (layer) n.url = URLS[layer]; else n.unverified = 1;
     if (note && main && !note.startsWith('*')) n.note = note;
     if (note.startsWith('*')) { n.idle = 1; n.note = note.slice(1); }
     if (kind === B) {   // it stands in whichever of its two systems has land within 15 km (a landfall: one; a land border: both)
@@ -652,7 +688,10 @@ async function main() {
       { id: 'odre', name: 'ODRÉ: NaTran and Teréga transmission networks', url: 'https://odre.opendatasoft.com/', licence: 'Licence Ouverte 2.0', date: await day('odre_grtgaz.geojson') },
       { id: 'mastr', name: 'Marktstammdatenregister, Bundesnetzagentur', url: 'https://www.marktstammdatenregister.de/', licence: 'DL-DE BY 2.0', date: await day('mastr_gaserzeugung.json') },
       { id: 'lau', name: 'Eurostat GISCO, Local Administrative Units 2024', url: 'https://ec.europa.eu/eurostat/web/gisco/geodata/statistical-units/local-administrative-units', licence: '(c) EuroGeographics for the administrative boundaries', date: await day('lau_2024.geojson') },
-      { id: 'hand', name: 'Placed by hand at the terminal, landfall, station or crossing the operator names', url: null, licence: null, date: null },
+      { id: 'port', name: 'EMODnet Human Activities, port locations (Eurostat GISCO ports; the terminal stands in that port)', url: 'https://emodnet.ec.europa.eu/en/human-activities', licence: 'CC BY 4.0', date: await day('emodnet_portlocations.json') },
+      { id: 'ons', name: 'ONS Index of Place Names in Great Britain (July 2016)', url: 'https://geoportal.statistics.gov.uk/', licence: 'Open Government Licence v3.0', date: null },
+      { id: 'pdok', name: 'Kadaster PDOK Locatieserver (BAG settlements)', url: 'https://api.pdok.nl/bzk/locatieserver/search/v3_1/', licence: 'CC0 1.0', date: null },
+      { id: 'unverified', name: 'No published position found: placed where the operator describes the site', url: null, licence: null, date: null },
     ],
     nodes, routes, vips, unplaced,
   };
@@ -663,6 +702,9 @@ async function main() {
   const kinds = {}; for (const n of nodes) kinds[n.kind] = (kinds[n.kind] || 0) + 1;
   const bySrc = {}; for (const n of nodes) { const s = n.source.split(':')[0]; bySrc[s] = (bySrc[s] || 0) + 1; }
   console.log(`\nnodes ${nodes.length}: ${Object.entries(kinds).map(([k, v]) => `${k} ${v}`).join(', ')}`);
+  const unv = nodes.filter(n => n.unverified);   // owner rule: a position with no published source is shown, never hidden
+  console.log(`UNVERIFIED positions, no published source found (${unv.length} of ${nodes.length}):`);
+  for (const n of unv) console.log(`  ${n.id} (${n.kind}): ${n.note || n.source.replace(/^unverified: /, '')}`);
   console.log(`placed by: ${Object.entries(bySrc).map(([k, v]) => `${k} ${v}`).join(', ')}`);
   console.log(`pointKeys on the map ${usedKeys.size}; with data but not drawn ${unplaced.length}`);
   const fam = k => k.slice(0, 3), want = [...flowing].filter(k => /^(ITP|LNG|PRD|UGS)-/.test(k));

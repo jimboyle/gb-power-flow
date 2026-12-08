@@ -24,8 +24,10 @@ const inFrame = ([x, y]) => Number.isFinite(x) && Number.isFinite(y) && x >= X0 
 const KINDS = ['border', 'lng', 'production', 'storage', 'transfer'];
 const ids = new Set(gas.nodes.map(n => n.id));
 check('node ids are unique', gas.nodes.map(n => n.id).filter((id, i, a) => a.indexOf(id) !== i));
-check('every node has a name, a known kind, a source and at least one pointKey',
-  gas.nodes.filter(n => !n.name || !KINDS.includes(n.kind) || !n.source || !Array.isArray(n.pointKeys) || !n.pointKeys.length).map(n => n.id));
+// Owner rule: a position has a published source with its URL, or it says `unverified`; nothing is placed "by hand" any more.
+check('every node has a name, a known kind, a source and at least one pointKey, and either a source URL or the unverified mark',
+  gas.nodes.filter(n => !n.name || !KINDS.includes(n.kind) || !n.source || !Array.isArray(n.pointKeys) || !n.pointKeys.length
+    || !(n.unverified ? n.source.startsWith('unverified:') && !n.url : /^https:\/\//.test(n.url) && !/^(hand|unverified)/.test(n.source))).map(n => n.id));
 check('every node sits inside the map frame', gas.nodes.filter(n => !inFrame([n.x, n.y])).map(n => n.id));
 
 // Near its countries: a border point within 15 km of each country it stands in (the land outline is simplified to about
@@ -52,8 +54,8 @@ check('every route path parses', gas.routes.filter(r => !PATH.test(r.d) || parse
 check('every route stays inside the map frame', gas.routes.filter(r => parse(r.d).some(l => l.some(p => !inFrame(p)))).map(r => r.id));
 check('every route names a source in the sources list', gas.routes.filter(r => !gas.sources.some(s => s.id === r.source)).map(r => r.id));
 check('every node a route feeds exists', gas.routes.flatMap(r => r.nodes.filter(id => !ids.has(id)).map(id => `${r.id} -> ${id}`)));
-check('a route passes within 5 km of each node it feeds, unless that node is an inland offtake placed by hand', gas.routes.flatMap(r => r.nodes.map(id => [r, gas.nodes.find(n => n.id === id)]))
-  .filter(([r, n]) => n && n.source.split(':')[0] !== 'hand' && kmToLine([n.x, n.y], parse(r.d)) > 5).map(([r, n]) => `${r.id} -> ${n.id}`));
+check('a route passes within 5 km of each node it feeds, unless that node is unverified or an inland offtake placed from a place register (Moffat, Twynholm: ONS)', gas.routes.flatMap(r => r.nodes.map(id => [r, gas.nodes.find(n => n.id === id)]))
+  .filter(([r, n]) => n && !n.unverified && !n.source.startsWith('ons:') && kmToLine([n.x, n.y], parse(r.d)) > 5).map(([r, n]) => `${r.id} -> ${n.id}`));
 
 // Virtual points and the list of points not drawn
 check('every virtual point and the points it covers are on the map', Object.entries(gas.vips).flatMap(([v, m]) => [v, ...m]).filter(k => !keys.includes(k)));
