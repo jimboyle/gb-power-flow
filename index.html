@@ -2458,15 +2458,18 @@ function drawBal(){
     c.addEventListener('click',e=>{ e.stopPropagation(); showTip(e,balTip(u)); });
     c.addEventListener('mouseleave',hideTip); }
   // interconnectors: money paid abroad for imports (arrow points away from Britain) or received for exports (points towards it),
-  // one marker per country, part-way out along its links; valued at the GB market index price for the half-hour
+  // one marker per country, on its busiest link 30% out from Britain (the line's own chevron sits at 55%); valued at the GB market index price for the half-hour
   const pr=priceFor(R.spStart); if(!pr) return;
   const P=pr.P, icOff={INTELEC:[0,9],INTFR:[0,-6]}, byC={};
   for(const c of R.ics){ const o=icOff[c.key]||[0,0], land=[c.x1+o[0],c.y1+o[1]], far=clipToView(land,[c.x2+o[0],c.y2+o[1]]);
-    const q=(byC[c.country] ||= {gb:0,mw:0,lx:0,ly:0,fx:0,fy:0,n:0,links:[]}), v=c.mw*0.5*P;   // v > 0: Britain pays
-    q.gb+=v; q.mw+=c.mw; q.lx+=land[0]; q.ly+=land[1]; q.fx+=far[0]; q.fy+=far[1]; q.n++; q.links.push([c.name,c.mw,v]); }
+    const q=(byC[c.country] ||= {gb:0,mw:0,best:null,links:[]}), v=c.mw*0.5*P;   // v > 0: Britain pays
+    q.gb+=v; q.mw+=c.mw; q.links.push([c.name,c.mw,v]); if(!q.best||Math.abs(c.mw)>Math.abs(q.best.mw)) q.best={land,far,mw:c.mw}; }
   for(const [name,q] of Object.entries(byC)){ if(Math.abs(q.gb)<1000) continue;
-    const lx=q.lx/q.n, ly=q.ly/q.n, fx=q.fx/q.n, fy=q.fy/q.n, L=Math.hypot(fx-lx,fy-ly)||1, ux=(fx-lx)/L, uy=(fy-ly)/L;
-    const px=lx+ux*L*0.68, py=ly+uy*L*0.68, out=q.gb>0, dx=out?ux:-ux, dy=out?uy:-uy;
+    // the same curve the link is drawn with (drawn from the sending end), so the marker sits on the line
+    const B=q.best, fwd=B.mw<0, cv=curve(fwd?B.land:B.far,fwd?B.far:B.land,0.05), t=fwd?0.3:0.7, u=1-t, [a0,c0,b0]=[cv.a,cv.c,cv.b];
+    const px=u*u*a0[0]+2*u*t*c0[0]+t*t*b0[0], py=u*u*a0[1]+2*u*t*c0[1]+t*t*b0[1];
+    let tx=u*(c0[0]-a0[0])+t*(b0[0]-c0[0]), ty=u*(c0[1]-a0[1])+t*(b0[1]-c0[1]); const L=Math.hypot(tx,ty)||1; tx/=L; ty/=L; if(!fwd){ tx=-tx; ty=-ty; }   // unit vector, Britain outwards
+    const out=q.gb>0, dx=out?tx:-tx, dy=out?ty:-ty;
     const h=payH(q.gb), hw=h*0.47, sw=h*0.27, hb=h*0.05, ang=Math.atan2(dy,dx)*180/Math.PI+90;
     const c=el('g',{class:'balmark icmark'},gBal), a=el('g',{transform:`translate(${px.toFixed(1)},${py.toFixed(1)}) rotate(${ang.toFixed(1)})`},c);
     el('path',{d:`M0,${-h/2} L${hw},${-hb} L${sw},${-hb} L${sw},${h/2} L${-sw},${h/2} L${-sw},${-hb} L${-hw},${-hb} Z`,'stroke-width':Math.max(1.2/K,h*0.05)},a);
