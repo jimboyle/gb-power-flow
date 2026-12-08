@@ -62,13 +62,17 @@ for (const el of raw.ways) {
   {
     const t = el.tags || {};
     if (/distribution|facility|gathering|injection|branch/.test(t.usage || '')) { drop('usage ' + t.usage); continue; }
-    if (SEA.test(t.location || '')) { drop('under the sea'); continue; }
+    // Under the sea, the North Sea, Irish Sea and Channel come from Sodir and EMODnet. EMODnet has nothing in the
+    // Mediterranean, Adriatic, Baltic or Black Sea, so there OpenStreetMap's own lines are kept (TAP, Transmed, GreenStream, TurkStream).
+    const c0 = el.coords[Math.floor(el.coords.length / 2)], northWest = c0[0] < 10 && c0[1] > 46.5;
+    const sea = SEA.test(t.location || '');
+    if (sea && northWest) { drop('under the sea'); continue; }
     if (/^(disused|abandoned|proposed|construction)/.test(t.lifecycle || '') || t['disused:man_made'] || t.disused === 'yes') { drop('disused'); continue; }
     const pts = el.coords.map(([lon, lat]) => ll(lat, lon)); if (!pts.some(inFrame)) continue;
     const mid = pts[Math.floor(pts.length / 2)];
     if (inside(mid, france)) { drop('France (ODRÉ)'); continue; }
-    if (!onLand(mid) && !onLand(pts[0]) && !onLand(pts.at(-1))) { drop('at sea'); continue; }
-    const cls = t.usage === 'transmission' || TSO.test(t.operator || '') || bare(t) ? 'transmission' : 'other';
+    if (northWest && !onLand(mid) && !onLand(pts[0]) && !onLand(pts.at(-1))) { drop('at sea'); continue; }
+    const cls = t.usage === 'transmission' || TSO.test(t.operator || '') || bare(t) || (sea && !small(t)) ? 'transmission' : 'other';
     lines[cls].push(pts); stats[cls] += lineKm(pts);
   }
 }
