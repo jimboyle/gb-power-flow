@@ -182,6 +182,7 @@ body.gas #map .L-plants,body.gas #map .L-ic,body.gas #map .L-flow,body.gas #map 
 body.gas .toggles>.viewctl,body.gas .flowopts,body.gas .landnote,body.gas .legend>:not(.lg-gas),body.gas .tctl,body.gas aside>:not(#gasaside){display:none!important}
 body.gas #map .zone{fill:var(--land-abroad)!important;stroke:var(--zone-stroke);stroke-width:calc(1px / var(--k,1))}
 body.gas #map .zone:hover,body.gas #map .zone.sel{stroke:var(--zone-stroke);stroke-width:calc(1px / var(--k,1))}
+body.gas #map .zone:focus,body.gas #map .zone:focus-visible{outline:none}  /* the browser's focus ring is a white box round the zone's bounding rectangle; the tint below marks the selection */
 body.gas #map .zone.gsel,body.gas #map path.gsel{fill:color-mix(in srgb,var(--gas) 22%,var(--land-abroad))!important}
 .gtag{background:var(--gas);color:#fff;border-radius:4px;padding:0 5px;font-size:11px;letter-spacing:.04em}
 body.gas #map path.abroad,body.gas #map path.ukbase{cursor:pointer}body.gas #map .L-coast path{pointer-events:none}
