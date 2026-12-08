@@ -4,12 +4,12 @@ import fs from 'node:fs';
 import os from 'node:os';
 import zlib from 'node:zlib';
 import { runCase } from './harness.mjs';
-import { COUNTRIES, COUNTRY, REGRESSIONS, checkGeo, checkReply } from './lib.mjs';
+import { COUNTRIES, COUNTRY, GAS, REGRESSIONS, checkGeo, checkReply } from './lib.mjs';
 
 const started = performance.now();
 const args = process.argv.slice(2), live = args.includes('--live');
 const wanted = args.filter(a => !a.startsWith('--'));
-const countries = wanted.length ? wanted : COUNTRIES;
+const countries = wanted.length ? wanted : [...COUNTRIES, ...GAS];
 const stamp = t => new Date(t).toISOString().slice(0, 16) + 'Z';
 const plain = v => (v === undefined ? v : JSON.parse(JSON.stringify(v)));
 
@@ -69,7 +69,7 @@ async function regression(name) {
 const jobs = live ? countries.map(cc => [cc, () => liveRun(cc)]) : [
   ...countries.flatMap(cc => {
     if (!fs.existsSync(new URL(`./fixtures/${cc}.json.gz`, import.meta.url))) return [[cc, async () => ['no fixture: node test/record.mjs ' + cc]]];
-    return [[`${cc} geo`, async () => checkGeo(cc)], ...fixture(cc).cases.map(c => [`${cc} ${c.name}`, () => replay(cc, c)]), [`${cc} down`, () => down(cc)]];
+    return [...(GAS.includes(cc) ? [] : [[`${cc} geo`, async () => checkGeo(cc)]]), ...fixture(cc).cases.map(c => [`${cc} ${c.name}`, () => replay(cc, c)]), [`${cc} down`, () => down(cc)]];
   }),
   ...Object.entries(REGRESSIONS).filter(([, r]) => countries.includes(r.cc)).map(([name]) => [name, () => regression(name)]),
 ];
@@ -89,5 +89,5 @@ jobs.forEach(([label], i) => {
   for (const m of results[i].slice(0, 12)) console.log('  ' + m);
   if (results[i].length > 12) console.log(`  … and ${results[i].length - 12} more`);
 });
-console.log(`${jobs.length - failed}/${jobs.length} passed (${countries.length} countries) in ${((performance.now() - started) / 1000).toFixed(1)} s`);
+console.log(`${jobs.length - failed}/${jobs.length} passed (${countries.filter(c => !GAS.includes(c)).length} countries${countries.some(c => GAS.includes(c)) ? ' and gas' : ''}) in ${((performance.now() - started) / 1000).toFixed(1)} s`);
 process.exitCode = failed ? 1 : 0;

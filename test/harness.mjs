@@ -160,8 +160,9 @@ async function work(job) {
       });
     });
   } else {
-    mod = await import(`../server/${job.cc}.mjs`);
-    respond = mod.respond;
+    // server/gas.mjs is two cases: 'gas' (its flows; the case named scheduled asks scheduled(t)) and 'gas-prices' (prices())
+    mod = await import(`../server/${job.cc.split('-')[0]}.mjs`);
+    respond = job.cc.endsWith('-prices') ? mod.prices : job.name === 'scheduled' ? mod.scheduled : mod.respond;
   }
 
   const settle = p => p.then(reply => ({ reply }), e => ({ error: { message: e.message, code: e.code ?? null } }));

@@ -274,6 +274,7 @@ const fxRates = () => memo('fx|ecb', 6 * 36e5, async () => {
 // Countries added under docs/COUNTRY.md: one module each in server/, loaded on first use
 const COUNTRIES = (() => { try { return readdirSync(path.join(ROOT, 'server')).map(f => /^([a-z]{2})\.mjs$/.exec(f)?.[1]).filter(Boolean); } catch { return []; } })();
 const modules = new Map();
+const gasModule = () => country('gas');   // not two letters, so not in COUNTRIES
 const country = cc => { if (!modules.has(cc)) modules.set(cc, import(pathToFileURL(path.join(ROOT, 'server', cc + '.mjs')).href)); return modules.get(cc); };
 
 // ---------- the last good live reply for each feed: served at once, renewed behind, kept on disk over restarts
@@ -284,6 +285,10 @@ const feeds = new Map(Object.entries({
   fr: () => franceResponse(null),
   'ie-prices': () => IE.priceRows(),
   fx: fxRates,
+  // gas (server/gas.mjs): the latest measured day, today's scheduled flows, the official prices; kept like the rest
+  gas: async () => (await gasModule()).respond(null, 'measured'),
+  'gas-scheduled': async () => (await gasModule()).respond(null, 'scheduled'),
+  'gas-prices': async () => (await gasModule()).prices(),
   ...Object.fromEntries(COUNTRIES.map(cc => [cc, async () => (await country(cc)).respond(null)])),
 }).map(([name, build]) => {
   const feed = { name, build, keep: name === 'fx' ? KEEP_FX : KEEP, file: path.join(STATE, name + '.json'), body: null, at: 0, tried: 0, busy: null };
@@ -347,6 +352,16 @@ http.createServer(async (req, res) => {
           : JSON.stringify(name === 'fr' ? await franceResponse(t) : await (await country(name)).respond(t));
         return json(body, name === 'fx' || (t !== null && t < Date.now() - KEEP));
       } catch (e) { const code = e.code === 502 ? 502 : 500; return send(code, JSON.stringify({ error: e.message }), 'application/json'); }
+    }
+    // /api/gas?view=measured|scheduled&day=YYYY-MM-DD (no day: the latest) and /api/gas-prices
+    if (url.pathname === '/api/gas' || url.pathname === '/api/gas-prices') {
+      const view = url.searchParams.get('view') || 'measured', day = url.searchParams.get('day') || null;
+      if (!['measured', 'scheduled'].includes(view) || (day && !/^\d{4}-\d\d-\d\d$/.test(day))) return send(400, '{"error":"bad view or day"}', 'application/json');
+      try {
+        const prices = url.pathname === '/api/gas-prices';
+        const body = day && !prices ? JSON.stringify(await (await gasModule()).respond(day, view)) : await lastGood(feeds.get(prices ? 'gas-prices' : view === 'scheduled' ? 'gas-scheduled' : 'gas'));
+        return json(body, !!day && day < today());
+      } catch (e) { return send(e.code === 502 ? 502 : 500, JSON.stringify({ error: e.message }), 'application/json'); }
     }
     const f = files.get(url.pathname);
     if (!f) return send(404, 'Not found', 'text/plain');

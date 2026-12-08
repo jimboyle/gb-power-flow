@@ -1,5 +1,6 @@
 // The checks, written once (docs/COUNTRY.md). test/run.mjs and test/record.mjs use them.
 import fs from 'node:fs';
+import { isDeepStrictEqual } from 'node:util';
 import { parsePath } from '../scripts/eu_proj.mjs';
 
 const QH = 900000, H = 3600000;
@@ -14,6 +15,8 @@ const tryGeo = cc => { try { return geoOf(cc); } catch { return null; } };   // 
 
 export const COUNTRIES = fs.readdirSync(new URL('../server/', import.meta.url))
   .map(f => /^([a-z]{2})\.mjs$/.exec(f)?.[1]).filter(Boolean).concat('fr').sort();
+// Gas is not a country: server/gas.mjs's flows are the case 'gas', its prices 'gas-prices' (checks at the end of this file)
+export const GAS = ['gas', 'gas-prices'];
 
 // ---------- per country. demand: the plausible MW range of a zone. maxGap: where the 15% balance limit cannot hold.
 // check(reply, geo, case) and extra(reply, module) run on every reply. drift(reply, module) runs only with --live: it
@@ -177,11 +180,13 @@ export const COUNTRY = {
     },
   },
   sk: { demand: [1500, 6000] },
+  gas: { gas: gasFlows, extra: gasEurostat },
+  'gas-prices': { gas: gasPrices },
 };
 
 // ---------- the geo file: offline, once per country
 export function checkGeo(cc) {
-  if (COUNTRY[cc]?.france) return [];
+  if (COUNTRY[cc]?.france || COUNTRY[cc]?.gas) return [];   // gas has its own, test/gas-geo.mjs
   const g = geoOf(cc), out = [], bad = m => out.push('geo: ' + m), slack = COUNTRY[cc]?.capSlack ?? 1.05;
   const [x0, y0, x1, y1] = g.view, ids = new Set(g.units.map(u => u[0]));
   if (g.cc !== cc) bad(`cc is ${g.cc}`);
@@ -224,6 +229,7 @@ export function checkReply(cc, d, { asked, offline, name }) {
     else if (v && typeof v === 'object') for (const k in v) walk(v[k], `${at}.${k}`);
     else if (v === undefined) bad(`${at} is undefined`);
   })(d, 'reply');
+  if (cfg.gas) return [...out, ...cfg.gas(d, { asked, name })];
   if (!(d.t % QH === 0 && d.t <= asked && asked - d.t <= 3 * H)) bad(`t ${stamp(d.t)} is not a quarter-hour within three hours before ${stamp(asked)}`);
   const series = (rows, at, lo, hi, width) => {
     rows.forEach((r, i) => {
@@ -314,6 +320,103 @@ function france(d, series) {
   return out;
 }
 
+// ---------- gas (server/gas.mjs): flows per point and per border, GWh/d
+const GAS_TYPES = ['border', 'lng', 'storage', 'production', 'distribution', 'consumers'];
+const MAX_BORDER = 2000, MAX_POINT = 3000;   // GWh/d. The largest border is Norway to Germany or Britain, about 1,500; the largest point Italy's distribution
+function gasFlows(d, { asked, name }) {
+  const out = [], bad = m => out.push(m), cc = c => /^[A-Z]{2}$/.test(c);
+  if (!/^\d{4}-\d\d-\d\d$/.test(d.day) || !['measured', 'scheduled'].includes(d.kind) || !d.points || !d.borders || !d.alias || !Array.isArray(d.notes)) return ['the reply is not in the shape server/gas.mjs describes'];
+  if ((name === 'scheduled') !== (d.kind === 'scheduled')) bad(`the ${name} case answered with ${d.kind} flows`);
+  // the credit ENTSOG's terms ask for, with the date the figures were read (t)
+  if (!/^ENTSOG TP \[\d\d-\d\d-\d{4}\] https:\/\/transparency\.entsog\.eu\/$/.test(d.source)) bad(`source is ${d.source}`);
+  if (!(d.t > Date.parse(d.day))) bad(`t ${d.t}, when ENTSOG was read, is not after the start of gas day ${d.day}`);
+  // the latest complete gas day began 29 to 53 hours ago by UTC dates, or a day more while its figures are still arriving
+  if (name === 'live' && !(asked - Date.parse(d.day) >= 20 * H && asked - Date.parse(d.day) <= 80 * H)) bad(`the latest measured gas day is ${d.day}, asked at ${stamp(asked)}`);
+  if (name === 'scheduled' && !(Math.abs(asked - Date.parse(d.day) - 17 * H) <= 13 * H)) bad(`the running gas day is ${d.day}, asked at ${stamp(asked)}`);
+  const points = Object.entries(d.points), nets = {};
+  if (points.length < (d.kind === 'measured' ? 300 : 100)) bad(`only ${points.length} points`);
+  for (const [k, p] of points) {
+    if (!/^[A-Z]{3}-\d{5}$/.test(k) || !p.name || !p.operator || !GAS_TYPES.includes(p.type) || !cc(p.cc) || !['entry', 'exit'].includes(p.dir)) bad(`point ${k}: key, name, operator, type, cc or dir`);
+    if (!(p.flowGWhd >= 0 && p.flowGWhd <= MAX_POINT)) bad(`point ${k} ${p.name}: ${p.flowGWhd} GWh/d`);
+    if ((p.type === 'border') !== (p.from !== undefined)) bad(`point ${k}: from and to are for border points, and every one of them`);
+    if (p.type !== 'border') continue;
+    if (!cc(p.from) || !cc(p.to) || p.from === p.to || ![p.from, p.to].includes(p.cc)) bad(`point ${k}: from ${p.from} to ${p.to}, read in ${p.cc}`);
+    // entry is into the grid of cc: gas entering it came from the other country
+    else if (p.flowGWhd > 0 && (p.dir === 'entry') !== (p.cc === p.to)) bad(`point ${k} ${p.name}: ${p.dir} in ${p.cc}, but drawn ${p.from} to ${p.to}`);
+    for (const x of p.parts || [p]) { const pair = [x.from, x.to].sort().join('>'); nets[pair] = (nets[pair] || 0) + (x.from < x.to ? 1 : -1) * x.flowGWhd; }
+    if (p.parts && !p.parts.some(x => x.from === p.from && x.to === p.to && x.flowGWhd === p.flowGWhd)) bad(`point ${k}: its own border is not among its parts`);
+  }
+  // each border once, in the direction of its flow, and equal to the net of its points: nothing counted twice or left out
+  const borders = Object.entries(d.borders);
+  if (borders.length < 30) bad(`only ${borders.length} borders`);
+  for (const [k, v] of borders) {
+    const [a, b] = k.split('>'), pair = [a, b].sort().join('>');
+    if (!cc(a) || !cc(b) || a === b) { bad(`border ${k}`); continue; }
+    if (!(v >= 0 && v <= MAX_BORDER)) bad(`border ${k}: ${v} GWh/d`);
+    if (`${b}>${a}` in d.borders) bad(`border ${k} is counted both ways`);
+    const net = (a < b ? 1 : -1) * (nets[pair] ?? NaN);
+    if (!(Math.abs(net - v) <= 0.01)) bad(`border ${k} is ${v} GWh/d, its points net ${net}`);
+    delete nets[pair];
+  }
+  for (const pair in nets) bad(`points between ${pair} without a border`);
+  // an operator's own point key leads to one point, and is not itself one
+  for (const [k, to] of Object.entries(d.alias)) if (!d.points[to] || d.points[k]) bad(`alias ${k} to ${to}`);
+  return out;
+}
+
+// A country's net import (borders and LNG) against Eurostat's monthly balance (nrg_cb_gasm: imports less exports, TJ at
+// gross calorific value), for the countries where sources-eu.md found ENTSOG good (87 to 100% of Eurostat's consumption).
+// A day against the average of the same month a year before, with storage moving between them, is only roughly it: it
+// has to be within 35% or 400 GWh/d (Belgium and the Netherlands, which pass gas on, were 310 and 360 away on 30 Nov
+// 2026). A large border counted twice, or with the wrong sign, is further off than that.
+const EUROSTAT_GOOD = { FR: 'FR', LU: 'LU', SI: 'SI', EE: 'EE', BE: 'BE', HU: 'HU', NL: 'NL', LV: 'LV', CZ: 'CZ', IT: 'IT', PT: 'PT', BG: 'BG', HR: 'HR', PL: 'PL', RO: 'RO' };
+// Greece is good too, but TAP crosses it into Albania as one operator: ENTSOG has no point where that gas leaves Greece
+async function gasEurostat(d) {
+  if (d.kind !== 'measured') return [];   // renominations leave some operators out
+  const month = `${d.day.slice(0, 4) - 1}-${d.day.slice(5, 7)}`, days = new Date(Date.UTC(+month.slice(0, 4), +month.slice(5), 0)).getUTCDate(), out = [];
+  let j;
+  try {
+    const r = await fetch(`https://ec.europa.eu/eurostat/api/dissemination/statistics/1.0/data/nrg_cb_gasm?${Object.values(EUROSTAT_GOOD).map(g => 'geo=' + g).join('&')}&nrg_bal=IMP&nrg_bal=EXP&siec=G3000&unit=TJ_GCV&time=${month}`);
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    j = await r.json();
+  } catch (e) { return ['Eurostat not read: ' + e.message]; }
+  // JSON-stat: one flat list of values, the dimensions in the order of j.id
+  const at = o => j.value[j.id.reduce((i, k, n) => i * j.size[n] + j.dimension[k].category.index[o[k] ?? Object.keys(j.dimension[k].category.index)[0]], 0)];
+  for (const [cc, geo] of Object.entries(EUROSTAT_GOOD)) {
+    const imp = at({ geo, nrg_bal: 'IMP' }), exp = at({ geo, nrg_bal: 'EXP' });
+    if (imp == null) continue;
+    const theirs = (imp - (exp || 0)) / 3.6 / days;
+    let ours = sum(Object.values(d.points).filter(p => p.type === 'lng' && p.cc === cc).map(p => (p.dir === 'entry' ? 1 : -1) * p.flowGWhd));
+    for (const [k, v] of Object.entries(d.borders)) { const [a, b] = k.split('>'); ours += b === cc ? v : a === cc ? -v : 0; }
+    if (!(Math.abs(ours - theirs) <= Math.max(400, 0.35 * Math.abs(theirs)))) out.push(`${cc} net import ${Math.round(ours)} GWh/d on ${d.day}, Eurostat's ${month} average ${Math.round(theirs)}`);
+  }
+  return out;
+}
+
+// the official price mix: every figure in €/MWh with its publisher, and what it was converted from and at what rate
+const GAS_PRICE_SOURCES = ['ACER', 'National Gas', 'Energinet', 'Trading Hub Europe'];
+function gasPrices(d, { asked }) {
+  const out = [], bad = m => out.push(m);
+  if (!Array.isArray(d.prices) || !Array.isArray(d.notes)) return ['the reply is not in the shape server/gas.mjs describes'];
+  if (!(d.t <= asked && asked - d.t <= 7 * H)) bad(`t ${d.t} is not within the seven hours before ${stamp(asked)}`);
+  for (const s of GAS_PRICE_SOURCES) if (!d.prices.some(p => p.source === s) && !d.notes.some(n => n.startsWith(s + ':'))) bad(`no ${s} price, and no note saying why`);
+  for (const p of d.prices) {
+    const at = `${p.source} "${p.label}"`, age = (asked - Date.parse(p.time)) / H;
+    if (!GAS_PRICE_SOURCES.includes(p.source) || !p.label || p.unit !== '€/MWh') bad(`${at}: source, label or unit`);
+    if (!(p.value > 5 && p.value < 500)) bad(`${at} = ${p.value} €/MWh`);
+    if (!/^\d{4}-\d\d-\d\d$/.test(p.time) || !(age > -30 && age < 10 * 24)) bad(`${at} is for ${p.time}`);
+    // exchange hub prices and indices are licensed: none may be passed on
+    if (/TTF|EEX|NBP|PEG|PSV|index|benchmark/i.test(p.label)) bad(`${at} names an exchange price`);
+    // a converted figure says what it was and at what rate, and the two give the value
+    const was = /^([\d.]+) (p\/kWh|DKK\/kWh)$/.exec(p.was || ''), rate = /([\d.]+) (?:kroner )?to the euro$/.exec(p.rate || '');
+    if (['National Gas', 'Energinet'].includes(p.source)) {
+      if (!was || !rate || !/ECB reference rate of \d{4}-\d\d-\d\d|Energinet's own rate/.test(p.rate)) bad(`${at}: was "${p.was}", rate "${p.rate}"`);
+      else if (!(Math.abs(was[1] * (was[2] === 'p/kWh' ? 10 : 1000) / rate[1] / p.value - 1) < 0.001)) bad(`${at}: ${p.was} at ${rate[1]} is not ${p.value} €/MWh`);
+    } else if (p.was || p.rate) bad(`${at} is published in €/MWh: nothing to convert`);
+  }
+  return out;
+}
+
 // ---------- the bugs we have had. Each runs a recorded case with some replies replaced by hand-made ones.
 const compact = t => Date.parse(t.replace(/(\d{4})(\d\d)(\d\d)(\d\d)(\d\d)/, '$1-$2-$3T$4:$5Z'));
 const iso = t => new Date(t).toISOString().slice(0, 16) + 'Z';
@@ -384,5 +487,30 @@ export const REGRESSIONS = {
         : r.url.includes('documentType=A75') ? flat(r.url, [{ psr: 'B04', mw: 9000 }, { psr: 'B16', mw: 8000 }]) : null),
     }),
     expect: ({ reply }) => (reply.zones._NL.demand === 12345 && reply.national.demand === 12345 ? [] : [`demand should be 12345, got ${reply.zones._NL.demand}`]),
+  },
+  // Gas netting, each flow once (the five steps in server/gas.mjs), on hand-made ENTSOG rows at real points:
+  //   Dornum       OGE and its pipe-in-pipe partner Gasunie Deutschland both give the whole pipe, and "Dornum GASPOOL" repeats it
+  //   Emden        OGE and Gasunie Deutschland add up; Thyssengas shares Gasunie Deutschland's pipe
+  //   TTF-THE-H    the virtual point repeats GTS's two physical points; Gasunie Deutschland gives it gross, GTS net
+  //   Moffat       both sides publish: the importer's figure
+  gasNetting: {
+    cc: 'gas', base: 'past',
+    setup: () => {
+      const kWh = [['DE-TSO-0009', 'ITP-00126', 'entry', 700], ['DE-TSO-0005', 'ITP-00188', 'entry', 700], ['DE-TSO-0009', 'ITP-00525', 'entry', 700],
+        ['DE-TSO-0009', 'ITP-00080', 'entry', 400], ['DE-TSO-0005', 'ITP-00081', 'entry', 300], ['DE-TSO-0002', 'ITP-00105', 'entry', 300],
+        ['DE-TSO-0005', 'ITP-10012', 'entry', 500], ['DE-TSO-0005', 'ITP-10012', 'exit', 100], ['NL-TSO-0001', 'ITP-10012', 'exit', 400],
+        ['NL-TSO-0001', 'ITP-00169', 'exit', 250], ['NL-TSO-0001', 'ITP-00102', 'exit', 150],
+        ['UK-TSO-0001', 'ITP-00090', 'exit', 200], ['IE-TSO-0002', 'ITP-00495', 'entry', 210], ['IE-TSO-0002', 'ITP-00495', 'exit', '']]
+        .map(([operatorKey, pointKey, directionKey, gwh]) => ({ operatorKey, pointKey, directionKey, unit: 'kWh/d', value: gwh === '' ? '' : gwh * 1e6 }));
+      return { patch: r => (r.url.includes('/operationalData?') ? ok(JSON.stringify({ operationalData: kWh })) : null) };
+    },
+    expect({ reply }) {
+      const want = { borders: { 'NO>DE': 1400, 'NL>DE': 400, 'UK>IE': 210 }, points: { 'ITP-00208': 700, 'ITP-00209': 700, 'ITP-00169': 250, 'ITP-00102': 150, 'ITP-00090': 210 } };
+      const got = { borders: reply.borders, points: Object.fromEntries(Object.entries(reply.points).map(([k, p]) => [k, p.flowGWhd])) };
+      const moffat = reply.points['ITP-00090'];
+      return [...(isDeepStrictEqual(got, want) ? [] : [`want ${JSON.stringify(want)}, got ${JSON.stringify(got)}`]),
+        ...(moffat?.operator === 'GNI' && moffat.dir === 'entry' && moffat.cc === 'IE' ? [] : [`Moffat should be GNI's entry in IE, got ${JSON.stringify(moffat)}`]),
+        ...(reply.alias['ITP-00080'] === 'ITP-00209' && reply.alias['ITP-00495'] === 'ITP-00090' ? [] : ["an operator's point key does not lead to its interconnection"])];
+    },
   },
 };

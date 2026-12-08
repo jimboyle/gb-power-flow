@@ -6,12 +6,13 @@ import fs from 'node:fs';
 import zlib from 'node:zlib';
 import { isDeepStrictEqual } from 'node:util';
 import { runCase } from './harness.mjs';
-import { COUNTRIES, checkGeo, checkReply } from './lib.mjs';
+import { COUNTRIES, GAS, checkGeo, checkReply } from './lib.mjs';
 
 const H = 3600000, QH = 900000, DAY = 24 * H;
 const AUTUMN = Date.parse('2026-10-25T12:30:00Z');   // the 25-hour day
-const SPECIAL = { cz: ['dst'], fi: ['dst'], pt: ['dst'], si: ['dst'] };
-const ENERGINET = ['dk', 'no', 'se'];   // Energinet allows about one call a minute per address
+const SPECIAL = { cz: ['dst'], fi: ['dst'], pt: ['dst'], si: ['dst'], gas: ['scheduled'] };
+const ONLY = { 'gas-prices': ['live'] };   // prices have no past
+const ENERGINET = ['dk', 'no', 'se', 'gas-prices'];   // Energinet allows about one call a minute per address
 
 const key = () => {
   if (process.env.ENTSOE_TOKEN) return process.env.ENTSOE_TOKEN.trim();
@@ -28,16 +29,16 @@ function prune(requests) {
   return requests.filter((r, i) => good(r) || !requests.slice(i + 1).some(x => keyOf(x) === keyOf(r) && good(x)));
 }
 
-const wanted = process.argv.slice(2).length ? process.argv.slice(2) : COUNTRIES;
+const wanted = process.argv.slice(2).length ? process.argv.slice(2) : [...COUNTRIES, ...GAS];
 let lastEnerginet = 0, problems = 0;
 fs.mkdirSync(new URL('./fixtures/', import.meta.url), { recursive: true });
 for (const cc of wanted) {
   const cases = [];
-  for (const name of ['live', 'past', 'old', ...(SPECIAL[cc] || [])]) {
+  for (const name of ONLY[cc] || ['live', 'past', 'old', ...(SPECIAL[cc] || [])]) {
     if (ENERGINET.includes(cc)) { await new Promise(r => setTimeout(r, Math.max(0, lastEnerginet + 70000 - Date.now()))); }
     const now = Date.now(), floor = t => Math.floor(t / QH) * QH;
     // 'old' is a week back: station output is published days late
-    const t = { live: null, past: floor(now - 30 * H), old: floor(now - 7 * DAY), dst: AUTUMN }[name];
+    const t = { live: null, scheduled: null, past: floor(now - 30 * H), old: floor(now - 7 * DAY), dst: AUTUMN }[name];
     const job = { cc, name, t, now };
     const got = await runCase({ ...job, mode: 'record' });
     if (ENERGINET.includes(cc)) lastEnerginet = Date.now();
