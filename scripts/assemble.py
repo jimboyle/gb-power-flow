@@ -82,7 +82,7 @@ if gas.exists():
 ent = R/'data/gas-entsog.json'
 if ent.exists():
     o = json.loads(ent.read_text(encoding='utf-8'))
-    geo['files']['gasEntsog'] = ship('gasentsog', {k: relative(o[k])[0] if o.get(k) else '' for k in ('small', 'medium', 'large')} | {'source': o['source']})
+    geo['files']['gasEntsog'] = ship('gasentsog', {k: relative(o[k])[0] if o.get(k) else '' for k in ('small', 'medium', 'large')} | {'source': o['source'], 'paths': o.get('paths', {})})
 osm = R/'data/gas-osm.json'
 if osm.exists() and not ent.exists():
     o = json.loads(osm.read_text(encoding='utf-8'))

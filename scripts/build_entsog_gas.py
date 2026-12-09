@@ -182,6 +182,7 @@ def simplify(pts, tol):
     return pts[keepm]
 cls = {'large': [], 'medium': [], 'small': []}
 km = {'large': 0.0, 'medium': 0.0, 'small': 0.0}
+kept = []
 inframe = lambda q: (q[:, 0] >= X0 - 100) & (q[:, 0] <= X1 + 100) & (q[:, 1] >= Y0 - 100) & (q[:, 1] <= Y1 + 100)
 for pts, w in lines:
     full = apply(c_icp, pts); m = inframe(full)
@@ -194,9 +195,66 @@ for pts, w in lines:
         L = float(np.hypot(*np.diff(q, axis=0).T).sum())
         if L < 2: continue
         k = 'large' if w >= 2.2 else 'medium' if w >= 1.4 else 'small'
-        cls[k].append('M' + 'L'.join(f'{x:.1f},{y:.1f}' for x, y in q)); km[k] += L
+        cls[k].append('M' + 'L'.join(f'{x:.1f},{y:.1f}' for x, y in q)); km[k] += L; kept.append((k, q))
+# ---------- a route through each metered point, for the page's moving flow lines
+# The traced lines meet at shared junction points, so they form a graph. From the point's nearest vertex, the cheapest path
+# (large pipes cheapest) is followed about 250 km each way along the point's direction: downstream towards the next country
+# (border points: their axis; LNG and production: towards the middle of their country), and upstream the other way.
+import heapq
+from collections import defaultdict
+COST = {'large': 1.0, 'medium': 1.3, 'small': 2.0}
+vid, vx, G = {}, [], defaultdict(list)
+def vert(p):
+    k = (round(p[0], 1), round(p[1], 1))
+    if k not in vid: vid[k] = len(vx); vx.append(p)
+    return vid[k]
+for k, q in kept:
+    ids = [vert(p) for p in q]
+    for a_, b_ in zip(ids, ids[1:]):
+        if a_ == b_: continue
+        L = math.dist(vx[a_], vx[b_]); G[a_].append((b_, L * COST[k])); G[b_].append((a_, L * COST[k]))
+VX = np.array(vx); vtree = cKDTree(VX)
+# join loose ends to the nearest other vertex within 3 km (tracing gaps at crossings)
+deg1 = [i for i in range(len(vx)) if len(G[i]) == 1]
+for i in deg1:
+    for j in vtree.query_ball_point(VX[i], 3.0):
+        if j != i and all(n != j for n, _ in G[i]): L = math.dist(vx[i], vx[j]); G[i].append((j, L * 1.5)); G[j].append((i, L * 1.5)); break
+def route(v0, target, reach):
+    dist_, prev = {v0: 0.0}, {}; pq = [(0.0, v0)]; best, bs = v0, math.dist(vx[v0], target)
+    while pq:
+        d, u = heapq.heappop(pq)
+        if d > dist_.get(u, 1e18) or d > reach: continue
+        sc = math.dist(vx[u], target)
+        if sc < bs: best, bs = u, sc
+        for w, c_ in G[u]:
+            nd = d + c_
+            if nd < dist_.get(w, 1e18): dist_[w] = nd; prev[w] = u; heapq.heappush(pq, (nd, w))
+    path = [best]
+    while path[-1] != v0: path.append(prev[path[-1]])
+    return path[::-1]
+ctr = defaultdict(list)
+for n in gas['nodes']: ctr[n['cc'][0]].append((n['x'], n['y']))
+ctr = {c: np.mean(v, 0) for c, v in ctr.items()}
+paths = {}
+for n in gas['nodes']:
+    if n['kind'] == 'storage': continue
+    if n['kind'] == 'border' and n.get('ax'): u = np.array(n['ax'][2:4], float)
+    else:
+        dv = ctr[n['cc'][0]] - (n['x'], n['y']); dl = math.hypot(*dv)
+        if dl < 40: continue
+        u = dv / dl
+    d0, v0 = vtree.query((n['x'], n['y']))
+    if d0 > 25: continue
+    p0 = np.array(vx[v0]); down = route(v0, p0 + u * 250, 400)
+    up = route(v0, p0 - u * 250, 400) if n['kind'] == 'border' else [v0]
+    seq = up[::-1] + down[1:]
+    if len(seq) < 2: continue
+    q = simplify(VX[seq], 0.5)
+    if float(np.hypot(*np.diff(q, axis=0).T).sum()) < 40: continue
+    paths[n['id']] = 'M' + 'L'.join(f'{x:.1f},{y:.1f}' for x, y in q)
+print(f'flow routes for {len(paths)} points', file=sys.stderr)
 today = time.strftime('%d-%m-%Y')
 out = {'source': {'name': 'ENTSOG Transparency Platform', 'section': 'Map', 'url': 'https://transparency.entsog.eu/', 'credit': f'ENTSOG TP Map {today} https://transparency.entsog.eu/', 'date': time.strftime('%Y-%m-%d')},
-       **{k: ''.join(v) for k, v in cls.items()}}
+       **{k: ''.join(v) for k, v in cls.items()}, 'paths': paths}
 (R / 'data/gas-entsog.json').write_text(json.dumps(out, separators=(',', ':')), encoding='utf-8')
 print('km by class: ' + ', '.join(f'{k} {v:.0f}' for k, v in km.items()) + f'; data/gas-entsog.json {os.path.getsize(R / "data/gas-entsog.json") // 1024} KB', file=sys.stderr)
