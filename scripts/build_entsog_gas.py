@@ -253,8 +253,52 @@ for n in gas['nodes']:
     if float(np.hypot(*np.diff(q, axis=0).T).sum()) < 40: continue
     paths[n['id']] = 'M' + 'L'.join(f'{x:.1f},{y:.1f}' for x, y in q)
 print(f'flow routes for {len(paths)} points', file=sys.stderr)
+# ---------- trading zones: each country's network is an entry-exit zone with one virtual trading point (TTF, NBP, THE ...)
+# Pipes are split where they cross into another zone and kept per zone, so the page can colour them by the hub whose price
+# applies there. Zones that span countries: Belgium-Luxembourg (ZTP), Denmark-Sweden (ETF), Finland-Estonia-Latvia.
+# Northern Ireland is not part of Britain's NBP. Undersea pipes and countries without a trading point carry 'none'.
+from skimage.draw import polygon as fill_poly
+HUB = {'UK': 'NBP', 'IE': 'IBP', 'NL': 'TTF', 'BE': 'ZTP', 'LU': 'ZTP', 'DE': 'THE', 'FR': 'PEG', 'ES': 'PVB', 'PT': 'PT',
+       'IT': 'PSV', 'AT': 'CEGH', 'DK': 'ETF', 'SE': 'ETF', 'FI': 'FEL', 'EE': 'FEL', 'LV': 'FEL', 'LT': 'LT', 'PL': 'PL',
+       'CZ': 'CZ', 'SK': 'SK', 'HU': 'MGP', 'SI': 'SI', 'HR': 'HR', 'RO': 'RO', 'BG': 'BG', 'EL': 'GR', 'UA': 'UA'}
+HUBS = sorted(set(HUB.values()))
+RES = 2.0
+gw, gh = int((X1 - X0 + 400) / RES), int((Y1 - Y0 + 400) / RES)
+zone = np.zeros((gh, gw), np.int16)   # 0 none, i+1 = HUBS[i]
+def paint(d, val):
+    for r in d.split('M'):
+        if not r: continue
+        pts = np.array([[float(v) for v in q.split(',')] for q in r.replace('Z', '').split('L') if q.strip()])
+        rr, cc = fill_poly((pts[:, 1] - Y0 + 200) / RES, (pts[:, 0] - X0 + 200) / RES, zone.shape); zone[rr, cc] = val
+for l in geo['land']:
+    if l['id'] in HUB: paint(l['d'], HUBS.index(HUB[l['id']]) + 1)
+paint(geo['zones']['_NI']['d'], 0)
+def zone_of(p):
+    i, j = int((p[1] - Y0 + 200) / RES), int((p[0] - X0 + 200) / RES)
+    return HUBS[zone[i, j] - 1] if 0 <= i < gh and 0 <= j < gw and zone[i, j] else 'none'
+zoned, lab = {}, {}
+for k, q in kept:
+    dense_ = [q[0]]
+    for a_, b_ in zip(q, q[1:]):
+        n_ = max(1, int(math.dist(a_, b_) / 1.0))
+        dense_ += [a_ + (b_ - a_) * t / n_ for t in range(1, n_ + 1)]
+    dense_ = np.array(dense_); zs = [zone_of(p) for p in dense_]
+    i = 0
+    while i < len(zs):
+        j = i
+        while j + 1 < len(zs) and zs[j + 1] == zs[i]: j += 1
+        seg = dense_[max(0, i - 1):j + 1]   # one step back so neighbouring zones meet
+        if len(seg) >= 2:
+            z_ = zs[i]; zoned.setdefault(f'{z_}|{k}', []).append('M' + 'L'.join(f'{x:.1f},{y:.1f}' for x, y in simplify(seg, 0.5)))
+            if z_ != 'none': lab.setdefault(z_, []).append(seg)
+        i = j + 1
+# label point: the pipe point nearest the median of the zone's pipes (so it sits on land, among its lines)
+labels = {}
+for z_, segs in lab.items():
+    pts = np.concatenate(segs); m = np.median(pts, 0); labels[z_] = [round(float(v), 1) for v in pts[np.argmin(np.hypot(*(pts - m).T))]]
+print('zones: ' + ', '.join(f'{z_} {sum(len(v) for kk, v in zoned.items() if kk.startswith(z_ + "|"))}' for z_ in HUBS + ['none']), file=sys.stderr)
 today = time.strftime('%d-%m-%Y')
 out = {'source': {'name': 'ENTSOG Transparency Platform', 'section': 'Map', 'url': 'https://transparency.entsog.eu/', 'credit': f'ENTSOG TP Map {today} https://transparency.entsog.eu/', 'date': time.strftime('%Y-%m-%d')},
-       **{k: ''.join(v) for k, v in cls.items()}, 'paths': paths}
+       'zoned': {k: ''.join(v) for k, v in zoned.items()}, 'labels': labels, 'paths': paths}
 (R / 'data/gas-entsog.json').write_text(json.dumps(out, separators=(',', ':')), encoding='utf-8')
 print('km by class: ' + ', '.join(f'{k} {v:.0f}' for k, v in km.items()) + f'; data/gas-entsog.json {os.path.getsize(R / "data/gas-entsog.json") // 1024} KB', file=sys.stderr)
