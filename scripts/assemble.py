@@ -78,8 +78,13 @@ if gas.exists():
     geo['files']['gas'] = ship('gas', {'nodes': [{k: v for k, v in n.items() if k != 'source'} for n in g['nodes']],
         'routes': [{k: r[k] for k in ('id', 'name', 'd', 'source')} for r in g['routes']], 'unplaced': g['unplaced']})
 # OpenStreetMap's gas network on land (data/gas-osm.json, ODbL, built by scripts/build_osm_gas.mjs): fetched with the gas map
+# ENTSOG's network map, traced (data/gas-entsog.json, scripts/build_entsog_gas.py): when present it is the only pipe layer
+ent = R/'data/gas-entsog.json'
+if ent.exists():
+    o = json.loads(ent.read_text(encoding='utf-8'))
+    geo['files']['gasEntsog'] = ship('gasentsog', {k: relative(o[k])[0] if o.get(k) else '' for k in ('small', 'medium', 'large')} | {'source': o['source']})
 osm = R/'data/gas-osm.json'
-if osm.exists():
+if osm.exists() and not ent.exists():
     o = json.loads(osm.read_text(encoding='utf-8'))
     geo['files']['gasOsm'] = ship('gasosm', {'transmission': relative(o['transmission'])[0] if o['transmission'] else '', 'other': relative(o['other'])[0] if o['other'] else '',
         'approx': relative(o['approx'])[0] if o.get('approx') else '', 'approxSource': o.get('approxSource'),
