@@ -14,13 +14,31 @@ function local(s, zone) {
   return Math.floor((d-Number(offset)*H)/step)*step;
 }
 
+// Alberta has kept UTC-6 all year since 8 March 2026. Node's zone data may still say UTC-7 in winter.
+function albertaTime(s) {
+  const wall = Date.parse(s+' UTC');
+  return wall>=Date.UTC(2026,2,8,3) ? Math.floor((wall+6*H)/step)*step : local(s,'America/Edmonton');
+}
+const quoted = csv => csv.split(/\r?\n/).map(s=>[...s.matchAll(/"([^"]*)"/g)].map(m=>m[1]));
+
+// AESO pool price, CAD/MWh. Terms: copying for non-commercial use only (https://www.aeso.ca/legal/).
+async function albertaPrices(at) {
+  const day = t => { const [y,m,d]=new Date(t-6*H).toISOString().slice(0,10).split('-'); return m+d+y; };
+  const csv = await get('http://ets.aeso.ca/ets_web/ip/Market/Reports/SMPriceReportServlet?beginDate='+day(at-72*H)+
+    '&endDate='+day(Math.min(at+48*H,Date.now()+24*H))+'&contentType=csv');
+  return quoted(csv).flatMap(([when,price])=>{
+    const m = when?.match(/^(\d\d)\/(\d\d)\/(\d{4}) (\d\d)/);   // hour ending
+    if (!m || !(price!=='' && Number.isFinite(+price))) return [];
+    const t = albertaTime(m[3]+'-'+m[1]+'-'+m[2]+' 00:00')+(m[4]-1)*H;
+    return t>=at-50*H && t<=at+26*H ? [[t,+price]] : [];
+  }).sort((a,b)=>a[0]-b[0]);
+}
+
+// AESO Current Supply Demand report. Same terms as the price.
 async function alberta() {
   const csv = await get('http://ets.aeso.ca/ets_web/ip/Market/Reports/CSDReportServlet?contentType=csv');
-  // AESO's unzoned clock can show UTC-6 in winter. Resolve against the poll time.
-  const stamp = csv.match(/Last Update\s*:\s*([^"]+)/)[1];
-  const clock = local(stamp,'America/Edmonton');
-  const t = clock>Date.now()+H/2 ? clock-H : clock;
-  const rows = csv.split(/\r?\n/).map(s=>[...s.matchAll(/"([^"]*)"/g)].map(m=>m[1]));
+  const t = albertaTime(csv.match(/Last Update\s*:\s*([^"]+)/)[1]);
+  const rows = quoted(csv);
   const val = k => +rows.find(a=>a[0]===k)?.[1];
   const gen={}, units={}, types={'COGENERATION':'Gas','COMBINED CYCLE':'Gas','GAS FIRED STEAM':'Gas','SIMPLE CYCLE':'Gas',
     WIND:'Wind',SOLAR:'Solar',HYDRO:'Hydro','ENERGY STORAGE':'Storage',OTHER:'Other'};
@@ -60,6 +78,34 @@ async function quebec(at) {
     internal.push(['_QC','_NB',net('newbrunswick')]);
   }
   return {z:'_QC',t,demand,gen,borders,internal};
+}
+
+// Yukon Energy, https://yukonenergy.ca (no reuse terms published; data given "as is"). An isolated grid: demand is the
+// sum of what is generated. Hourly rows for the last day, inline in the public page. Thermal is LNG and diesel.
+async function yukon(at) {
+  const html = await get('https://yukonenergy.ca/energy-in-yukon/electricity-101/electricity-generation?chart=current');
+  const block = html.match(/rows_chart_past_day = parseDates\((\[\[.*?\]\])\);/)[1];
+  const rows = JSON.parse(block).map(([when,...mw])=>[Date.parse(when),...mw]);
+  const row = rows.findLast(r=>r[0]<=at);
+  if (!row) throw bad('Yukon Energy has no hour for this time');
+  const [t,Hydro,Wind,Solar,Gas] = row, gen={Hydro,Wind,Solar,Gas};
+  return {z:'_YT',t,demand:Math.round(sum(Object.values(gen))*10)/10,gen,est:true};
+}
+
+// NB Power system operator, https://tso.nbpower.com. Its terms forbid copying or republishing without written permission
+// (https://www.nbpower.com/en/terms-of-use), so it is off unless NBPOWER=1. Positive interchange is export.
+async function newBrunswick() {
+  const html = await get('https://tso.nbpower.com/Public/en/SystemInformation_realtime.asp');
+  const v = id => +html.match(new RegExp('id="'+id+'"[^>]*>\\s*(-?\\d+)\\s*<'))[1];
+  const t = local(html.match(/<i>([A-Z][a-z]{2} \d\d?, \d{4} [\d:]+) Atlantic Time/)[1],'America/Halifax');
+  return nbZone(t,v('nb-demand'),{ne:v('nsi-isone'),maine:v('nsi-emec')+v('nsi-mps'),qc:v('nsi-quebec'),ns:v('nsi-ns'),pe:v('nsi-pei')});
+}
+// No fuel mix is published: supply is demand plus net export, labelled Other.
+function nbZone(t,demand,x) {
+  const out = sum(Object.values(x));
+  return {z:'_NB',t,demand,gen:{Other:Math.max(0,demand+out)},netImport:-out,est:true,
+    internal:[['_NB','_QC',x.qc],['_NB','_NS',x.ns],['_NB','_PE',x.pe]],
+    borders:[{zone:'_NB',to:'_ISNE',mw:-x.ne,kind:'scheduled'},{zone:'_NB',to:'US',mw:-x.maine,kind:'scheduled'}]};
 }
 
 // IESO uses hour ending in fixed Eastern Standard Time year round.
@@ -102,23 +148,33 @@ async function ontario(at) {
 }
 
 async function build(at,{live}) {
-  const sources = {IESO:()=>ontario(at),'Hydro-Québec':()=>quebec(at)};
+  const sources = {IESO:()=>ontario(at),'Hydro-Québec':()=>quebec(at),'Yukon Energy':()=>yukon(at)};
   if (live) Object.assign(sources,{AESO:alberta,'Nova Scotia Power':novaScotia});
+  // last, so that a flow Québec or Nova Scotia also reports keeps their figure
+  if (live && process.env.NBPOWER==='1') sources['NB Power']=newBrunswick;
+  const partial=[];
+  const abPrices = albertaPrices(at).catch(e=>{ partial.push(e.message); return []; });
   const all = await Promise.allSettled(Object.values(sources).map(fn=>fn()));
   const good = all.map(r=>r.value).filter(r=>r && r.t<=at && at-r.t<=6*H && r.demand>0 && Object.values(r.gen).every(Number.isFinite));
   if (!good.length) throw bad('No provincial readings for this time');
   const t = Math.max(...good.map(r=>r.t)), zones={}, units={}, borders=[], internal=[], prices={},currency={},priceKind={};
   const notes=['Only reporting provinces count toward demand and generation. Missing provinces are grey.'];
   for (const r of good) {
-    zones[r.z]={demand:r.demand,gen:r.gen,charge:r.charge||0,...(r.est?{est:true}:{}),...(r.t<t?{t:r.t}:{})};
+    zones[r.z]={demand:r.demand,gen:r.gen,charge:r.charge||0,...(r.netImport!==undefined?{netImport:r.netImport}:{}),...(r.est?{est:true}:{}),...(r.t<t?{t:r.t}:{})};
     for (const [id,mw] of Object.entries(r.units||{})) if (mw<=cap.get(id)*1.15) units[id]=mw;
     borders.push(...(r.borders||[]).filter(b=>Number.isFinite(b.mw)));
-    internal.push(...(r.internal||[]).filter(a=>Number.isFinite(a[2])));
+    for (const a of r.internal||[]) if (Number.isFinite(a[2]) && !internal.some(([x,y])=>(x===a[0]&&y===a[1])||(x===a[1]&&y===a[0]))) internal.push(a);
     if (r.rows?.length) {prices[r.z]=r.rows;currency[r.z]='CAD';priceKind[r.z]='Ontario day-ahead zonal price';}
   }
+  const ab = await abPrices;
+  if (ab.length) {prices._AB=ab;currency._AB='CAD';priceKind._AB='Alberta hourly pool price';}
+  if (zones._YT) notes.push('Yukon is an isolated grid: demand is its total generation. Thermal (LNG and diesel) is shown as gas.');
+  if (zones._NB) notes.push('New Brunswick publishes no fuel mix: supply is demand plus net exports. Its interchange is scheduled.');
   if (zones._AB) notes.push('Alberta cogeneration is grouped with gas.');
   if (zones._NS) notes.push('Nova Scotia reports wind. Other generation is estimated from load and the two interties.');
-  return {reply:{t,source:Object.keys(sources).filter((_,i)=>good.includes(all[i].value)).join(', '),zones,national:null,borders,internal,
-    prices,currency,priceKind,units,unitsAt:zones._ON?.t??t,notes},partial:[]};
+  const names = Object.keys(sources).filter((_,i)=>good.includes(all[i].value));
+  if (ab.length && !names.includes('AESO')) names.push('AESO');
+  return {reply:{t,source:names.join(', '),zones,national:null,borders,internal,
+    prices,currency,priceKind,units,unitsAt:zones._ON?.t??t,notes},partial};
 }
 export const respond = replier('na/ca',build,{step});

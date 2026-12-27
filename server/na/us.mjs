@@ -2,12 +2,15 @@
 // Source: U.S. Energy Information Administration, Hourly Electric Grid Monitor (Form EIA-930), public domain, through
 // server/na/eia.mjs: demand, net generation, generation by energy source and metered interchange between BAs and with
 // Canada and Mexico. Prices come from the ISOs (server/na/us_prices.mjs, its own credits and terms).
+// Bonneville's (BPAT) demand, generation and total interchange come from BPA itself (server/na/bpa.mjs) for the hour
+// shown, when BPA has that hour: it has it hours before EIA does. Its flows by neighbour stay EIA's.
 //
 // EIA-930 is hourly and stamps each value with the END of the hour in UTC; `t` here is the start (eia.mjs converts).
 // BAs post at different speeds, some hours late. The reply is for the latest hour that BAs carrying most of the load have
 // reported; a slower BA keeps its latest figures with its own `t`.
 import fs from 'node:fs';
 import { demo, monitor, eiaRows, periodToStart, startToPeriod } from './eia.mjs';
+import { bpaFigures } from './bpa.mjs';
 import { bad, memo, replier, sum } from '../util.mjs';
 
 const H = 3600000;
@@ -15,6 +18,7 @@ const WINDOW = 32 * H;    // the usual request: these hours up to the moment sho
 const OLDEST = 47 * H;    // a late BA is shown with figures up to this old
 const KEEP = 10 * 60000;  // EIA's data is hourly: each request is kept this long
 const COVER = 0.8;        // share of the load that must have reported for an hour to be the one shown
+const BPA_WAIT = 15000;   // a year's workbook takes longer the first time: that reply has EIA's figures and is not kept
 
 const readGeo = cc => { try { return JSON.parse(fs.readFileSync(new URL(`../../data/na/geo-${cc}.json`, import.meta.url), 'utf8')); } catch { return null; } };
 
@@ -81,6 +85,20 @@ async function prices(t, partial) {
   }
 }
 
+async function bpa(asked, partial) {
+  let timer;
+  const late = new Promise((_, no) => { timer = setTimeout(no, BPA_WAIT, new Error('BPA history is still loading')); });
+  try { return await Promise.race([bpaFigures(asked), late]); }
+  catch (e) { partial.push(e.message); return null; }
+  finally { clearTimeout(timer); }
+}
+
+// BPA's averages for an hour, as an EIA record. Interchange is positive for export in both.
+function bpaRecord(r) {
+  const fuel = { WND: r.wind, SUN: r.solar, WAT: r.hydro, NG: r.thermal, NUC: r.nuclear };
+  return { D: r.load, NG: sum(Object.values(fuel).map(v => Math.max(0, v))), TI: r.interchange, fuel };
+}
+
 async function build(asked, { live }) {
   const geo = readGeo('us');
   if (!geo) throw bad('data/na/geo-us.json is missing: run node scripts/na/build_us.mjs');
@@ -89,6 +107,7 @@ async function build(asked, { live }) {
   const codes = [...zoneOf.keys(), ...Object.keys(fold)].sort();
   const partial = [], base = Math.floor(asked / H) * H;
   const pricing = prices(live ? null : asked, partial);
+  const failed = [], bonneville = bpa(asked, failed);
 
   const data = { ba: new Map(), flow: new Map() };
   const all = async (who, from) => {
@@ -116,6 +135,13 @@ async function build(asked, { live }) {
     if (share >= COVER) break;
   }
   if (t === undefined) throw bad(`no EIA-930 figures in the last 32 hours before ${new Date(asked).toISOString().slice(0, 16)}Z`);
+
+  // ---------- Bonneville from BPA
+  const own = await bonneville, atT = own?.hours.get(t);
+  if (atT) {
+    if (!data.ba.has('BPAT')) data.ba.set('BPAT', new Map());
+    data.ba.get('BPAT').set(t, bpaRecord(atT));
+  }
 
   // ---------- zones
   const zones = {}, hour = new Map(), notes = [], estimated = [], absent = [];
@@ -208,6 +234,11 @@ async function build(asked, { live }) {
   const behind = Object.values(zones).filter(q => q.t !== undefined).length;
   notes.push('Figures are hourly averages from balancing authorities\' own reports to the EIA (Form EIA-930); they are preliminary and do not always add up.');
   if (behind) notes.push(`${behind} balancing authorit${behind > 1 ? 'ies have' : 'y has'} not reported this hour yet: the latest hour it did report is shown.`);
+  if (atT) notes.push('Bonneville (BPAT) is from the Bonneville Power Administration directly: hourly averages of its 5-minute readings, with its fossil and biomass output shown as Gas. Its flows by neighbour are from EIA.');
+  if (live && own?.newest && asked - own.newest[0] < H) {
+    const [at, r] = own.newest;
+    notes.push(`BPA's latest reading, ${new Date(at).toISOString().slice(11, 16)} UTC: Bonneville load ${r.load} MW, net ${r.interchange < 0 ? 'import' : 'export'} ${Math.abs(r.interchange)} MW.`);
+  }
   if (estimated.length) notes.push(`No generation by fuel from ${estimated.join(', ')}: net generation is shown as Other.`);
   if (absent.length) notes.push(`No figures in the last two days from ${absent.join(', ')}.`);
   if (unknown.size) notes.push(`Flows with ${[...unknown].join(', ')}, which the map has no outline for, are left out.`);
@@ -226,14 +257,14 @@ async function build(asked, { live }) {
   const p = await pricing;
   const here = obj => Object.fromEntries(Object.entries(obj || {}).filter(([z]) => geo.zones[z]));
   const reply = {
-    t, source: 'U.S. Energy Information Administration (EIA-930)' + (Object.keys(p.prices || {}).length ? '; prices: the ISOs' : ''),
+    t, source: 'U.S. Energy Information Administration (EIA-930)' + (atT ? '; Bonneville: BPA' : '') + (Object.keys(p.prices || {}).length ? '; prices: the ISOs' : ''),
     zones, national, borders, internal, flowsAt, recentDemand,
     prices: here(p.prices), currency: here(p.currency), priceKind: here(p.priceKind),
     units: {}, unitsAt: null,
     notes: [...notes, ...(p.notes || [])],
   };
-  if (partial.length) console.warn('na/us:', [...new Set(partial)].join('; '));
-  return { reply, partial: flowsAt===null ? partial : [] };
+  if (partial.length || failed.length) console.warn('na/us:', [...new Set([...partial, ...failed])].join('; '));
+  return { reply, partial: [...(flowsAt===null ? partial : []), ...failed] };
 }
 
 export const respond = replier('us', build, { step: H, fresh: 12 * H });

@@ -8,7 +8,8 @@
 //   User Community, attributes intact).
 //   Canadian pipeline lines: Canada Energy Regulator's own "CER Pipeline Systems" layer (federally regulated lines).
 //   EIA's weekly storage regions: EIA's own "Natural_Gas_Storage_Regions" layer.
-//   Mexico has no pipeline lines: SENER, datos.gob.mx and the hydrocarbons regulator answered 403 or nothing.
+//   Mexico has no pipeline lines here: CENAGAS publishes them, but its terms keep them out of the repository
+//   (server/na/gas.mjs fetches them when CENAGAS=1).
 import { xlsx } from './xlsx.mjs';
 import fs from 'node:fs';
 import path from 'node:path';

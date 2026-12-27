@@ -13,6 +13,9 @@ export default {
     if (!(load > 250000 && load < 800000)) out.push(`lower-48 demand ${Math.round(load)} MW is implausible`);
     if ((d.internal || []).length < 80) out.push(`only ${(d.internal || []).length} flows between balancing authorities`);
     for (const z of ['_PJM', '_MISO', '_ERCO', '_SWPP', '_CISO']) if (!d.zones[z]?.gen || !(d.zones[z].demand > 5000)) out.push(`${z} has no demand or generation`);
+    // the rolling BPA files answer the last five days; older hours may still be loading a year's workbook
+    if (Date.now() - d.t < 5*86400000 && !(/Bonneville: BPA/.test(d.source) && d.zones._BPAT?.demand > 3000 && d.zones._BPAT.netImport != null))
+      out.push('_BPAT is not from BPA');
     return out;
   },
 };

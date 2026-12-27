@@ -157,9 +157,9 @@ body.gas .tzctl{display:none}
   .status{gap:7px}
 }
 /* gas view (Power | Gas): body.gas hides the power layers and controls and shows the gas layer and panel */
-:root{--gas:#d9570f;--gas-pipe:#0a84b5;--gstore:#c8323c;--glng:#d9a400}
-@media (prefers-color-scheme: dark){:root:where(:not([data-theme="light"])){--gas:#f2994a;--gas-pipe:#3fd0f5}}
-:root[data-theme="dark"]{--gas:#f2994a;--gas-pipe:#3fd0f5}
+:root{--gas:#d9570f;--gas-pipe:#0a84b5;--gstore:#c8323c;--glng:#d9a400;--gmx:#2f8f46}
+@media (prefers-color-scheme: dark){:root:where(:not([data-theme="light"])){--gas:#f2994a;--gas-pipe:#3fd0f5;--gmx:#5fd37a}}
+:root[data-theme="dark"]{--gas:#f2994a;--gas-pipe:#3fd0f5;--gmx:#5fd37a}
 .L-gas,.gasopts,.lg-gas,#gasaside{display:none}
 body.gas .L-gas{display:inline}body.gas .gasopts{display:flex;flex-direction:column;gap:6px}body.gas .lg-gas{display:block}body.gas #gasaside{display:block}
 body.gas #map .L-plants,body.gas #map .L-ic,body.gas #map .L-flow,body.gas #map .L-lab{display:none}
@@ -173,6 +173,9 @@ body.gas #map .zone:hover,body.gas #map .zone.sel{stroke:var(--zone-stroke);stro
 .gsite{cursor:pointer}.gsite .sbox{fill:var(--surface-1);stroke:var(--gstore);stroke-width:1.2;vector-effect:non-scaling-stroke}.gsite .slvl{fill:var(--gstore)}
 .gsite .lng{fill:var(--glng);stroke:var(--surface-1);stroke-width:.8;vector-effect:non-scaling-stroke}
 .gsite .hub{fill:var(--surface-1);stroke:var(--gas);stroke-width:2;vector-effect:non-scaling-stroke}
+.gsite .mxin{fill:var(--gmx);stroke:var(--surface-1);stroke-width:1;vector-effect:non-scaling-stroke}
+.gsite .mxout{fill:var(--gmx);fill-opacity:.16;stroke:var(--gmx);stroke-width:1.6;stroke-dasharray:3 2;vector-effect:non-scaling-stroke}
+.lg-mx{display:none}.lg-mx.on{display:flex}
 .glab{fill:var(--text-primary);paint-order:stroke;stroke:var(--surface-1);stroke-width:3px;stroke-linejoin:round;pointer-events:none;font-weight:600}
 .greg{fill:none;stroke:var(--gstore);stroke-width:1.4;stroke-dasharray:5 4;vector-effect:non-scaling-stroke;pointer-events:none;opacity:.7}
 .lg-gas svg path.a{fill:var(--gas)}.lg-gas .sizes{display:flex;gap:6px;align-items:center;font-size:11.5px}.lg-gas .sizes span{display:inline-flex;align-items:center}
@@ -228,6 +231,8 @@ body.gas #map .zone:hover,body.gas #map .zone.sel{stroke:var(--zone-stroke);stro
         <div class="row"><svg width="36" height="16" viewBox="-18 -8 36 16"><rect x="-6" y="-6" width="12" height="12" style="fill:var(--surface-1);stroke:var(--gstore);stroke-width:1.2"/><rect x="-6" y="-1" width="12" height="7" style="fill:var(--gstore)"/></svg><span><b>storage</b>: size grows with capacity</span></div>
         <div class="row"><svg width="36" height="16" viewBox="-18 -8 36 16"><path d="M0,-7L7,6H-7Z" style="fill:var(--glng)"/></svg><span><b>LNG terminal</b>: size grows with capacity</span></div>
         <div class="row"><svg width="36" height="16" viewBox="-18 -8 36 16"><circle r="5" style="fill:var(--surface-1);stroke:var(--gas);stroke-width:2"/></svg><span><b>trading hub</b> (Henry Hub ...)</span></div>
+        <div class="row lg-mx"><svg width="36" height="16" viewBox="-18 -8 36 16"><circle r="5" style="fill:var(--gmx)"/></svg><span><b>Mexico, gas into SISTRANGAS</b> at a CENAGAS node (place approximate)</span></div>
+        <div class="row lg-mx"><svg width="36" height="16" viewBox="-18 -8 36 16"><circle r="6" style="fill:none;stroke:var(--gmx);stroke-width:1.6;stroke-dasharray:3 2"/></svg><span><b>Mexico, gas taken out</b>, summed over a tariff zone (place approximate)</span></div>
         <p class="hint" style="margin:4px 0 0" id="lgGasNote"></p></div>
       <div class="lg-flows">
       <div id="lgTitle"></div>
@@ -707,6 +712,7 @@ new MutationObserver(recolour).observe(document.documentElement,{attributes:true
 const GAS={on:false,seen:false,geo:null,geoP:null,rep:null,err:'',geoErr:'',timer:0,sel:null};
 const HENRY=[580.5,1644.8];   // Henry Hub, Erath, Louisiana (29.96°N 92.03°W), in the map's frame
 const gPipes=el('g',{},gGas), gRegions=el('g',{},gGas), gSites=el('g',{},gGas), gArrows=el('g',{},gGas);
+const gMxPipes=el('g',{},gPipes);   // Mexico's lines come with the figures (only when the server has CENAGAS on)
 const gnum=(v,d=0)=>v==null||!Number.isFinite(+v)?'–':Number(v).toLocaleString('en-US',{maximumFractionDigits:d});
 const gW=v=>Math.min(14,1.2+0.18*Math.sqrt(Math.max(0,v)));   // arrow width, px: grows with the square root of MMcf/d
 function gArrowPath(v){ if(v<0.5) return 'M-3,0a3,3 0 1,0 6,0a3,3 0 1,0 -6,0'; const w=gW(v), L=18+w, hl=5+w*0.5, hw=w+7; return `M${-L/2},${-w/2}H${L/2-hl}V${-hw/2}L${L/2},0L${L/2-hl},${hw/2}V${w/2}H${-L/2}Z`; }
@@ -733,6 +739,12 @@ function gTipPoint(p,f){ const B=GAS.rep.borders; return `<b>${esc(p.name)}</b><
     +`<div class="hint" style="margin-top:4px">EIA monthly imports and exports by point of entry, as a daily average. ${(p.crossings||[]).length>1?`${p.crossings.length} pipelines cross here.`:''}</div>`; }
 function gTipCer(p,C){ return `<b>${esc(p.name)}</b><div class="hint">${esc(p.system||'')} key point · Canada Energy Regulator</div>`+row('Throughput',`<b>${bcfd(p.mmcfd)}</b>`)+(p.capacity?row('Capacity',bcfd(p.capacity)):'')+(p.direction?row('Direction',esc(p.direction)):'')+(p.trade?row('Trade',esc(p.trade)):'')+row('Day',dayName(p.day||C.day))
     +'<div class="hint" style="margin-top:4px">Daily throughput as the CER publishes it, some months behind.</div>'; }
+// Mexico (CENAGAS): injection nodes and, per tariff zone, what was taken out; one day's volumes
+const gjd=v=>`${gnum(v)} GJ/d`;
+function gTipMxIn(p,M){ return `<b>${esc(p.name)}</b><div class="hint">SISTRANGAS injection node · CENAGAS · zone ${esc(p.zone)}</div>`+row('Into the system',`<b>${bcfd(p.mmcfd)}</b>`)+row('As published',gjd(p.gj))+row('Gas',p.origin==='import'?'imported':'Mexican')+row('Day',dayName(M.day))
+    +'<div class="hint" style="margin-top:4px">Place approximate: CENAGAS publishes no coordinates.</div>'; }
+function gTipMxZone(z,M){ return `<b>SISTRANGAS zone ${esc(z.id)}</b><div class="hint">CENAGAS tariff zone · ${dayName(M.day)}</div>`+row('Taken out',`<b>${bcfd(z.extraction)}</b>`)+(z.injection>0.5?row('Put in',bcfd(z.injection)):'')+row('Exit nodes',gnum(z.nodes))
+    +z.top.filter(n=>n.mmcfd>0.5).map(n=>row(esc(n.name),bcfd(n.mmcfd))).join('')+'<div class="hint" style="margin-top:4px">Largest exit nodes listed. The marker’s place is approximate.</div>'; }
 function drawGas(){ gArrows.innerHTML=''; gSites.innerHTML=''; drawLabels(); if(!GAS.on||!GAS.geo) return; const g=GAS.geo, rep=GAS.rep, lab=document.getElementById('gLab').checked, s1=1/KP;
   gPipes.style.display=document.getElementById('gPipes').checked?'':'none';
   const on=(n,f)=>{ n.addEventListener('mousemove',e=>showTip(e,f())); n.addEventListener('mouseleave',hideTip); n.addEventListener('click',e=>{ e.stopPropagation(); showTip(e,f()); }); };
@@ -750,6 +762,13 @@ function drawGas(){ gArrows.innerHTML=''; gSites.innerHTML=''; drawLabels(); if(
     on(gg,()=>`<b>Henry Hub</b><div class="hint">Erath, Louisiana: the US gas price benchmark</div>`+(P&&P.value!=null?row(`Spot, ${dayName(P.day)}`,`<b>$${gnum(P.value,2)}</b> /MMBtu`):'')+`<div class="hint" style="margin-top:4px">${esc(P&&P.credit||'EIA')} daily spot price.</div>`);
     if(lab){ const t=el('text',{x:HENRY[0]+9*s1,y:HENRY[1]+4*s1,'font-size':11*s1,class:'glab'},gArrows); t.textContent=P&&P.value!=null?`Henry Hub $${gnum(P.value,2)}`:'Henry Hub'; } }
   if(!rep) return;
+  const MX=rep.mexico;
+  if(MX&&document.getElementById('gSites').checked){
+    const dot=(p,cls,v,tip)=>{ const r=3+0.18*Math.sqrt(Math.max(0,v)), gg=el('g',{transform:`translate(${p.x} ${p.y}) scale(${s1})`,class:'gsite'},gSites); el('circle',{r,class:cls},gg); on(gg,tip); return r; };
+    for(const z of MX.zones||[]) if(z.extraction>0.5){ const r=dot(z,'mxout',z.extraction,()=>gTipMxZone(z,MX));
+      if(lab&&z.extraction>=(K>=2?0:K>=1.2?300:1000)){ const t=el('text',{x:z.x,y:z.y+(r+12)*s1,'font-size':10.5*s1,'text-anchor':'middle',class:'glab'},gArrows); t.textContent=gnum(z.extraction)+' out'; } }
+    for(const p of (MX.points||[]).slice().sort((a,b)=>b.mmcfd-a.mmcfd)) if(p.x!=null&&p.mmcfd>0.5){ const r=dot(p,'mxin',p.mmcfd,()=>gTipMxIn(p,MX));
+      if(lab&&p.mmcfd>=(K>=2?50:K>=1.2?400:1500)){ const t=el('text',{x:p.x,y:p.y-(r+5)*s1,'font-size':10.5*s1,'text-anchor':'middle',class:'glab'},gArrows); t.textContent=gnum(p.mmcfd)+' in'; } } }
   // pipeline border points (EIA, monthly): one arrow per point, net, pointing into or out of the US across its border
   const BP=rep.borders&&rep.borders.points||{};
   for(const p of g.points||[]){ const f=BP[p.key]; if(!f) continue; const net=(f.in||0)-(f.out||0), v=Math.abs(net), intoUS=net>=0;
@@ -778,7 +797,7 @@ function drawGas(){ gArrows.innerHTML=''; gSites.innerHTML=''; drawLabels(); if(
 function gStamp(){ const e=document.getElementById('gstamp'), r=GAS.rep;
   if(GAS.geoErr&&!GAS.geo) e.innerHTML=`<span class="err">Could not load the gas map (${esc(GAS.geoErr)}).</span>`;
   else if(!r) e.innerHTML=GAS.err?`<span class="err">Could not load gas figures (${esc(GAS.err)}).</span>`:'Loading gas figures…';
-  else e.innerHTML=[r.storage&&`Storage: week of ${dayName(r.storage.week)}`,r.borders&&`borders: ${monthName(r.borders.month)}`,r.lng&&`LNG: ${monthName(r.lng.month)}`,r.canada&&`Canada: ${dayName(r.canada.day)}`].filter(Boolean).join(' · ')+(GAS.err?` · <span class="err">could not refresh (${esc(GAS.err)})</span>`:''); }
+  else e.innerHTML=[r.storage&&`Storage: week of ${dayName(r.storage.week)}`,r.borders&&`borders: ${monthName(r.borders.month)}`,r.lng&&`LNG: ${monthName(r.lng.month)}`,r.canada&&`Canada: ${dayName(r.canada.day)}`,r.mexico&&r.mexico.day&&`Mexico: ${dayName(r.mexico.day)}`].filter(Boolean).join(' · ')+(GAS.err?` · <span class="err">could not refresh (${esc(GAS.err)})</span>`:''); }
 function gasPanel(){ if(!GAS.on) return; const box=document.getElementById('gpanel'), r=GAS.rep, g=GAS.geo;
   if(!r){ box.innerHTML=`<h2 style="margin-top:0">Gas</h2><p class="hint">${GAS.err?`<span class="err">Could not load gas figures</span> (${esc(GAS.err)}).`:'Loading…'}</p>`; }
   else { const S=r.storage, B=r.borders, L=r.lng, C=r.canada, P=r.price, pct=(a,b)=>a!=null&&b?`${a>=b?'+':'−'}${Math.abs(Math.round(100*(a/b-1)))}%`:'–';
@@ -799,13 +818,22 @@ function gasPanel(){ if(!GAS.on) return; const box=document.getElementById('gpan
       <div class="balrows">${L&&L.terminals?`<div class="br"><span><b>US exports</b></span><span><b>${bcfd(L.total)}</b></span></div>`+Object.values(L.terminals).sort((a,b)=>((b.out||0)+(b.in||0))-((a.out||0)+(a.in||0))).map(m=>`<div class="br"><span>${esc(m.name)}</span><span>${m.out?bcfd(m.out):m.in?bcfd(m.in)+' in':'–'}</span></div>`).join(''):'<p class="hint">Not available.</p>'}</div>
       <h3>Canada, selected key points${C?`, ${dayName(C.day)}`:''} <span class="hint" style="font-weight:400">· CER daily, published months late</span></h3>
       <div class="balrows">${C&&C.points&&C.points.length?C.points.slice().sort((a,b)=>(b.mmcfd||0)-(a.mmcfd||0)).map(p=>`<div class="br"><span>${esc(p.name)}<div class="sub">${esc(p.system||'')}${p.trade?' · '+esc(p.trade):''}${p.day&&p.day!==C.day?' · '+dayName(p.day):''}</div></span><span>${bcfd(p.mmcfd)}</span></div>`).join(''):'<p class="hint">Not available.</p>'}</div>
+      ${r.mexico&&r.mexico.day?gasPanelMx(r.mexico):''}
       ${(r.notes||[]).length?`<p class="hint">${r.notes.map(esc).join(' ')}</p>`:''}`; }
   const src=document.getElementById('gsources');
   src.innerHTML=`<p>Units: million cubic feet a day (MMcf/d; 1 Bcf/d = 1,000 MMcf/d), as EIA publishes them; storage in billion cubic feet (Bcf); Canadian throughput converted from thousands of cubic metres per day (× 0.0353147). Every figure keeps its own period: storage weekly (EIA's Weekly Natural Gas Storage Report, stocks on the Friday), border points and LNG monthly (EIA, shown as a daily average for the month), Canadian key points daily (CER), Henry Hub daily.</p>
-    <p>Site capacities and locations use the 2017 NACEI inventory. Site squares are filled to their region's weekly stocks over the working capacity of the region's fields: EIA does not publish fields one by one. Mexico has no pipeline lines on this map: no official publisher could be reached.</p>
+    <p>Site capacities and locations use the 2017 NACEI inventory. Site squares are filled to their region's weekly stocks over the working capacity of the region's fields: EIA does not publish fields one by one. ${r&&r.mexico?`Mexico: CENAGAS publishes each node's daily energy in GJ, monthly in arrears; MMcf = GJ / ${gnum(r.mexico.gjPerMMcf,1)} (an assumed heat content of 1,037 Btu per cubic foot). Pipeline routes are CENAGAS's own SISTRANGAS map, simplified; private lines outside SISTRANGAS are not on it. Node and zone places are approximate.`:'Mexico shows border trade and LNG sites only: its internal network is not on this map.'}</p>
+    ${r&&r.mexico&&r.mexico.url?`<p>Source: <a href="${esc(r.mexico.url)}" target="_blank" rel="noopener">CENAGAS, Boletín electrónico del SISTRANGAS</a>, consulted ${dayName(r.mexico.retrieved)}.</p>`:''}
     ${r&&r.source?`<p>${esc(r.source)}</p>`:''}${g&&g.sources?`<ul>${g.sources.map(s=>`<li>${s.url?`<a href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.text)}</a>`:esc(s.text)}${s.licence?' · '+esc(s.licence):''}</li>`).join('')}</ul>`:''}`; }
+function gasPanelMx(M){ const line=(k,v)=>`<div class="br"><span>${k}</span><span>${v}</span></div>`;
+  return `<h3>Mexico, SISTRANGAS, ${dayName(M.day)} <span class="hint" style="font-weight:400">· CENAGAS daily, published monthly</span></h3>
+    <div class="balrows">${line('<b>Put into the system</b>',`<b>${bcfd(M.total.injection)}</b>`)+line('of which imported',bcfd(M.total.imports))+line('<b>Taken out</b>',`<b>${bcfd(M.total.extraction)}</b>`)}</div>
+    <details style="margin-top:6px"><summary>By injection node</summary><div class="balrows">${M.points.slice().sort((a,b)=>b.mmcfd-a.mmcfd).filter(p=>p.mmcfd>0.5).map(p=>line(`${esc(p.name)}<div class="sub">zone ${esc(p.zone)} · ${p.origin==='import'?'imported':'Mexican'}${p.x==null?' · not on the map':''}</div>`,bcfd(p.mmcfd))).join('')}</div></details>
+    <details><summary>Taken out by zone</summary><div class="balrows">${M.zones.map(z=>line(`Zone ${esc(z.id)}<div class="sub">${z.top[0]?'largest: '+esc(z.top[0].name):''}</div>`,bcfd(z.extraction))).join('')}</div></details>`; }
+function gasMx(){ const M=GAS.rep&&GAS.rep.mexico; gMxPipes.innerHTML=''; for(const p of M&&M.pipes||[]) el('path',{d:p.d,class:'gpipe'},gMxPipes);
+  document.querySelectorAll('.lg-mx').forEach(e=>e.classList.toggle('on',!!(M&&M.day))); }
 async function gasFlow(){ gStamp(); try{ const r=await j('api/na/gas',30000); if(!r||typeof r!=='object'||r.error) throw new Error((r&&r.error)||'empty reply'); GAS.rep=r; GAS.err=''; } catch(e){ GAS.err=e.message; console.warn('gas',e); }
-  gStamp(); gasPanel(); drawGas(); }
+  gasMx(); gStamp(); gasPanel(); drawGas(); }
 function setGas(on){ if(on===GAS.on) return; GAS.on=on; document.body.classList.toggle('gas',on);
   document.querySelector('.europe').href=on?'/#gas':'/';
   document.querySelector('aside').scrollTop=0;

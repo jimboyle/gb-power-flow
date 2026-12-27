@@ -3,11 +3,18 @@
 ## Files
 
 - `scripts/na/build_us.mjs` writes `data/na/geo-us.json`. Run: `node scripts/na/build_us.mjs`.
-- `server/na/us.mjs` serves `/api/na/us`.
+- `server/na/us.mjs` serves `/api/na/us`. `server/na/bpa.mjs` (not served) reads Bonneville's own figures.
 - `test/na/us.cfg.mjs`. Run: `EIA_CACHE=1 node test/na/check.mjs us`.
 
-## Sources (all U.S. federal, public domain)
+## Sources (all U.S. federal)
 
+- **Bonneville (`_BPAT`)**: BPA Transmission Services,
+  [VER & Balancing Authority Monitoring](https://transmission.bpa.gov/Business/Operations/Wind/default.aspx).
+  `https://transmission.bpa.gov/business/operations/wind/baltwg3.txt` (load, wind + solar, hydro, fossil/biomass,
+  nuclear, net interchange; 5-minute, rolling 7 days, Pacific time, rewritten every 5 minutes), `tverbspt.txt` (solar
+  alone), and `OPITabularReports/WindGenTotalLoadYTD_<year>.xlsx` (about 11 MB a year, daily up to the previous day,
+  has a UTC column; 2022 on). A federal agency's operating data; no terms or reuse restriction found on those pages or
+  in BPA's privacy page. No key. Answers from trath (checked 27 Dec 2026). Credit: Bonneville Power Administration.
 - **Figures**: EIA-930 through the [Hourly Electric Grid Monitor](https://www.eia.gov/electricity/gridmonitor/). With an optional EIA key, API v2 uses `electricity/rto/region-data`, `fuel-type-data`, `interchange-data`.
   Credit: U.S. Energy Information Administration.
 - **Outlines**: HIFLD "Control Areas", 2021 edition (71 areas, from FERC 714 and EIA-861). Read from a public copy:
@@ -22,6 +29,18 @@
 NACEI (the brief's first choice for stations and crossings) was not used: `geoappext.nrcan.gc.ca` timed out after the
 first request. The EIA layers are newer and include batteries. EIA's own ArcGIS org asks for a token for the crossings
 layer, so the public copy above is used.
+
+## Bonneville from BPA
+
+- For the hour the map shows, `_BPAT`'s demand, fuels and total interchange are BPA's: the average of its 5-minute
+  readings (at least 6 of 12). EIA's figures are used when BPA lacks the hour. EIA's flows by neighbour are kept.
+- BPA's "Fossil/Biomass" is one figure and is shown as Gas, so biomass (about 125 MW) counts as gas. AVRN and GRID are
+  separate balancing areas and are still added from EIA.
+- A zone's `t` may not be newer than the reply's (docs/NA.md), so BPA's newest reading (minutes old) is not the zone's
+  figure. Live replies quote it in the notes.
+- The yearly workbook takes about 26 s to download and under 1 s to read (peak memory about 350 MB). A request waits
+  15 s at most, then answers with EIA's figures and is not cached; the download carries on for the next request.
+  `server.mjs` accepts `t` up to 8 days back, so the workbook only serves times about 6 to 8 days old.
 
 ## Changes made to the source data
 

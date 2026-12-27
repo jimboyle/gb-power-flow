@@ -49,7 +49,7 @@ async function file(name) {
 const PROV = { 59: ['_BC', 'British Columbia'], 48: ['_AB', 'Alberta'], 47: ['_SK', 'Saskatchewan'], 46: ['_MB', 'Manitoba'], 35: ['_ON', 'Ontario'], 24: ['_QC', 'Québec'],
   13: ['_NB', 'New Brunswick'], 12: ['_NS', 'Nova Scotia'], 11: ['_PE', 'Prince Edward Island'], 10: ['_NL', 'Newfoundland and Labrador'],
   60: ['_YT', 'Yukon'], 61: ['_NT', 'Northwest Territories'], 62: ['_NU', 'Nunavut'] };
-const ISLANDS = ['_YT', '_NT', '_NU'];   // territories: drawn, no data
+const ISLANDS = ['_NT', '_NU'];   // territories with no data: drawn only (Yukon Energy reports _YT)
 const zoneOfName = n => Object.values(PROV).find(p => p[1].replace('é', 'e') === n.replace('é', 'e'))?.[0];
 
 const inside = (rings, [x, y]) => rings.reduce((v, r) => r.reduce((o, [ax, ay], i) => { const [bx, by] = r.at(i - 1); return (ay > y) !== (by > y) && x < (bx - ax) * (y - ay) / (by - ay) + ax ? !o : o; }, v), false);
@@ -193,12 +193,15 @@ async function main() {
 
   // ---------- Alberta: AESO's assets
   const aeso = {};
-  let section = '';
+  let section = '', untitled = 0;
+  // the report titles only its four gas blocks; the rest follow in this order, each after a blank line
+  const UNTITLED = ['HYDRO', 'STORAGE', 'SOLAR', 'WIND', 'OTHER'];
   const abGroups = new Map();
   for (const line of String(await file('aeso-csd.csv')).split(/\r?\n/)) {
     const head = /<b>(.*?)<\/b>/.exec(line)?.[1];
     const cells = [...line.matchAll(/"([^"]*)"/g)].map(m => m[1]);
     if (head) { section = head.toUpperCase(); continue; }
+    if (!line.trim() && (untitled || section === 'GAS FIRED STEAM')) { section = UNTITLED[untitled++] || 'OTHER'; continue; }
     const m = /^(.*?)\s*\(([A-Z0-9]{2,5})\)[*^]*$/.exec(cells[0] || '');
     if (!m || cells.length < 4) continue;
     const [, name, code] = m, mc = +cells[1];
