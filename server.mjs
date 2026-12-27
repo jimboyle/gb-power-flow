@@ -14,7 +14,9 @@ import { memo, fetchRetry } from './server/util.mjs';
 const ROOT = path.dirname(fileURLToPath(import.meta.url)), PORT = Number(process.env.PORT) || 5190;
 const FILES = { '/': ['index.html', 'text/html; charset=utf-8'], '/index.html': ['index.html', 'text/html; charset=utf-8'],
   '/data/pop.json': ['data/pop.json', 'application/json'], '/preview.png': ['preview.png', 'image/png'],
-  '/LICENSE': ['LICENSE', 'text/plain; charset=utf-8'] };
+  '/LICENSE': ['LICENSE', 'text/plain; charset=utf-8'],
+  // North America (docs/NA.md): its own page, built by scripts/assemble_na.py from src/na.html
+  '/na': ['na.html', 'text/html; charset=utf-8'], '/na/': ['na.html', 'text/html; charset=utf-8'], '/na.html': ['na.html', 'text/html; charset=utf-8'] };
 try { for (const f of readdirSync(path.join(ROOT, 'static'))) FILES['/static/' + f] = ['static/' + f, 'application/json']; } catch {}
 const IE = createRequire(import.meta.url)('./src/ireland.js');
 
@@ -22,6 +24,7 @@ const IE = createRequire(import.meta.url)('./src/ireland.js');
 // thread; until it is done a file goes out as it is.
 const files = new Map();
 for (const [url, [file, type]] of Object.entries(FILES)) {
+  if (file === 'na.html' && files.has('/na')) { files.set(url, files.get('/na')); continue; }
   let raw; try { raw = readFileSync(path.join(ROOT, file)); } catch { continue; }
   const f = { type, raw, tag: createHash('sha256').update(raw).digest('hex').slice(0, 16), cache: url.startsWith('/static/') ? 'public, max-age=31536000, immutable' : 'no-cache' };
   files.set(url, f);
@@ -256,10 +259,10 @@ let frLast = null;
 
 // --- Exchange rates, at /api/fx: the European Central Bank's euro foreign exchange reference rates, units of each currency
 // for one euro, working days, published about 16:00 CET (free to reuse with the source named). Only the currencies of the
-// map's countries are passed on: { 'YYYY-MM-DD': { GBP, PLN, CZK, HUF, RON, DKK, SEK, NOK }, ... }. The 90-day file is kept
+// map's countries are passed on: { 'YYYY-MM-DD': { GBP, PLN, CZK, HUF, RON, DKK, SEK, NOK, USD, CAD, MXN }, ... }. The 90-day file is kept
 // 6 hours. Not a country: there is no server/fx.mjs.
 const ECB = 'https://www.ecb.europa.eu/stats/eurofxref/eurofxref-hist-90d.xml';
-const FX_CURRENCIES = ['GBP', 'PLN', 'CZK', 'HUF', 'RON', 'DKK', 'SEK', 'NOK'];
+const FX_CURRENCIES = ['GBP', 'PLN', 'CZK', 'HUF', 'RON', 'DKK', 'SEK', 'NOK', 'USD', 'CAD', 'MXN'];
 const fxRates = () => memo('fx|ecb', 6 * 36e5, async () => {
   const x = await fetchRetry(ECB, { as: 'text', timeout: 20000 }), out = {};
   for (const day of x.split(/<Cube\s+time=/).slice(1)) {
@@ -274,11 +277,15 @@ const fxRates = () => memo('fx|ecb', 6 * 36e5, async () => {
 // Countries added under docs/COUNTRY.md: one module each in server/, loaded on first use
 const COUNTRIES = (() => { try { return readdirSync(path.join(ROOT, 'server')).map(f => /^([a-z]{2})\.mjs$/.exec(f)?.[1]).filter(Boolean); } catch { return []; } })();
 const modules = new Map();
+// North America (docs/NA.md): server/na/<cc>.mjs per country and server/na/gas.mjs, each exporting respond(t, params),
+// served at /api/na/<name>. Longer names in server/na/ are helpers (eia.mjs ...), not served.
+const NA = (() => { try { return readdirSync(path.join(ROOT, 'server/na')).map(f => /^([a-z]{2}|gas)\.mjs$/.exec(f)?.[1]).filter(Boolean); } catch { return []; } })();
+const naModule = n => { const k = 'na/' + n; if (!modules.has(k)) modules.set(k, import(pathToFileURL(path.join(ROOT, 'server/na', n + '.mjs')).href)); return modules.get(k); };
 const gasModule = () => country('gas');   // not two letters, so not in COUNTRIES
 const country = cc => { if (!modules.has(cc)) modules.set(cc, import(pathToFileURL(path.join(ROOT, 'server', cc + '.mjs')).href)); return modules.get(cc); };
 
 // ---------- the last good live reply for each feed: served at once, renewed behind, kept on disk over restarts
-const STATE = process.env.STATE_DIRECTORY?.split(':')[0] || path.join(ROOT, 'cache');   // systemd sets it (StateDirectory=)
+const STATE = process.env.STATE_DIRECTORY?.split(path.delimiter)[0] || path.join(ROOT, 'cache');   // systemd sets it (StateDirectory=)
 try { mkdirSync(STATE, { recursive: true }); } catch (e) { console.warn('cache:', e.message); }
 const KEEP = 3 * 36e5, RENEW = 4 * 60000, KEEP_FX = 7 * 864e5;   // a rate table stays good over a long weekend
 const feeds = new Map(Object.entries({
@@ -291,6 +298,7 @@ const feeds = new Map(Object.entries({
   'gas-prices': async () => (await gasModule()).prices(),
   'gas-storage': async () => (await country('gie')).respond(),   // server/gie.mjs: storage and LNG sites, GIE AGSI+ / ALSI
   ...Object.fromEntries(COUNTRIES.map(cc => [cc, async () => (await country(cc)).respond(null)])),
+  ...Object.fromEntries(NA.map(n => ['na-' + n, async () => (await naModule(n)).respond(null, {})])),
 }).map(([name, build]) => {
   const feed = { name, build, keep: name === 'fx' ? KEEP_FX : KEEP, file: path.join(STATE, name + '.json'), body: null, at: 0, tried: 0, busy: null };
   try { const s = JSON.parse(readFileSync(feed.file, 'utf8')); if (Date.now() - s.at < feed.keep) Object.assign(feed, { body: s.body, at: s.at }); } catch {}
@@ -368,6 +376,18 @@ http.createServer(async (req, res) => {
         const body = day && !prices ? JSON.stringify(await (await gasModule()).respond(day, view)) : await lastGood(feeds.get(prices ? 'gas-prices' : view === 'scheduled' ? 'gas-scheduled' : 'gas'));
         return json(body, !!day && day < today());
       } catch (e) { return send(e.code === 502 ? 502 : 500, JSON.stringify({ error: e.message }), 'application/json'); }
+    }
+    // /api/na/<name>[?t=ms][&other=...]: North America (docs/NA.md). Live, with no parameters, from the kept feed
+    const na = /^\/api\/na\/([a-z]{2}|gas)$/.exec(url.pathname)?.[1];
+    if (na && NA.includes(na)) {
+      const params = Object.fromEntries(url.searchParams), s = params.t; delete params.t;
+      const t = s == null || s === '' ? null : +s;
+      if (t !== null && (!Number.isFinite(t) || t > Date.now() + 36e5 || t < Date.now() - 8 * 864e5)) return send(400, '{"error":"t out of range"}', 'application/json');
+      try {
+        const live = t === null && !Object.keys(params).length;
+        const body = live ? await lastGood(feeds.get('na-' + na)) : JSON.stringify(await (await naModule(na)).respond(t, params));
+        return json(body, t !== null && t < Date.now() - KEEP);
+      } catch (e) { const code = e.code === 502 ? 502 : 500; return send(code, JSON.stringify({ error: e.message }), 'application/json'); }
     }
     const f = files.get(url.pathname);
     if (!f) return send(404, 'Not found', 'text/plain');

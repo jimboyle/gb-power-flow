@@ -1,6 +1,8 @@
-# Britain and Ireland Power Flow
+# European and North American energy maps
 
-A live, indicative map of where electricity in Great Britain and on the island of Ireland is generated, where it is consumed, and how it moves between regions and across the interconnectors.
+Open `/` for Europe or `/na` for the United States, Canada and Mexico. Both maps offer Power and Gas.
+North American readings have separate publication times. Demand, generation, interchange, prices and gas trade can refer to different periods.
+See [North America](docs/NA.md) for coverage, data sources and tests.
 
 This is a copy of [timdaw37/gb-power-flow](https://github.com/timdaw37/gb-power-flow) (live page: https://timdaw37.github.io/gb-power-flow/) with Ireland, north and south, added.
 
@@ -21,7 +23,7 @@ The server compresses its files once at start, so restart it after a rebuild. It
 `deploy/setup.sh` installs the map on a Debian or Ubuntu server with systemd and Caddy (HTTPS). From this folder on your computer, with the domain already pointing at the server:
 
 ```
-tar -czf power-flow.tgz index.html static server.mjs server src/ireland.js LICENSE preview.png data/pop.json data/geo-*.json deploy
+tar -czf power-flow.tgz index.html na.html static server.mjs server src/ireland.js LICENSE preview.png data/pop.json data/geo-*.json data/na/geo-*.json deploy
 scp power-flow.tgz root@SERVER:/tmp/
 ssh root@SERVER "rm -rf /tmp/pf && mkdir /tmp/pf && tar -xzf /tmp/power-flow.tgz -C /tmp/pf && bash /tmp/pf/deploy/setup.sh example.com"
 ```
@@ -34,6 +36,10 @@ it in `entsoe.key` at the repository root (git-ignored) or set `ENTSOE_TOKEN`. I
 
 Gas storage and LNG terminals need a free GIE API key (register at https://agsi.gie.eu/account). On the server put it in
 `/etc/power-flow/gie.key` (root only) and re-run `deploy/setup.sh`; locally use `gie.key` (git-ignored) or `GIE_KEY`.
+
+US electricity uses the public EIA Grid Monitor by default. To use EIA API v2, set `EIA_KEY_FILE` to the path
+of a plain text key file before starting Node. On the server, use `/etc/power-flow/eia.key` (root only) and
+rerun `deploy/setup.sh`. Keep the key outside the deployment archive.
 
 ## Europe (branch `europe`)
 

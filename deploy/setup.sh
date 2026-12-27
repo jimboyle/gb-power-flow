@@ -18,9 +18,14 @@ listeners() { ss -Hltnp "sport = :$1"; }
 
 [ "$(id -u)" = 0 ] || stop "run this as root"
 command -v apt-get >/dev/null || stop "this script only knows Debian and Ubuntu"
-for f in index.html server.mjs src/ireland.js LICENSE preview.png data/pop.json; do
+for f in index.html na.html server.mjs src/ireland.js LICENSE preview.png data/pop.json; do
   [ -f "$SRC/$f" ] || stop "missing $f next to the script"
 done
+for name in us ca mx; do
+  [ -f "$SRC/server/na/$name.mjs" ] && [ -f "$SRC/data/na/geo-$name.json" ] || stop "missing North America files for $name"
+done
+[ -f "$SRC/server/na/gas.mjs" ] || stop "missing North American gas server"
+ls "$SRC"/static/na-units.*.json "$SRC"/static/na-gas.*.json >/dev/null 2>&1 || stop "run scripts/assemble_na.py"
 ls "$SRC"/static/units.*.json >/dev/null 2>&1 || stop "missing static/ next to the script"
 
 # ---- look before touching anything
@@ -50,14 +55,14 @@ case $NODE in /root/*|/home/*) stop "node is installed under a home folder ($NOD
 [ $had_caddy = yes ] || DEBIAN_FRONTEND=noninteractive apt-get install -y -qq caddy
 
 # ---- the app
-install -d -m 755 "$APP" "$APP/data" "$APP/server" "$APP/src" "$APP/static"
-for f in index.html server.mjs src/ireland.js LICENSE preview.png data/pop.json; do
+install -d -m 755 "$APP" "$APP/data" "$APP/server" "$APP/src" "$APP/static" "$APP/server/na" "$APP/data/na"
+for f in index.html na.html server.mjs src/ireland.js LICENSE preview.png data/pop.json; do
   install -m 644 "$SRC/$f" "$APP/$f"
 done
 # one module per country (server/<cc>.mjs), and the station tables some of them read at run time (data/geo-<cc>.json)
 # static/ holds the files the page fetches as it needs them (built by scripts/assemble.py, named by their content)
 rm -f "$APP"/server/*.mjs "$APP"/data/geo-*.json "$APP"/static/*.json
-for f in "$SRC"/server/*.mjs "$SRC"/data/geo-*.json "$SRC"/static/*.json; do
+for f in "$SRC"/server/na/*.mjs "$SRC"/data/na/geo-*.json "$SRC"/server/*.mjs "$SRC"/data/geo-*.json "$SRC"/static/*.json; do
   if [ -f "$f" ]; then install -m 644 "$f" "$APP/${f#"$SRC"/}"; fi
 done
 
@@ -71,9 +76,13 @@ GIE_KEY=/etc/power-flow/gie.key
 [ -s "$GIE_KEY" ] && CRED="$CRED
 LoadCredential=gie:$GIE_KEY"
 
+EIA_KEY=/etc/power-flow/eia.key
+[ -s "$EIA_KEY" ] && CRED="$CRED
+LoadCredential=eia:$EIA_KEY"
+
 cat > "$UNIT" <<EOF
 [Unit]
-Description=Europe power flow map
+Description=Europe and North America energy maps
 After=network-online.target
 Wants=network-online.target
 

@@ -43,7 +43,8 @@ for l in geo['land']: l['d'] = relative(l['d'])[0]
 # Files the first paint does not need go in static/, named by their content so a browser can keep them for good
 static = R/'static'
 static.mkdir(exist_ok=True)
-for f in static.glob('*.json'): f.unlink()
+for f in static.glob('*.json'):
+    if not f.name.startswith('na-'): f.unlink()   # North America's files are scripts/assemble_na.py's
 def ship(name, data):
     b = json.dumps(data, ensure_ascii=False, separators=(',', ':')).encode('utf-8')
     f = f'{name}.{hashlib.sha256(b).hexdigest()[:10]}.json'
