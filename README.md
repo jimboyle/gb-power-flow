@@ -4,7 +4,7 @@ Open `/` for Europe or `/na` for the United States, Canada and Mexico. Both maps
 North American readings have separate publication times. Demand, generation, interchange, prices and gas trade can refer to different periods.
 See [North America](docs/NA.md) for coverage, data sources and tests.
 
-This is a copy of [timdaw37/gb-power-flow](https://github.com/timdaw37/gb-power-flow) (live page: https://timdaw37.github.io/gb-power-flow/) with Ireland, north and south, added.
+This is a copy of [timdaw37/gb-power-flow](https://github.com/timdaw37/gb-power-flow) (live page: https://trath.io/) with Ireland, north and south, added.
 
 ## Run it
 
@@ -94,7 +94,7 @@ The rest of this file describes the original British map.
 - Regions can be coloured by export/import balance, by the carbon intensity of their supply, or by their share of the selected region's supply.
 - Moving dots: a switch beside the map. It starts off when the device asks for reduced motion (for example Windows with animation effects off), and the choice is remembered in the browser.
 - Zoom and pan: mouse wheel, double-click, drag, pinch on touch screens, the + / − / ⤢ buttons, or the + − 0 keys. Lines, dots and text keep their on-screen size, and stations are named once zoomed in.
-- Prices: wholesale market index and imbalance (cash-out) price for the half-hour, with a 48-hour chart (click it to jump to that time).
+- Prices: wholesale market index and imbalance (cash-out) price for the half-hour, with a chart of the 48 hours up to the half-hour on screen (click it to jump to that time).
 - Currency: a menu in the header shows every price and payment in pounds, euro, or the currency of a country on the map outside the euro (złoty, Czech koruna, forint, lei, Danish, Swedish and Norwegian kroner). Britain's figures are published in pounds and everyone else's in euro; each is converted at the European Central Bank's euro reference rate for its own day (the last working day's at weekends), with a line saying so and the rate used. If the rates cannot be read, figures stay as published. With nothing chosen, the browser's time zone decides: £ in London, a national currency in its capital, € otherwise.
 - Price units: switch between per kWh (as on a household bill; the default) and per MWh (as traded) from the header: p/kWh and £/MWh, c/kWh and €/MWh, gr/kWh and zł/MWh, øre or öre/kWh and kr/MWh, and whole Kč, Ft and lei. The choice is remembered in the browser.
 - Time: a UK | CET switch shows every time in UK time or central European time (labelled CEST in summer). UK time is the default in the London and Dublin time zones, CET elsewhere. Britain's settlement periods keep their UK numbering.
@@ -104,8 +104,9 @@ The rest of this file describes the original British map.
 - Click a region to see its traced supply by region and by fuel, with its carbon intensity.
 - **Landscape view** (switch at the top of the map panel, or `#landscape` in the address): an indicative relief map with hills where more electricity is made than used nearby and valleys where more is used, so power runs downhill. Output is placed at each station (offshore wind counted at its landing point and drawn as a narrow spike at sea, imports at their landing), small local generation evenly over its region, and regional demand 80% by town population (GeoNames, `data/pop.json` built by `scripts/build_pop.mjs`) and 20% evenly; the net is smoothed with a 35 km Gaussian and shown on a fixed scale with fixed contours. Same model and data as the flow map. A **Flat | 3D** switch gives a tilted 3D version (`#landscape3d`) built with [three.js](https://threejs.org/) (MIT), loaded from jsDelivr only when 3D is first chosen and abandoned after 20 s if it doesn't arrive; drag to turn, scroll or pinch to zoom. Heights are exaggerated (full scale = 48 km).
 - **Money in / out:** a fourth colouring that shows the £ for the half-hour instead of the MW: gold arrows run against the power (the importing region pays the exporting one, GB pays abroad for imports), regions are coloured by net £ received or paid, and each region's panel breaks it down into wholesale, CfD difference payments and balancing, with its share of the CfD levy and balancing costs.
-- ◀ ▶ (or the arrow keys) step back through the last 48 hours, one half-hour settlement period at a time. **Live** returns to now.
-- Deep links to a region, e.g. `#london` or `#north-scotland`.
+- ◀ ▶ (or the arrow keys) step one half-hour settlement period at a time. **Live** returns to now.
+- **Go to** a past half-hour: pick a date and a time in UK time (Greenwich or British Summer Time) and press Show. Anything from 1 March 2016 onwards. The address bar records it as `?t=YYYY-MM-DDTHH:mm` and keeps a view hash, so a link opens that half-hour. For example the early evening of 23 June 2026, with London selected: <https://trath.io/?t=2026-06-23T18:00#london>. A very high balancing-cost day that autumn: <https://trath.io/?t=2026-11-26T17:00>. Nothing is stored; each half-hour is fetched when you open it.
+- Deep links to a region, e.g. `#london` or `#north-scotland`, or to the landscape, `#landscape` and `#landscape3d`. These combine with `?t=`.
 
 ## Method
 
@@ -130,6 +131,24 @@ The rest of this file describes the original British map.
 - The Western HVDC Link is a controlled link, but it is treated as an ordinary path.
 - Regional shares of embedded generation are fixed, not live.
 - PN is planned output. Actual metered output differs, especially for units responding to frequency.
+- History is only as long as each open feed. See below. Where a feed has nothing for the date, that part of the page says it is unavailable and the rest still loads.
+- CfD amounts use the strike prices bundled in `data/cfd.json` (current as of the date in that file), not the strikes that were in force on the day you are looking at.
+
+### How far back
+
+Checked against the Elexon Insights and NESO APIs. The page does not keep its own copy.
+
+| Feed | How far back | Notes |
+|---|---|---|
+| Metered generation (FUELINST) and unit notifications (PN) | 1 March 2016 | This is what the date box allows. Earlier than that, the picker will not go. |
+| Bid-offer acceptances (BOALF) | October 2016 | Before that, stations are shown from their notifications only. |
+| Wholesale market index | November 2016 | One request can cover at most 7 days. The chart asks for about two and a half, so stepping does not hit that cap. |
+| Imbalance (system) prices | 2016 | One settlement day per request. |
+| Balancing payments | 2016, and published for the half-hour you are viewing | Indicative cashflows for that settlement period. On the live view they can lag the clock by a few half-hours; a past half-hour is the period itself. |
+| Embedded wind and solar | 2019–2026, as yearly NESO archives | The 2026 archive answers quickly. Earlier years often time out, in which case the estimate is shown as unavailable and is not retried for that year during the visit. The live feed only holds about the next fortnight. |
+| Day-ahead Scotland→England forecast | 1 January 2023 | Before that, the comparison line says the forecast is unavailable. |
+
+Elexon does not publish a numeric rate limit. A half-hour is a handful of requests, and a half-hour already fetched is reused until you reload the page. A burst of requests can still be refused; the map then shows that feed as unavailable.
 
 ## Layout
 

@@ -66,9 +66,11 @@
   // Inputs: geo (precomputed), fuelinst (latest 5-min records), pn, boa (arrays), emb {wind, solar}, t (ms)
   function compute(geo, d) {
     const t = d.t;
+    const pn = d.pn || [], boa = d.boa || [], fuelinst = d.fuelinst || [];
+    const emb = d.emb || {wind:0, solar:0};
     const plants = {}; for (const p of geo.plants) plants[p[0]] = p;
-    const byUnit = {}; for (const r of d.pn) (byUnit[r.bmUnit] ||= []).push(r);
-    const acc = {}; for (const r of d.boa) (acc[r.bmUnit] ||= []).push(r);
+    const byUnit = {}; for (const r of pn) (byUnit[r.bmUnit] ||= []).push(r);
+    const acc = {}; for (const r of boa) (acc[r.bmUnit] ||= []).push(r);
     const units = [];
     let posSum = 0, unlocated = 0; const supDem = {};
     for (const u in byUnit) {
@@ -83,11 +85,13 @@
       units.push({ u, v, z, x: p && p[1], y: p && p[2], lx: p && p[6], ly: p && p[7], land: p && p[8], fuel: fuelGroup(p ? p[4] : '', p ? p[5] : ''), name: p ? p[5] : u });
       if (v > 0) posSum += v;
     }
-    // National totals from FUELINST (metered, 5-min)
-    const fi = {}; for (const r of d.fuelinst) fi[r.fuelType] = r.generation;
+    // National totals from FUELINST (metered, 5-min). If it is missing, use unscaled PN levels and omit ICs.
+    const fi = {}; for (const r of fuelinst) fi[r.fuelType] = r.generation;
+    const hasFi = fuelinst.length > 0;
     let genTotal = 0, icNet = 0;
     for (const k in fi) { if (k.startsWith('INT')) icNet += fi[k]; else genTotal += fi[k]; }
-    const scale = posSum > 0 ? genTotal / (posSum + unlocated) : 1;
+    if (!hasFi) genTotal = posSum + unlocated;
+    const scale = (hasFi && posSum > 0) ? genTotal / (posSum + unlocated) : 1;
     // Zone balances
     const Z = {}; for (const z of ZONES) Z[z] = { gen: 0, charge: 0, ic: 0, embW: 0, embS: 0, demand: 0, src: {}, fuel: {} };
     const addSrc = (zz, key, fuel, mw) => { zz.src[key] = (zz.src[key]||0) + mw; zz.fuel[fuel] = (zz.fuel[fuel]||0) + mw; };
@@ -102,7 +106,7 @@
     const farLive = c => !!c.far && (c.farSys === 'ie' ? !!d.ie : c.farSys === 'fr' ? !!d.fr : !!(d.cty && d.cty[c.farSys]));
     for (const c of ics) { if (c.mw > 0) { Z[c.zone].ic += c.mw; if (!farLive(c)) addSrc(Z[c.zone], c.key, 'Imports', c.mw); } else Z[c.zone].charge += -c.mw; }
     for (const z of ZONES) {
-      Z[z].embW = d.emb.wind * EW[z]; Z[z].embS = d.emb.solar * ES[z];
+      Z[z].embW = emb.wind * EW[z]; Z[z].embS = emb.solar * ES[z];
       if (Z[z].embW) addSrc(Z[z], z, 'Wind', Z[z].embW);
       if (Z[z].embS) addSrc(Z[z], z, 'Solar', Z[z].embS);
     }
@@ -174,11 +178,16 @@
         const s = Object.values(o).reduce((a, b) => a + b, 0) || 1; for (const k in o) o[k] /= s; m[z] = o; }
       return m; };
     const mix = trace('src'), fmix = trace('fuel');
-    // National fuel mix from FUELINST
+    // National fuel mix from FUELINST, or from located units if FUELINST is missing
     const nat = {};
     const G = { WIND:'Wind', CCGT:'Gas', OCGT:'Gas', NUCLEAR:'Nuclear', BIOMASS:'Biomass', PS:'Hydro', NPSHYD:'Hydro', COAL:'Other', OIL:'Other', OTHER:'Other' };
-    for (const k in fi) { if (k.startsWith('INT')) continue; const g = G[k] || 'Other'; nat[g] = (nat[g]||0) + fi[k]; }
-    nat.Wind = (nat.Wind||0) + d.emb.wind; nat.Solar = (nat.Solar||0) + d.emb.solar;
+    if (hasFi) {
+      for (const k in fi) { if (k.startsWith('INT')) continue; const g = G[k] || 'Other'; nat[g] = (nat[g]||0) + fi[k]; }
+    } else {
+      for (const x of units) if (x.mw > 0) nat[x.fuel] = (nat[x.fuel]||0) + x.mw;
+      if (unlocated > 0) nat.Other = (nat.Other||0) + unlocated * scale;
+    }
+    nat.Wind = (nat.Wind||0) + emb.wind; nat.Solar = (nat.Solar||0) + emb.solar;
     return { ie, fr, cty: C, xflows, lines, demandSource: sd > 5000 ? 'live' : 'static', zones: Z, flows, ics, units, theta, mix, fmix, nat, demand, icNet, genTotal, scale, unlocated };
   }
   const api = { ZONES, LINKS, compute, fuelGroup };

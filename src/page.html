@@ -49,7 +49,7 @@ header{padding:14px 20px 10px;display:flex;flex-wrap:wrap;gap:8px 20px;align-ite
 h1{font-size:18px;margin:0;font-weight:650;letter-spacing:-.01em;line-height:0}
 h1 #logo{height:40px;width:auto;border-radius:6px;display:block}
 .sub{color:var(--text-secondary);font-size:13px}
-.status{margin-left:auto;font-size:12.5px;color:var(--text-muted);display:flex;gap:10px;align-items:center}
+.status{margin-left:auto;font-size:12.5px;color:var(--text-muted);display:flex;flex-wrap:wrap;gap:8px 10px;align-items:center;justify-content:flex-end}
 button{font:inherit;font-size:12.5px;border:1px solid var(--border);background:var(--surface-2);color:var(--text-primary);border-radius:6px;padding:4px 10px;cursor:pointer}
 button:hover{border-color:var(--text-muted)}
 main{display:grid;grid-template-columns:minmax(0,1fr) 380px;gap:0;min-height:calc(100vh - 54px)}
@@ -161,6 +161,13 @@ select{font:inherit;font-size:12.5px;border:1px solid var(--border);background:v
 @media (max-width:600px){#cur{margin-left:0}.status{flex-wrap:wrap}}
 @media (max-width:1700px){.long{display:none}}
 #live.on{background:var(--text-primary);color:var(--surface-1);border-color:var(--text-primary)}
+button:disabled{opacity:.45;cursor:default}
+button:disabled:hover{border-color:var(--border)}
+.when{display:inline-flex;flex-wrap:wrap;gap:4px 6px;align-items:center}
+.when label,.when .uk{font-size:12.5px;color:var(--text-secondary)}
+.when input{font:inherit;font-size:12.5px;color:var(--text-primary);background:var(--surface-2);border:1px solid var(--border);border-radius:6px;padding:3px 6px}
+.when input:focus{outline:2px solid var(--div-neg);outline-offset:1px}
+@media (max-width:600px){.when{width:100%}.when input[type=date]{flex:1;min-width:0}}
 .toggles .mode{border-top:1px solid var(--border);margin-top:4px;padding-top:6px;display:flex;flex-direction:column;gap:5px}
 .toggles .mode b{font-weight:600;color:var(--text-primary);font-size:12px}
 .fkeys{display:flex;flex-wrap:wrap;gap:3px 9px;margin-top:4px;font-size:11.5px}
@@ -215,7 +222,7 @@ body.gas #map path.abroad,body.gas #map path.ukbase{cursor:pointer}body.gas #map
 <header>
   <h1><img id="logo" src="data:image/jpeg;base64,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" width="344" height="80" alt="trath.io – euro flow, grid to grid"></h1>
   <span class="sub" id="sub">Live, indicative, from each country's own grid operator</span>
-  <span class="status"><a href="/na" class="regionlink">North America</a><span class="gasctl" role="group" aria-label="Power or gas"><button type="button" data-g="power" class="on" aria-pressed="true">Power</button><button type="button" data-g="gas" aria-pressed="false" title="Daily gas flows at metered border, LNG and production points">Gas</button></span><span class="tctl"><button id="prev" type="button" aria-label="Previous half-hour" title="Previous half-hour">◀</button><span id="stamp">Loading…</span><button id="next" type="button" aria-label="Next half-hour" title="Next half-hour" disabled>▶</button><button id="live" type="button" class="on" title="Back to live">Live</button></span><select id="cur" aria-label="Currency" title="Currency for every price and payment"></select><span class="unitctl" role="group" aria-label="Price units"><button type="button" data-u="kwh" title="Per kilowatt-hour, as on a household bill">p/kWh</button><button type="button" data-u="mwh" title="Per megawatt-hour, as traded wholesale">£/MWh</button></span><span class="unitctl" role="group" aria-label="Time zone"><button type="button" data-tz="uk" title="Times in UK time">UK</button><button type="button" data-tz="cet" title="Times in central European time">CET</button></span></span>
+  <span class="status"><a href="/na" class="regionlink">North America</a><span class="gasctl" role="group" aria-label="Power or gas"><button type="button" data-g="power" class="on" aria-pressed="true">Power</button><button type="button" data-g="gas" aria-pressed="false" title="Daily gas flows at metered border, LNG and production points">Gas</button></span><span class="tctl"><button id="prev" type="button" aria-label="Previous half-hour" title="Previous half-hour">◀</button><span id="stamp">Loading…</span><button id="next" type="button" aria-label="Next half-hour" title="Next half-hour" disabled>▶</button><button id="live" type="button" class="on" title="Back to live">Live</button></span><form class="when" id="when" title="Half-hours are in UK time, Greenwich or British Summer Time"><label for="whenDate">Go to</label><input id="whenDate" type="date" min="2016-03-01" required aria-label="Date, UK time"><input id="whenTime" type="time" step="1800" required aria-label="Time, UK" value="12:00"><span class="uk">UK time</span><button type="submit">Show</button></form><select id="cur" aria-label="Currency" title="Currency for every price and payment"></select><span class="unitctl" role="group" aria-label="Price units"><button type="button" data-u="kwh" title="Per kilowatt-hour, as on a household bill">p/kWh</button><button type="button" data-u="mwh" title="Per megawatt-hour, as traded wholesale">£/MWh</button></span><span class="unitctl" role="group" aria-label="Time zone"><button type="button" data-tz="uk" title="Times in UK time">UK</button><button type="button" data-tz="cet" title="Times in central European time">CET</button></span></span>
 </header>
 <main>
   <div id="mapwrap">
@@ -349,7 +356,8 @@ body.gas #map path.abroad,body.gas #map path.ukbase{cursor:pointer}body.gas #map
       <p><b>Demand by place.</b> National demand is everything generated plus net imports, less storage charging. It is shared between the 14 distribution areas using suppliers' own half-hourly demand notifications for each area, which gives a live regional shape.</p>
       <p><b>Flows.</b> Each region's surplus or deficit is passed across a reduced 23-path network with a DC power-flow approximation, using rough transfer capabilities as weights. That gives a <i>pattern</i> of flow, not the flow on any real circuit. The Western HVDC link is treated as an ordinary path, although in reality it is set by the operator.</p>
       <p><b>"Where does it come from?"</b> Power does not travel from one station to one customer. The breakdown uses <i>proportional sharing</i> (Bialek's flow tracing): at each region, incoming power is assumed to mix evenly before moving on. It is an accounting convention, not a measurement.</p>
-      <p><b>Prices.</b> Britain has one national wholesale price, not regional ones. The market index price is the volume-weighted price of short-term trading on the power exchange for each half-hour; the imbalance (cash-out) price is what suppliers and generators pay or receive for being out of balance. Most electricity is sold through private contracts whose prices are not published.</p>
+      <p><b>Prices.</b> Britain has one national wholesale price, not regional ones. The market index price is the volume-weighted price of short-term trading on the power exchange for each half-hour; the imbalance (cash-out) price is what suppliers and generators pay or receive for being out of balance. Most electricity is sold through private contracts whose prices are not published. The chart shows about 48 hours up to the half-hour on screen. Click it to jump to that time.</p>
+      <p><b>Past half-hours.</b> Choose a date and a time (UK) and press Show, or step with ◀ ▶ and the arrow keys. The address bar keeps the moment as <code>?t=YYYY-MM-DDTHH:mm</code>, alongside a view such as <code>#landscape</code> or <code>#london</code>, so a link opens that half-hour. <b>Live</b> returns to now. Nothing is stored: each half-hour is fetched as you open it. Metered generation and unit notifications go back to 1 March 2016. Where a source has nothing for the date, that figure is marked unavailable and the rest of the map still loads.</p>
       <p><b>Balancing payments.</b> Every unit in the Balancing Mechanism publishes the prices at which it will increase output (offers) or reduce it (bids), and the system operator's instructions are public. Elexon's indicative cashflows give what each unit was paid, or paid back, for those instructions in each half-hour. Wind farms usually have negative bid prices (they lose subsidy when switched off), so they are paid to reduce output; a unit with a positive bid price pays it back when turned down, because it had already sold that power in the market and no longer has to make it (for gas plant the bid roughly reflects the fuel saved; a wind farm saves no fuel but still returns the value of power it sold). Cashflows are published about half an hour after the period, so live view shows the latest published half-hour.</p>
       <p><b>Ireland.</b> The island of Ireland has its own grid, run by EirGrid (Republic) and SONI (Northern Ireland), joined to Britain only by the Moyle, East–West and Greenlink cables, whose metered flows come from Elexon. Station outputs are SEMO's 15-minute operational schedule (its plan for each unit, not a meter reading), scaled to EirGrid's metered generation, wind and solar for each jurisdiction where available; generation that is not scheduled is spread across regions. Units that could not be located are counted but not drawn. Demand is everything generated plus net imports less storage charging, split north and south by metered or forecast demand, and within the Republic 78% by 2022 census population and 22% by an assumed spread of data centres (mostly Dublin). Flows between the nine zones (Northern Ireland and the Republic's eight regions) use the same DC approximation over 16 indicative paths, and supply is traced through the cables in both directions. Prices are the all-island Single Electricity Market's day-ahead and imbalance prices, in euro; the money view for Ireland is wholesale only, with no support-scheme or balancing payments. Data: <a href="https://www.sem-o.com/" target="_blank" rel="noopener">SEMO</a> and <a href="https://www.semopx.com/" target="_blank" rel="noopener">SEMOpx</a> market reports, <a href="https://www.smartgriddashboard.com/" target="_blank" rel="noopener">EirGrid Smart Grid Dashboard</a>; Irish station locations © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a> (ODbL); Irish region boundaries © EuroGeographics, from Eurostat GISCO.</p>
       <p><b>France.</b> France's grid is run by RTE. Each of its twelve mainland regions has measured demand, output by fuel and net exchange every 15 minutes (RTE's éCO2mix real-time figures, published on <a href="https://odre.opendatasoft.com/" target="_blank" rel="noopener">ODRÉ</a>); Corsica is not in those figures. RTE also publishes the hourly output of 171 large units (every reactor, the larger gas, coal, oil and hydro plants, pumped storage and offshore wind), about an hour behind, on its <a href="https://www.services-rte.com/en/view-data-published-by-rte/generation-achieved-by-unit.html" target="_blank" rel="noopener">services portal</a>; those stations show that metered figure, scaled down only if together they exceed their region's 15-minute total. For every other station the map <i>estimates</i>: what is left of the region's measured output for that fuel is shared between them by installed capacity, weighted by how hard that kind of plant is running nationally. Stations come from the national register of production installations (RTE and the distribution operators), placed at the centre of their commune (geo.api.gouv.fr); offshore wind farms are drawn at sea. Britain's three links to France are metered by Elexon; RTE gives one scheduled exchange for each other border (Belgium and Germany together), adjusted so all borders add up to France's metered net import and shared between the regions they enter in fixed, indicative proportions. Flows between regions use the same DC approximation over 23 indicative paths. French day-ahead prices come from RTE's éCO2mix market figures, and imbalance prices from RTE's services portal, both every 15 minutes. Region boundaries © EuroGeographics, from Eurostat GISCO.</p>
@@ -483,49 +491,126 @@ function zoneTip(z){ if(GAS.on) return ''; if(!R)return `<b>${ZN[z]}</b>`; const
   return `<b>${ZN[z]}</b>`+row('Generation',fmt(q.gen+q.embW+q.embS))+row('Imports landing here',fmt(q.ic))+row('Demand (est.)',fmt(q.demand))+(q.charge>1?row('Storage charging / exports',fmt(q.charge)):'')+row('Net to grid',fmtS(q.net))+row('Carbon intensity',Math.round(zoneCI(z))+' g/kWh')+(M&&M.Z[z]?row('Money, net for the half-hour',(M.Z[z].net>=0?'+':'')+cash(M.Z[z].net,M.Z[z].cur,R.spStart))+fxTip(M.Z[z].cur,R.spStart):''); }
 
 // ---------- data
-async function j(url,ms=25000){ const r=await fetch(url,{signal:AbortSignal.timeout?AbortSignal.timeout(ms):undefined}); if(!r.ok) throw new Error(r.status+' '+url.split('?')[0]); return r.json(); }
-const EMB_RES=['db6c038f-98af-4570-ab60-24d71ebd0ae5','31861619-0b86-47ba-bac2-d008a760af54'];
-let offset=0, liveStart=null; const cache=new Map();
+const failWanted=(()=>{ try{ return /^(localhost|127\.0\.0\.1)$/.test(location.hostname)?(new URLSearchParams(location.search).get('fail')||''):''; }catch(e){ return ''; }})();
+function shouldFail(url){
+  if(!failWanted) return false;
+  if(failWanted==='fuelinst') return /FUELINST/.test(url);
+  if(failWanted==='pn') return /physical\/all/.test(url);
+  if(failWanted==='boa') return /acceptances\/all/.test(url);
+  if(failWanted==='emb') return /datastore_search/.test(url)&&!/datastore_search_sql/.test(url);
+  if(failWanted==='prices') return /market-index|system-prices/.test(url);
+  if(failWanted==='balancing') return /indicative\/(cashflows|volumes)/.test(url);
+  if(failWanted==='daref') return /datastore_search_sql/.test(url);
+  return false;
+}
+async function j(url,ms=25000){ if(shouldFail(url)) throw new Error('data unavailable'); const r=await fetch(url,{signal:AbortSignal.timeout?AbortSignal.timeout(ms):undefined}); if(!r.ok) throw new Error(r.status+' '+url.split('?')[0]); return r.json(); }
+async function settled(url,ms){ try{ return {ok:true,value:await j(url,ms)}; }catch(e){ console.warn(e); return {ok:false,error:e}; } }
+function spAt(ms){
+  const local=new Date(ms).toLocaleString('sv-SE',{timeZone:'Europe/London'});
+  const sd=local.slice(0,10);
+  const [hh,mm]=local.slice(11,16).split(':').map(Number);
+  return {sd,sp:Math.floor((hh*60+mm)/30)+1,spStart:Math.floor(ms/1800000)*1800000};
+}
+// Live resource only holds roughly the next fortnight. Each calendar year from 2019 has its own archive.
+// The 2026 archive answers a filtered lookup quickly; earlier years often do not, so a slow year is
+// remembered and then skipped rather than holding the map up on every step.
+const EMB_LIVE='db6c038f-98af-4570-ab60-24d71ebd0ae5';
+const EMB_YEAR={
+  2019:'bc4d1093-ecf2-46d8-b207-7a0e3e8fb957',
+  2020:'8a7249d4-ee67-45aa-9641-a3e063f54dba',
+  2021:'794107f5-8567-4b32-ae3a-6817fec73e5c',
+  2022:'07b0b42c-5152-4fc5-bcd1-e10ec8ec07de',
+  2023:'26c9ef64-ce43-4e22-b984-ef013636aacb',
+  2024:'06abd00a-ef6b-488b-9b6d-5e08fdc0c890',
+  2025:'fc13df13-2dad-4a1c-b9e3-4569efba4955',
+  2026:'31861619-0b86-47ba-bac2-d008a760af54'
+};
+const embSlow=new Set();
+let viewAt=null, liveStart=null; const cache=new Map();
 let lastEmb=null;
 async function embFor(sd,sp,live){
   const pick=m=>({wind:m.EMBEDDED_WIND_FORECAST,solar:m.EMBEDDED_SOLAR_FORECAST});
-  if(live){ try{ const q=await j(`https://api.neso.energy/api/3/action/datastore_search?resource_id=${EMB_RES[0]}&limit=8`,8000);
-      const m=q.result.records.find(r=>r.SETTLEMENT_DATE.slice(0,10)===sd&&r.SETTLEMENT_PERIOD===sp)||q.result.records[0]; if(m) return (lastEmb=pick(m)); }catch(e){}
-    return lastEmb?{...lastEmb,stale:true}:{wind:0,solar:0,missing:true}; }
-  const f=encodeURIComponent(JSON.stringify({SETTLEMENT_DATE:sd+'T00:00:00',SETTLEMENT_PERIOD:sp}));
-  for(const id of EMB_RES){ try{ const q=await j(`https://api.neso.energy/api/3/action/datastore_search?resource_id=${id}&filters=${f}&sort=_id%20desc&limit=1`,8000);
-    const m=q.result.records[0]; if(m) return pick(m); }catch(e){} }
+  const match=recs=>(recs||[]).find(r=>String(r.SETTLEMENT_DATE).slice(0,10)===sd&&+r.SETTLEMENT_PERIOD===+sp);
+  const filtered=async id=>{ const f=encodeURIComponent(JSON.stringify({SETTLEMENT_DATE:sd+'T00:00:00',SETTLEMENT_PERIOD:+sp}));
+    const q=await j(`https://api.neso.energy/api/3/action/datastore_search?resource_id=${id}&filters=${f}&sort=_id%20desc&limit=1`,7000);
+    const m=q.result.records[0]; return m?pick(m):null; };
+  if(live){ try{ const q=await j(`https://api.neso.energy/api/3/action/datastore_search?resource_id=${EMB_LIVE}&limit=8`,8000);
+      const m=match(q.result.records); if(m) return (lastEmb=pick(m)); }catch(e){} }
+  const year=+String(sd).slice(0,4), id=EMB_YEAR[year];
+  if(id && !embSlow.has(year)){
+    try{ const m=await filtered(id); if(m) return (lastEmb=m); }
+    catch(e){ embSlow.add(year); }
+  }
+  // Today and the days just ahead also sit in the live resource, which is small.
+  const age=Date.now()-Date.parse(sd+'T12:00:00Z');
+  if(!id && age>-16*86400000 && age<2*86400000){ try{ const m=await filtered(EMB_LIVE); if(m) return (lastEmb=m); }catch(e){} }
+  if(live && lastEmb) return {...lastEmb,stale:true};
   return {wind:0,solar:0,missing:true};
+}
+async function fetchPnBoa(sd,sp){
+  const [pnR,boaR]=await Promise.all([
+    settled(`${ELX}/balancing/physical/all?dataset=PN&settlementDate=${sd}&settlementPeriod=${sp}`),
+    settled(`${ELX}/balancing/acceptances/all?settlementDate=${sd}&settlementPeriod=${sp}`)
+  ]);
+  const pn=pnR.ok&&Array.isArray(pnR.value.data)?pnR.value.data:[];
+  const boa=boaR.ok&&Array.isArray(boaR.value.data)?boaR.value.data:[];
+  return {pn,boa,pnFailed:!pnR.ok,boaFailed:!boaR.ok};
+}
+async function latestPnBoa(sd,sp,spStart,live){
+  const maxBack=live?12:1;
+  for(let i=0;i<maxBack;i++){
+    const q=i?spAt(spStart-i*1800000):{sd,sp,spStart};
+    const r=await fetchPnBoa(q.sd,q.sp);
+    if(r.pn.length||r.boa.length||!live) return {...r,...q,pnMissing:!r.pn.length,boaMissing:!r.boa.length};
+  }
+  return {pn:[],boa:[],sd,sp,spStart,pnFailed:false,boaFailed:false,pnMissing:true,boaMissing:true};
+}
+async function fetchFuelinst(from,to,sd,sp){
+  // A settlement date and period is one half-hour, which is what a past view asks for.
+  // Live keeps a publish-time window so the latest 5-minute reading can be picked out.
+  const url=sd
+    ? `${ELX}/datasets/FUELINST/stream?settlementDateFrom=${sd}&settlementDateTo=${sd}&settlementPeriod=${sp}`
+    : `${ELX}/datasets/FUELINST/stream?publishDateTimeFrom=${from.toISOString()}&publishDateTimeTo=${to.toISOString()}`;
+  const r=await settled(url);
+  if(!r.ok) return {rows:[],failed:true};
+  return {rows:Array.isArray(r.value)?r.value:[],failed:false};
 }
 let tablesP=null;   // the station tables (Ireland, France and the countries after it): in GEO before the first model run
 function stationTables(){ return tablesP ||= j(GEO.files.units).then(u=>{ Object.assign(GEO,{ieUnits:u.ieUnits,frUnits:u.frUnits,frRte:u.frRte}); for(const cc in u.cty) GEO.cty[cc].units=u.cty[cc]; }).catch(e=>{ tablesP=null; throw e; }); }
 // target: settlement-period start (ms) or null for live. partial, if given, gets a result as soon as Britain is in and again
 // as the others arrive (at most every 1.5 s); r.pending names those still on the way, which count as having no data.
+// Britain's half-hour: FUELINST sets the clock when it is there; without it, walk back to the latest unit notifications.
 async function fetchPeriod(target,partial){
   const ccs=Object.keys(GEO.cty||{}), got={}, pending=new Set(['ie','fr',...ccs]); let arrived=null;
   const keep=(k,p)=>p.catch(e=>{ console.warn(k,e); return null; }).then(v=>{ got[k]=v; pending.delete(k); if(arrived) arrived(); });
-  const countries=t=>[keep('fr',FRGrid.load(t,target==null)),...ccs.map(cc=>keep(cc,Countries.load(cc,t,target==null)))];
+  const live=target==null, now=Date.now(), want=spAt(live?now:target);
+  const countries=t=>[keep('fr',FRGrid.load(t,live)),...ccs.map(cc=>keep(cc,Countries.load(cc,t,live)))];
   const tables=stationTables(); tables.catch(()=>{});
-  const early=target==null?countries(Date.now()):null;   // live replies do not depend on the time: ask beside FUELINST
-  const now=Date.now(); const from=new Date(target==null?now-40*60000:target), to=new Date(target==null?now:target+1800000);
-  let fuel=await j(`${ELX}/datasets/FUELINST/stream?publishDateTimeFrom=${from.toISOString()}&publishDateTimeTo=${to.toISOString()}`);
-  if(target!=null) fuel=fuel.filter(r=>{const s=Date.parse(r.startTime);return s>=target&&s<target+1800000});
-  if(!fuel.length) throw new Error('no FUELINST data for that time');
-  const last=fuel.reduce((a,b)=>b.startTime>a.startTime?b:a);
-  const fi=fuel.filter(r=>r.startTime===last.startTime);
-  const sd=last.settlementDate, sp=last.settlementPeriod;
-  const spStart=Math.floor(Date.parse(last.startTime)/1800000)*1800000;
-  const t=target==null?Math.min(now,spStart+1800000-60000):spStart+15*60000;
+  const early=live?countries(now):null;   // live replies do not depend on the time: ask beside FUELINST
+  const embP=live?null:embFor(want.sd,want.sp,false);
+  const fiR=live?await fetchFuelinst(new Date(now-8*3600000),new Date(now)):await fetchFuelinst(null,null,want.sd,want.sp);
+  let sd=want.sd, sp=want.sp, spStart=want.spStart, last=null, fi=[], fiMissing=true;
+  const fiFailed=!!fiR.failed;
+  if(fiR.rows.length){
+    last=fiR.rows.reduce((a,b)=>b.startTime>a.startTime?b:a);
+    fi=fiR.rows.filter(r=>r.startTime===last.startTime);
+    if(live){ const q=spAt(Date.parse(last.startTime)); sd=last.settlementDate||q.sd; sp=last.settlementPeriod||q.sp; spStart=q.spStart; }
+    fiMissing=false;
+  }
+  const pack=fiMissing
+    ? await latestPnBoa(sd,sp,spStart,live)
+    : Object.assign(await fetchPnBoa(sd,sp),{sd,sp,spStart});
+  if(fiMissing){ sd=pack.sd; sp=pack.sp; spStart=pack.spStart; }
+  const pn=pack.pn, boa=pack.boa, pnMissing=!pack.pn.length, boaMissing=!pack.boa.length, pnFailed=!!pack.pnFailed, boaFailed=!!pack.boaFailed;
+  const t=live?Math.min(now,spStart+1800000-60000):spStart+15*60000;
   const others=[...(early||countries(t)),keep('ie',IEGrid.load(t))];
-  const [pn,boa,emb]=await Promise.all([
-    j(`${ELX}/balancing/physical/all?dataset=PN&settlementDate=${sd}&settlementPeriod=${sp}`),
-    j(`${ELX}/balancing/acceptances/all?settlementDate=${sd}&settlementPeriod=${sp}`),
-    embFor(sd,sp,target==null),
-    tables]);
+  const [emb]=await Promise.all([live?embFor(sd,sp,true):embP, tables]);
+  const dataTime=last?Date.parse(last.startTime):(live?t:spStart);
   const build=()=>{
     const cty=Object.fromEntries(ccs.map(cc=>[cc,got[cc]||null]));
-    const r=GBFlow.compute(GEO,{fuelinst:fi,pn:pn.data,boa:boa.data,emb,ie:got.ie||null,fr:got.fr||null,cty,t});
-    return Object.assign(r,{time:new Date(target==null?Date.parse(last.startTime):spStart),sp,sd,spStart,embMissing:!!emb.missing,live:target==null,pending:new Set(pending),daRef:null});
+    const r=GBFlow.compute(GEO,{fuelinst:fi,pn,boa,emb,ie:got.ie||null,fr:got.fr||null,cty,t});
+    return Object.assign(r,{time:new Date(dataTime),sp,sd,spStart,embMissing:!!emb.missing,live,delayed:live&&(now-dataTime>15*60000),
+      fiMissing,fiFailed,pnMissing,pnFailed,boaMissing,boaFailed,pending:new Set(pending),daRef:null});
   };
   let timer=null;
   if(partial&&pending.size){ partial(build()); arrived=()=>{ timer ||= setTimeout(()=>{ timer=null; if(pending.size) partial(build()); },1500); }; }
@@ -575,21 +660,40 @@ const chartNote=(c,t)=>{ const n=fxNote(c,t); return n&&fx(c,t)?n+' The chart us
 const grp=v=>Math.abs(v)>=10000?Math.round(v).toLocaleString('en-GB'):String(Math.round(v));
 const cashIn=(v,k)=>{ const C=CURS[k], a=Math.abs(v), n=a>=1e9?(a/1e9).toFixed(2)+'bn':a>=1e6?(a/1e6).toFixed(2)+'m':a>=1e3?Math.round(a/1e3)+'k':Math.round(a); return (v<0?'−':'')+(C.pre?C.sym+n:n+' '+C.sym); };
 const cash=(v,c,t)=>cashIn(conv(v,c,t),curAt(c,t)), gbp=(v,t)=>cash(v,'GBP',t);   // an amount published in c, for the half-hour at t
-let PRICES=null, pricesAt=0, BAL=null; const balCache=new Map();
-async function loadPrices(){
-  if(PRICES && Date.now()-pricesAt<4*60000) return PRICES;
-  const now=Date.now(), from=new Date(now-50*3600000);
-  const days=[...new Set([0,1,2].map(i=>new Date(now-i*86400000).toLocaleDateString('sv-SE',{timeZone:'Europe/London'})))];
-  const [mid,...sys]=await Promise.all([j(`${ELX}/balancing/pricing/market-index?from=${from.toISOString()}&to=${new Date(now+3600000).toISOString()}&dataProviders=APXMIDP`).catch(()=>({data:[]})),...days.map(d=>j(`${ELX}/balancing/settlement/system-prices/${d}`).catch(()=>({data:[]})))]);
+let PRICES=null, pricesAt=0, pricesTried=false, pricesPending=false, priceCover=null, BAL=null; const balCache=new Map();
+const sysDay=new Map(); // settlement date -> system-price rows, so stepping nearby does not refetch the day
+const ukDate=ms=>new Date(ms).toLocaleDateString('sv-SE',{timeZone:'Europe/London'});
+function ukDates(fromMs,toMs){ const out=[]; for(let t=fromMs;t<=toMs+3600000;t+=6*3600000){ const d=ukDate(t); if(out[out.length-1]!==d) out.push(d); } return out; }
+async function loadPrices(endMs){
+  // About two days on the chart, fetched with a little extra so the arrows can move without a new request.
+  // The market-index endpoint rejects a from/to span of more than 7 days.
+  const live=viewAt==null, end=live?Date.now():endMs, needLo=end-49*3600000, needHi=live?Date.now():endMs;
+  if(PRICES && priceCover && needLo>=priceCover.lo && needHi<=priceCover.hi && (!live || Date.now()-pricesAt<4*60000)) return PRICES;
+  let fromMs=end-60*3600000, toMs=Math.min(Date.now()+3600000, end+6*3600000);
+  if(toMs-fromMs>6*86400000) fromMs=toMs-6*86400000;
+  const days=ukDates(fromMs,toMs);
+  const missing=days.filter(d=>!sysDay.has(d));
+  const [mid, ...got]=await Promise.all([
+    j(`${ELX}/balancing/pricing/market-index?from=${new Date(fromMs).toISOString()}&to=${new Date(toMs).toISOString()}&dataProviders=APXMIDP`).catch(()=>({data:[]})),
+    ...missing.map(d=>j(`${ELX}/balancing/settlement/system-prices/${d}`).then(x=>({d,rows:x.data||[]})).catch(()=>({d,rows:null})))
+  ]);
+  for(const g of got) if(g.rows) sysDay.set(g.d, g.rows);
   const by=new Map();
-  for(const s of sys) for(const r of s.data){ const t=Date.parse(r.startTime); by.set(t,{t,sd:r.settlementDate,sp:r.settlementPeriod,sys:r.systemSellPrice}); }
-  for(const r of mid.data){ const t=Date.parse(r.startTime); const o=by.get(t)||{t,sd:r.settlementDate,sp:r.settlementPeriod}; o.mid=r.price; o.midVol=r.volume; by.set(t,o); }
+  for(const d of days) for(const r of sysDay.get(d)||[]){ const t=Date.parse(r.startTime); if(t>=fromMs-1800000 && t<=toMs+1800000) by.set(t,{t,sd:r.settlementDate,sp:r.settlementPeriod,sys:r.systemSellPrice}); }
+  for(const r of mid.data||[]){ const t=Date.parse(r.startTime); if(t<fromMs-1800000||t>toMs+1800000) continue; const o=by.get(t)||{t,sd:r.settlementDate,sp:r.settlementPeriod}; o.mid=r.price; o.midVol=r.volume; by.set(t,o); }
   if(!by.size) throw new Error('no price data');
-  PRICES=[...by.values()].filter(o=>o.t>=now-49*3600000&&o.t<=now).sort((a,b)=>a.t-b.t); pricesAt=Date.now(); return PRICES;
+  PRICES=[...by.values()].sort((a,b)=>a.t-b.t); priceCover={lo:fromMs,hi:toMs}; pricesAt=Date.now(); return PRICES;
+}
+function viewPrices(){ // the ~48 hours drawn on the chart, ending at the half-hour on screen (or at now, when live)
+  if(!PRICES||!R) return [];
+  const end=R.live?Date.now():R.spStart+1800000, lo=end-49*3600000;
+  const slice=PRICES.filter(o=>o.t>=lo && o.t<=end);
+  return slice.some(o=>Math.abs(o.t-R.spStart)<=3*1800000)?slice:[];
 }
 async function loadBalancing(t,sd,sp){
   if(balCache.has(t)) return balCache.get(t);
-  const [b,o,vb,vo]=await Promise.all([...['bid','offer'].map(s=>j(`${ELX}/balancing/settlement/indicative/cashflows/all/${s}/${sd}/${sp}`)),
+  const [b,o,vb,vo]=await Promise.all([
+    ...['bid','offer'].map(s=>j(`${ELX}/balancing/settlement/indicative/cashflows/all/${s}/${sd}/${sp}`).catch(()=>({data:[]}))),
     ...['bid','offer'].map(s=>j(`${ELX}/balancing/settlement/indicative/volumes/all/${s}/${sd}/${sp}`).catch(()=>({data:[]})))]);
   if(!b.data.length&&!o.data.length) return null;
   const units={}, U=id=>(units[id] ||= {u:id,bid:0,offer:0,vbid:0,voffer:0});
@@ -599,15 +703,18 @@ async function loadBalancing(t,sd,sp){
   const res={t,sd,sp,units:list}; balCache.set(t,res); return res;
 }
 async function balFor(r){
-  for(let i=0;i<(r.live?5:1);i++){ const t=r.spStart-i*1800000; let sd=r.sd, sp=r.sp;
-    if(i){ const q=(PRICES||[]).find(o=>o.t===t); if(!q) continue; sd=q.sd; sp=q.sp; }
+  for(let i=0;i<(r.live?5:1);i++){ const t=r.spStart-i*1800000; const q=(PRICES||[]).find(o=>o.t===t), w=i?spAt(t):null;
+    const sd=q?q.sd:(w?w.sd:r.sd), sp=q?q.sp:(w?w.sp:r.sp);
     try{ const b=await loadBalancing(t,sd,sp); if(b) return b; }catch(e){} }
   return null;
 }
 async function loadExtras(my){
   const r=R, iep=IEGrid.prices(r.spStart).catch(e=>{ console.warn('Irish prices',e); return null; });
   IEGrid.history((liveStart||r.spStart)-48*3600000).then(()=>{ if(my===loadSeq&&shownCty==='ie') iePricePanel(); });
-  try{ await loadPrices(); }catch(e){ console.warn('prices',e); }
+  pricesTried=true; pricesPending=true;
+  try{ await loadPrices(R?R.spStart:Date.now()); }catch(e){ console.warn('prices',e); }
+  pricesPending=false;
+  if(my!==loadSeq) return;
   let b=null; try{ b=await balFor(R); }catch(e){}
   const ip=await iep;
   if(my!==loadSeq) return;
@@ -709,12 +816,15 @@ function priceChart(box,rows,c){
     const txt=`${fmtT(new Date(o.t),true)} · ${c.series.slice().reverse().map(s=>o[s.key]!=null?fmtP(o[s.key],k):'–').join(' / ')} ${puLab()}`, tx=Math.min(Math.max(X(o.t),m.l+half),W-m.r-half);
     hov.innerHTML=`<line x1="${X(o.t)}" x2="${X(o.t)}" y1="${m.t}" y2="${H-m.b}" stroke="var(--text-muted)" stroke-dasharray="2 2"/><text x="${tx}" y="${m.t+9}" text-anchor="middle" style="font-size:11px;fill:var(--text-primary);paint-order:stroke;stroke:var(--surface-1);stroke-width:3px">${txt}</text>`; };
   svgc.onmouseleave=()=>{ hov.innerHTML=''; };
-  svgc.onclick=e=>{ const o=near(e); if(!liveStart) return; const k=Math.round((liveStart-o.t)/1800000); if(k>=0&&k<=96&&k!==offset){ offset=k; step(); } };
+  svgc.onclick=e=>{ const o=near(e); showWhen(Math.floor(o.t/1800000)*1800000); };
 }
 function pricePanel(){
   const pt=document.getElementById('ptiles'), pc=document.getElementById('pchart'), bp=document.getElementById('balpanel');
   const pn=document.getElementById('pnote'); pn.textContent='';
-  if(!PRICES||!PRICES.length){ pt.innerHTML='<p class="hint">Price data unavailable.</p>'; pc.innerHTML=''; bp.innerHTML=''; return; }
+  const series=viewPrices();
+  if(!series.length){ pt.innerHTML=pricesPending?'<p class="hint">Loading prices…</p>':'<p class="err">Price data unavailable.</p>'; pc.innerHTML=''; }
+  else {
+  const PRICES=series;
   const at=PRICES.filter(o=>o.t<=R.spStart), cur=at[at.length-1]||PRICES[0];
   const midP=[...at].reverse().find(o=>o.mid!=null&&o.midVol>0)||[...at].reverse().find(o=>o.mid!=null), sysP=[...at].reverse().find(o=>o.sys!=null);
   const lab=o=>o&&o.t!==R.spStart?` (${fmtT(new Date(o.t))})`:'';
@@ -722,10 +832,11 @@ function pricePanel(){
     `<div class="tile"><div class="k">Imbalance price</div><div class="v">${sysP?pu(sysP.sys,sysP.t):'–'}<span style="font-size:13px;font-weight:500"> ${puLab()}</span></div><div class="n">cash-out${lab(sysP)}${sysP?' · '+priceAlt(sysP.sys,'GBP',sysP.t):''}</div></div>`;
   pn.textContent=chartNote('GBP',(midP||cur).t);
   // chart
-  priceChart(pc,PRICES,{label:'Wholesale and imbalance prices in Britain over the last two days', cur:'GBP', dot:'mid',
+  priceChart(pc,PRICES,{label:'Wholesale and imbalance prices in Britain over about two days, up to the half-hour shown', cur:'GBP', dot:'mid',
     series:[{key:'sys',colour:'var(--f-imports)',width:1.6,dash:'4 3'},{key:'mid',colour:'var(--text-primary)',width:2}]});
+  }
   // balancing summary
-  if(!BAL){ bp.innerHTML=`<h3>Balancing payments</h3><p class="hint">${R.live?'Not yet published for the last two hours.':'Not published for this half-hour.'}</p>`; return; }
+  if(!BAL){ bp.innerHTML=`<h3>Balancing payments</h3><p class="err">Balancing payments data unavailable.</p>`; return; }
   const s=balSummary(BAL.units);
   const windDown=BAL.units.filter(u=>u.bid>0&&(PL[u.u]||[])[4]==='WIND').reduce((a,u)=>a+u.bid,0);
   const top=BAL.units.slice().sort((a,b)=>Math.abs(b.tot)-Math.abs(a.tot)).slice(0,7);
@@ -743,28 +854,97 @@ function pricePanel(){
       return `<div class="br"><span>${u.name.replace(/ \(.*\)$/,'')}<div class="sub">${ZN[u.z]||'location unknown'} · ${v?mwh(v)+(up?' more':' less'):(up?'make more':'make less')}${u.tot<0?' · paid back':''}</div></span><span>${gbp(u.tot,T)}</span></div>`; }).join('')}</div>`;
 }
 const fmtT=(d,withDay)=>(withDay?F_DAY:F_HM).format(d);
+// UK civil time ↔ UTC. Settlement periods are half-hours of Europe/London, which line up with UTC
+// half-hours except on the two clock-change days.
+function ukCivilToUtc(dateStr,timeStr){
+  const [y,mo,d]=dateStr.split('-').map(Number);
+  const [h,mi]=timeStr.split(':').map(Number);
+  if(!y||mo<1||mo>12||d<1||d>31||h<0||h>23||mi<0||mi>59||[y,mo,d,h,mi].some(n=>Number.isNaN(n))) return NaN;
+  let utc=Date.UTC(y,mo-1,d,h,mi);
+  const fmt=new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/London',hourCycle:'h23',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'});
+  for(let i=0;i<3;i++){
+    const p={}; for(const part of fmt.formatToParts(new Date(utc))) if(part.type!=='literal') p[part.type]=part.value;
+    const asUTC=Date.UTC(+p.year,+p.month-1,+p.day,+(p.hour==='24'?'00':p.hour),+p.minute);
+    const delta=Date.UTC(y,mo-1,d,h,mi)-asUTC;
+    if(!delta) break;
+    utc+=delta;
+  }
+  return utc;
+}
+const EARLIEST=ukCivilToUtc('2016-03-01','00:00'); // first day Elexon still serves FUELINST and physical notifications
+function ukStamp(ms){ return new Date(ms).toLocaleString('sv-SE',{timeZone:'Europe/London'}).slice(0,16).replace(' ','T'); }
+function parseWhen(raw){
+  if(!raw) return null;
+  const m=/^(\d{4}-\d{2}-\d{2})[T ](\d{2}):(\d{2})/.exec(String(raw).trim());
+  if(!m) return null;
+  const ms=ukCivilToUtc(m[1],m[2]+':'+m[3]);
+  if(!Number.isFinite(ms)) return null;
+  if(new Date(ms).toLocaleString('sv-SE',{timeZone:'Europe/London'}).slice(0,10)!==m[1]) return null;
+  let at=Math.floor(ms/1800000)*1800000;
+  if(at<EARLIEST) at=EARLIEST;
+  if(at>=spAt(Date.now()).spStart) return null;
+  return at;
+}
+function writeUrl(){
+  // Keep the colon in the time readable (?t=2026-06-23T18:00). searchParams.set would write %3A.
+  const u=new URL(location.href);
+  u.searchParams.delete('t');
+  const rest=u.searchParams.toString();
+  const t=viewAt==null?'':(rest?'&':'')+'t='+ukStamp(viewAt);
+  const search=(rest||t)?'?'+rest+t:'';
+  const next=u.pathname+search+u.hash;
+  if(next!==location.pathname+location.search+location.hash){ try{ history.replaceState(null,'',next); }catch(e){} }
+}
+function syncNav(){
+  const live=viewAt==null;
+  document.getElementById('next').disabled=live;
+  document.getElementById('prev').disabled=viewAt!=null&&viewAt-1800000<EARLIEST;
+  document.getElementById('live').classList.toggle('on',live);
+}
+function syncWhen(ms){
+  const date=document.getElementById('whenDate'), time=document.getElementById('whenTime');
+  if(!date||document.activeElement===date||document.activeElement===time) return;
+  const local=new Date(ms).toLocaleString('sv-SE',{timeZone:'Europe/London'});
+  date.value=local.slice(0,10); time.value=local.slice(11,16);
+}
 let loadSeq=0, stepTimer=null, stampNow=null;   // stampNow writes the stamp again from what is loaded, after a change of time zone
 function getPeriod(key){ // one request per half-hour, shared by every caller
   if(!cache.has(key)) cache.set(key, fetchPeriod(key).catch(e=>{ cache.delete(key); throw e; }));
   return cache.get(key);
 }
-async function load(){
-  const my=++loadSeq, stamp=document.getElementById('stamp');
-  stamp.textContent=offset===0||!liveStart?'Loading…':`Loading ${fmtT(new Date(liveStart-offset*1800000),true)}…`; stampNow=null;
-  const noEmb=r=>r.embMissing?' · <span class="err">no embedded estimate</span>':'';
-  // first load only: show Britain, then the others as they arrive. A refresh keeps the full map until the new one is whole.
-  const early=R?null:p=>{ if(my!==loadSeq) return; R=p; liveStart=p.spStart; draw(); drawBal();
-    (stampNow=()=>{ stamp.innerHTML=`<b>Live</b> · ${fmtT(p.time)} ${tzName(p.time)} · loading ${p.pending.size} more…`+noEmb(p); })(); labels(); };
-  let r;
-  if(offset===0){ r=await fetchPeriod(null,early); liveStart=r.spStart; cache.set(r.spStart,Promise.resolve(r)); }
-  else r=await getPeriod(liveStart-offset*1800000);
-  if(my!==loadSeq) return;            // a newer request has superseded this one
-  R=r; daRef=r.daRef; BAL=(BAL&&r.live&&BAL.t>=r.spStart-5*1800000)||(BAL&&BAL.t===r.spStart)?BAL:null; draw(); drawBal(); pricePanel(); loadExtras(my);
-  loadDaRef(r).then(()=>{ if(my===loadSeq&&R===r){ daRef=r.daRef||null; panel(); } });
-  (stampNow=()=>{ stamp.innerHTML=r.live?`<b>Live</b> · ${fmtT(r.time)} ${tzName(r.time)}<span class="long"> · updates every 5 min</span>`+noEmb(r)+(r.ie?'':' · <span class="err">no Irish data</span>')+((m=>m.length?` · <span class="err">no ${m.join(', ')} data</span>`:'')(CTYS.filter(c=>!(r.cty&&r.cty[c])).map(c=>ADJ[c]||c))):`${fmtT(r.time,true)} ${tzName(r.time)} · period ${r.sp}`+noEmb(r); })(); labels();
-  document.getElementById('next').disabled=offset===0; document.getElementById('live').classList.toggle('on',offset===0);
+function showWhen(at){ // null means live; a number is the start of a settlement period
+  if(at!=null){
+    at=Math.floor(at/1800000)*1800000;
+    if(at<EARLIEST) at=EARLIEST;
+    const edge=liveStart||spAt(Date.now()).spStart;
+    if(at>=edge) at=null;
+  }
+  if(at===viewAt) return;
+  viewAt=at; step();
 }
-function step(){ clearTimeout(stepTimer); const s=document.getElementById('stamp'); stampNow=null; if(liveStart) s.textContent=offset===0?'Loading…':`Loading ${fmtT(new Date(liveStart-offset*1800000),true)}…`; document.getElementById('next').disabled=offset===0; stepTimer=setTimeout(run,250); }
+async function load(){
+  const my=++loadSeq, stamp=document.getElementById('stamp'), want=viewAt;
+  stamp.textContent=want==null?'Loading…':`Loading ${fmtT(new Date(want),true)}…`; stampNow=null;
+  syncNav();
+  const noEmb=r=>r.embMissing?' · <span class="err">no embedded estimate</span>':'';
+  const others=r=>(r.ie?'':' · <span class="err">no Irish data</span>')+((m=>m.length?` · <span class="err">no ${m.join(', ')} data</span>`:'')(CTYS.filter(c=>!(r.cty&&r.cty[c])).map(c=>ADJ[c]||c)));
+  const gaps=r=>(r.fiMissing?' · <span class="err">no FUELINST</span>':'')+(r.pnMissing?' · <span class="err">no unit output</span>':'')+(r.boaFailed?' · <span class="err">no acceptances</span>':'');
+  // first load only: show Britain, then the others as they arrive. A refresh keeps the full map until the new one is whole.
+  const early=R?null:p=>{ if(my!==loadSeq||want!==viewAt) return; R=p; if(p.live) liveStart=p.spStart; draw(); drawBal();
+    (stampNow=()=>{ stamp.innerHTML=`${p.live?'<b>Live</b> · '+fmtT(p.time):fmtT(p.time,true)} ${tzName(p.time)} · loading ${p.pending.size} more…`+noEmb(p); })(); labels(); };
+  let r;
+  if(want==null){ r=await fetchPeriod(null,early); liveStart=r.spStart; cache.set(r.spStart,Promise.resolve(r)); }
+  else if(!R){ r=await fetchPeriod(want,early); cache.set(want,Promise.resolve(r)); }
+  else r=await getPeriod(want);
+  if(my!==loadSeq||want!==viewAt) return;            // a newer request has superseded this one
+  R=r; daRef=r.daRef; BAL=(BAL&&r.live&&BAL.t>=r.spStart-5*1800000)||(BAL&&BAL.t===r.spStart)?BAL:null;
+  pricesPending=!viewPrices().length;
+  draw(); drawBal(); pricePanel(); loadExtras(my);
+  loadDaRef(r).then(()=>{ if(my===loadSeq&&R===r){ daRef=r.daRef||null; panel(); } });
+  (stampNow=()=>{ stamp.innerHTML=r.live?`<b>${r.delayed?'Delayed':'Live'}</b> · ${fmtT(r.time)} ${tzName(r.time)}<span class="long"> · ${r.delayed?'latest available':'updates every 5 min'}</span>`+gaps(r)+noEmb(r)+others(r):`${fmtT(r.time,true)} ${tzName(r.time)} · period ${r.sp}`+gaps(r)+noEmb(r)+(r.spStart<Date.now()-8*864e5?' · <span class="err">Britain only: other countries go back 8 days</span>':others(r)); })(); labels();
+  syncWhen(r.spStart); writeUrl(); syncNav();
+}
+function step(){ clearTimeout(stepTimer); writeUrl(); syncNav(); stampNow=null; const s=document.getElementById('stamp'); s.textContent=viewAt==null?'Loading…':`Loading ${fmtT(new Date(viewAt),true)}…`; if(viewAt!=null) syncWhen(viewAt); stepTimer=setTimeout(run,250); }
 let ranAt=0;
 function run(){ ranAt=Date.now(); loadFx(); const my=loadSeq+1; load().catch(e=>{ if(my!==loadSeq) return; console.error(e); document.getElementById('stamp').innerHTML=`<span class="err">Could not load data (${e.message}).</span>`; }); }
 
@@ -825,7 +1005,7 @@ function colourZones(){
 // CfD: generators on a Contract for Difference get (strike − reference price) on top, or pay it back when the price is above strike;
 //      the levy that funds it is paid by suppliers in proportion to the electricity they supply.
 // Balancing: payments by the system operator to particular units, recovered from demand through BSUoS.
-function priceFor(t){ if(!PRICES||!PRICES.length) return null; const at=PRICES.filter(o=>o.t<=t&&o.mid!=null); const o=at[at.length-1]; return o?{P:o.mid,t:o.t}:null; }
+function priceFor(t){ if(!PRICES||!PRICES.length) return null; const at=PRICES.filter(o=>o.mid!=null&&o.t<=t+60000&&o.t>=t-3*1800000); const o=at[at.length-1]; return o?{P:o.mid,t:o.t}:null; }
 function money(){
   if(!R) return null; const pr=priceFor(R.spStart); if(!pr) return null;
   const P=pr.P, h=0.5, Z={}; let dTot=0;
@@ -852,7 +1032,7 @@ function money(){
     Z[z]={use:u, sell, cfd:0, cfdN:0, cfdShare:0, bal:0, balShare:0, wholesale:sell-u, net:sell-u, ie:true, cty:cc, cur:'EUR', P:Pz}; cty[cc]=true; }
   return {P, pt:pr.t, Z, imp, exp, cfdTot, balTot, use, ie, cty};
 }
-let M=null; window.__gbpf={money:()=>money(),ZN:()=>ZN,fx:()=>FX};  // for checking figures from the console
+let M=null; window.__gbpf={money:()=>money(),ZN:()=>ZN,fx:()=>FX,fetchPeriod,spAt,j};  // for checking figures from the console
 function moneyRows(q){ const T=R.spStart, note=fxNote(q.cur,T), r=(a,v,sub)=>`<tr><td>${a}${sub?`<div class="hint">${sub}</div>`:''}</td><td class="num">${v>=0?'+':''}${cash(v,q.cur,T)}</td></tr>`;
   if(q.ie) return `<table class="mtab">${r('Paid for electricity used',-q.use)}${r('Received for electricity generated',q.sell)}<tr class="tot"><td>Net ${q.net>=0?'received':'paid out'}</td><td class="num">${q.net>=0?'+':''}${cash(q.net,q.cur,T)}</td></tr></table><p class="hint">Wholesale only, at ${q.cty?`${q.cty==='fr'?'the French':'its zone’s'} day-ahead price, ${pe(q.P,T)}${puLab()}`:'the Single Electricity Market '+M.ie.kind+' price'}.${note?' '+note:''}</p>`;
   return `<table class="mtab">${r('Paid for electricity used',-q.use)}${r('Received for electricity generated',q.sell)}
@@ -861,7 +1041,7 @@ function moneyRows(q){ const T=R.spStart, note=fxNote(q.cur,T), r=(a,v,sub)=>`<t
     <tr class="tot"><td>Net ${q.net>=0?'received':'paid out'}</td><td class="num">${q.net>=0?'+':''}${cash(q.net,q.cur,T)}</td></tr></table>${note?`<p class="hint">${note}</p>`:''}`; }
 function moneyPanel(){
   const mp=document.getElementById('moneypanel'); M=money();
-  if(!M){ mp.innerHTML=''; return; }
+  if(!M){ mp.innerHTML=(R&&pricesPending)?'<h3>Money in / out</h3><p class="hint">Loading prices…</p>':(R&&pricesTried)?'<h3>Money in / out</h3><p class="err">Money in / out data unavailable.</p>':''; return; }
   const ranked=(ie,cc)=>Object.entries(M.Z).filter(([,q])=>!!q.ie===ie&&(q.cty||null)===(cc||null)).sort((a,b)=>b[1].net-a[1].net), top=ranked(false);
   const T=R.spStart, gbNote=fxNote('GBP',T), euNote=fxNote('EUR',T); let said=false; const once=()=>said||!euNote?'':(said=true,' '+euNote);   // the euro figures' note, on the first of their lists
   const line=([z,q])=>`<div class="br"><span>${ZN[z]}</span><span>${q.net>=0?'+':''}${cash(q.net,q.cur,T)}</span></div>`;
@@ -1151,13 +1331,18 @@ function stack(container,keys,parts){ // parts: {key: mw}
 function panel(){
   const b6=R.flows.filter(f=>['_F','_G','_D'].includes(f.b)&&f.a==='_N').reduce((s,f)=>s+f.mw,0), b6dc=R.flows.find(f=>f.a==='_N'&&f.b==='_D').mw, b6ac=b6-b6dc;
   const nat={}; for(const [k,v] of Object.entries(R.nat)) nat[fuelKey(k)]=(nat[fuelKey(k)]||0)+v; if(R.icNet>0) nat.Imports=R.icNet;
+  const miss=[];
+  if(R.fiMissing) miss.push('Metered national totals and interconnectors (FUELINST) are unavailable; station output is unscaled and interconnector flows are omitted.');
+  if(R.pnMissing) miss.push('Unit-level output is unavailable, so power stations are not shown.');
+  if(R.embMissing) miss.push('Embedded wind and solar estimate is unavailable.');
   document.getElementById('tiles').innerHTML=
     `<div class="tile"><div class="k">Demand (est.)</div><div class="v">${(R.demand/1000).toFixed(1)} GW</div><div class="n">incl. embedded wind &amp; solar</div></div>`+
-    `<div class="tile"><div class="k">Net imports</div><div class="v">${fmtS(R.icNet)}</div><div class="n">${R.ics.filter(c=>c.mw>0).length} of ${R.ics.length} links importing</div></div>`+
-    `<div class="tile"><div class="k">Scotland → England</div><div class="v">${(b6/1000).toFixed(1)} GW</div><div class="n">AC ${(b6ac/1000).toFixed(1)} GW + Western HVDC ${(b6dc/1000).toFixed(1)} GW${daRef?`<br>NESO day-ahead SCOTEX ${(daRef.flow/1000).toFixed(1)} GW, limit ${(daRef.limit/1000).toFixed(1)} GW`:''}</div></div>`+
-    `<div class="tile"><div class="k">Carbon intensity</div><div class="v">${Math.round(natCI())} g</div><div class="n">CO₂ per kWh, GB supply incl. imports</div></div>`;
+    `<div class="tile"><div class="k">Net imports</div><div class="v">${R.fiMissing?'–':fmtS(R.icNet)}</div><div class="n">${R.fiMissing?'interconnector data unavailable':`${R.ics.filter(c=>c.mw>0).length} of ${R.ics.length} links importing`}</div></div>`+
+    `<div class="tile"><div class="k">Scotland → England</div><div class="v">${(b6/1000).toFixed(1)} GW</div><div class="n">AC ${(b6ac/1000).toFixed(1)} GW + Western HVDC ${(b6dc/1000).toFixed(1)} GW${daRef?`<br>NESO day-ahead SCOTEX ${(daRef.flow/1000).toFixed(1)} GW, limit ${(daRef.limit/1000).toFixed(1)} GW`:daRef===false?`<br><span class="err">day-ahead forecast unavailable</span>`:''}</div></div>`+
+    `<div class="tile"><div class="k">Carbon intensity</div><div class="v">${Math.round(natCI())} g</div><div class="n">CO₂ per kWh, GB supply incl. imports</div></div>`+
+    (miss.length?`<p class="err" style="margin:6px 0 0">${miss.join(' ')}</p>`:'');
   stack('nat',FUELS,nat);
-  document.getElementById('natHead').textContent=R.live?"Britain's supply right now":`Britain's supply at ${fmtT(R.time,true)}`;
+  document.getElementById('natHead').textContent=R.fiMissing?(R.live?"Britain's supply (unit notifications)":`Britain's supply at ${fmtT(R.time,true)} (unit notifications)`):(R.live&&!R.delayed?"Britain's supply right now":`Britain's supply at ${fmtT(R.time,true)}`);
   // boundary table
   const table=(title,list)=>list.length?`<table><thead><tr><th>${title}</th><th class="num">Flow</th></tr></thead><tbody>${list.slice().sort((a,b)=>Math.abs(b.mw)-Math.abs(a.mw)).slice(0,8).map(f=>{const from=f.mw>=0?f.a:f.b,to=f.mw>=0?f.b:f.a;return `<tr><td>${ZN[from]} → ${ZN[to]}<div class="hint">${f.label}</div></td><td class="num">${fmt(Math.abs(f.mw))}</td></tr>`}).join('')}</tbody></table>`:'';
   document.getElementById('flowtable').innerHTML=table('Largest estimated flows, Britain',R.flows.filter(f=>!f.ie&&!f.cty))+table('Largest estimated flows, Ireland',R.flows.filter(f=>f.ie))+CTYS.map(cc=>table(`Largest flows, ${CN[cc]}`,R.flows.filter(f=>f.cty===cc))).join('');
@@ -1303,12 +1488,13 @@ function zonePanel(z){
 const recolour=()=>{ labCache={}; if(R) colourZones(); };
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change',recolour);
 new MutationObserver(recolour).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme','class']});
-document.getElementById('prev').onclick=()=>{ if(offset<96&&liveStart){ offset++; step(); } };
-document.getElementById('next').onclick=()=>{ if(offset>0){ offset--; step(); } };
-document.getElementById('live').onclick=()=>{ offset=0; clearTimeout(stepTimer); run(); };
+document.getElementById('prev').onclick=()=>{ const base=viewAt==null?(liveStart||spAt(Date.now()).spStart):viewAt; if(base-1800000<EARLIEST) return; showWhen(base-1800000); };
+document.getElementById('next').onclick=()=>{ if(viewAt!=null) showWhen(viewAt+1800000); };
+document.getElementById('live').onclick=()=>{ viewAt=null; clearTimeout(stepTimer); writeUrl(); syncNav(); run(); };
+document.getElementById('when').onsubmit=e=>{ e.preventDefault(); const d=document.getElementById('whenDate').value, tv=document.getElementById('whenTime').value||'00:00'; if(!d) return; const ms=ukCivilToUtc(d,tv.slice(0,5)); if(!Number.isFinite(ms)) return; showWhen(Math.floor(ms/1800000)*1800000); };
 document.querySelectorAll('input[name=mode]').forEach(r=>r.onchange=e=>{ const was=mode; mode=e.target.value; if(!R) return; colourZones(); if(was==='money'||mode==='money'){ hideTip(); drawLayers(); } updateLegendMoney(); });
 function updateLegendMoney(){ document.querySelectorAll('.lg-power').forEach(n=>n.style.display=mode==='money'?'none':''); document.querySelectorAll('.lg-money').forEach(n=>n.style.display=mode==='money'?'':'none'); }
-document.addEventListener('keydown',e=>{ if(e.target.closest('input,textarea'))return; if(e.key==='ArrowLeft')document.getElementById('prev').click(); if(e.key==='ArrowRight'&&offset>0)document.getElementById('next').click(); });
+document.addEventListener('keydown',e=>{ if(e.target.closest('input,textarea,select'))return; if(e.key==='ArrowLeft')document.getElementById('prev').click(); if(e.key==='ArrowRight'&&viewAt!=null)document.getElementById('next').click(); });
 document.getElementById('fkeys').innerHTML=FUELS.filter(f=>f[0]!=='Imports').map(([k])=>`<span><i class="sw" style="background:${FCOL[k]}"></i>${k==='Other'?'Other (storage, oil, coal)':k}</span>`).join('');
 document.getElementById('tPlants').onchange=e=>{ svg.classList.toggle('hide-plants',!e.target.checked); drawBal(); };
 // the header's switches: what they say follows the currency and the date (CET, or CEST in summer); the legend's too
@@ -1504,12 +1690,15 @@ document.getElementById('gSites').onchange=()=>drawSites();
 document.getElementById('gLatest').onclick=()=>{ GAS.day=''; setGasView('measured'); };
 document.getElementById('lgGasArrows').innerHTML=[30,300,1500].map(v=>`<span><svg width="44" height="22" viewBox="-22 -11 44 22"><path d="${gArrowPath(v)}"/></svg>${v>=1000?v.toLocaleString('en-GB'):v}</span>`).join('');
 const gasRefresh=()=>{ if(!GAS.on) return; gasPanel(); drawSites(); drawGas(); };
+viewAt=parseWhen(new URLSearchParams(location.search).get('t'));
+document.getElementById('whenDate').max=ukDate(Date.now());
+syncWhen(viewAt!=null?viewAt:spAt(Date.now()).spStart); syncNav();
 const fromHash=Object.keys(SLUG).find(k=>SLUG[k]===location.hash.slice(1));
 select(fromHash||'_C',!fromHash); updateLegendMoney(); if(location.hash==='#landscape3d'){ LS.dim='3d'; setView('land'); } else if(location.hash==='#windfarms'){ LS.dim='wind'; setView('land'); } else if(location.hash==='#landscape') setView('land');
 if(location.hash==='#gas') setGas(true);
-run(); setInterval(()=>{ if(offset===0&&!document.hidden) run(); },5*60000);
+run(); setInterval(()=>{ if(viewAt==null&&!document.hidden) run(); },5*60000);
 // a hidden tab fetches nothing; on return, catch up if a refresh is due
-document.addEventListener('visibilitychange',()=>{ if(!document.hidden&&offset===0&&Date.now()-ranAt>=5*60000) run(); });
+document.addEventListener('visibilitychange',()=>{ if(!document.hidden&&viewAt==null&&Date.now()-ranAt>=5*60000) run(); });
 })();
 </script>
 </body>
