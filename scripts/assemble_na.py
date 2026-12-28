@@ -64,9 +64,42 @@ if units: geo['files']['units'] = ship('units', units)
 gas = R/'data/na/gas.json'
 used.append(gas.relative_to(R).as_posix())
 g = json.loads(gas.read_text(encoding='utf-8'))
-for p in g.get('pipes', []): p['d'] = relative(p['d'])[0]
+# Pricing hubs, in the map's frame (server/na/projection.mjs ll() of each lat/lon; names and colours are the page's GHUB).
+# Each pipe is cut where it passes into another hub's area: a segment belongs to the hub nearest its midpoint, within
+# HUB_MAX km, else to none. Approximate hub areas, not official zones.
+HUBS = {'HH': (29.96, -92.03, 580.5, 1644.8), 'HSC': (29.73, -95.00, 292.7, 1685), 'WAHA': (31.20, -103.10, -489.1, 1513.9),
+        'CHI': (41.85, -87.65, 857, 296), 'DOMS': (40.0, -80.3, 1498.5, 394.5), 'Z6': (40.70, -74.10, 1986.2, 187),
+        'AGT': (42.36, -71.06, 2170.1, -68.7), 'SOCAL': (34.05, -118.25, -1856.1, 991.7), 'PGE': (37.80, -122.30, -2106.8, 489.7),
+        'OPAL': (41.77, -110.33, -1020.8, 282.2), 'AECO': (50.20, -111.20, -938, -656.2), 'DAWN': (42.70, -82.20, 1284.8, 131.2),
+        'STN2': (55.70, -121.60, -1461.3, -1413.7)}
+HUB_MAX = 1000
+def nearest_hub(x, y):
+    best, bd = None, HUB_MAX ** 2
+    for k, h in HUBS.items():
+        d = (h[2] - x) ** 2 + (h[3] - y) ** 2
+        if d < bd: best, bd = k, d
+    return best
+def hub_pieces(d):   # absolute "M x,y L x,y ..." -> [(hub, d)], runs of one hub kept as one path
+    out = []
+    for line in filter(None, d.split('M')):
+        P = [tuple(map(float, s.split(','))) for s in line.split('L')]
+        cur, pts = None, []
+        for a, b in zip(P, P[1:]):
+            h = nearest_hub((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
+            if pts and h != cur: out.append((cur, pts)); pts = []
+            if not pts: pts = [a]
+            cur = h; pts.append(b)
+        if len(pts) > 1: out.append((cur, pts))
+    return [(h, 'M' + 'L'.join(f'{x:g},{y:g}' for x, y in pts)) for h, pts in out]
+pipes = []
+for p in g.get('pipes', []):
+    by = {}   # one path per pipe and hub, its pieces as separate subpaths
+    for h, d in hub_pieces(p['d']): by.setdefault(h, []).append(d)
+    pipes += [{**p, 'hub': h, 'd': relative(''.join(ds))[0]} for h, ds in by.items()]
+g['pipes'] = pipes
+g['hubs'] = {k: [h[2], h[3]] for k, h in HUBS.items()}
 for r in g.get('regions', []): r['d'] = relative(r['d'])[0]
-keep = ('built', 'view', 'sources', 'pipes', 'regions', 'storage', 'lng', 'crossings', 'points', 'plants')
+keep = ('built', 'view', 'sources', 'pipes', 'hubs', 'regions', 'storage', 'lng', 'crossings', 'points', 'plants')
 geo['files']['gas'] = ship('gas', {k: g[k] for k in keep if k in g})
 geo['built'] = used
 

@@ -167,7 +167,8 @@ body.gas .flowopts,body.gas .legend>:not(.lg-gas),body.gas .tctl,body.gas aside>
 body.gas #map .zone{fill:var(--land-abroad)!important;stroke:var(--zone-stroke);stroke-width:calc(.8px / var(--k,1))}
 body.gas #map .zone:hover,body.gas #map .zone.sel{stroke:var(--zone-stroke);stroke-width:calc(.8px / var(--k,1))}
 .gpipe{fill:none;stroke:var(--gas-pipe);vector-effect:non-scaling-stroke;pointer-events:none;stroke-linejoin:round;stroke-linecap:round;stroke-width:1.1;opacity:.85}
-.gpipe.big{stroke-width:1.7;opacity:1}.gpipe.small{stroke-width:.7;opacity:.7}
+.gpipe.big{stroke-width:1.7;opacity:1}.gpipe.small{stroke-width:.7;opacity:.7}.gpipe.nohub{stroke:#8792a2;opacity:.5}
+.hubleg{display:flex;flex-wrap:wrap;gap:3px 9px;margin:2px 0 6px}.hubchip{display:inline-flex;align-items:center;gap:4px;font-size:11px;white-space:nowrap;cursor:help}.hubchip i{display:inline-block;width:14px;height:3px;border-radius:2px}.hubchip i.none{background:#8792a2;opacity:.6}
 .garrow{cursor:pointer}.garrow path{fill:var(--gas);stroke:var(--surface-1);stroke-width:.8;vector-effect:non-scaling-stroke}
 .garrow.idle path{fill:var(--text-muted);fill-opacity:.4;stroke:none}
 .gsite{cursor:pointer}.gsite .sbox{fill:var(--surface-1);stroke:var(--gstore);stroke-width:1.2;vector-effect:non-scaling-stroke}.gsite .slvl{fill:var(--gstore)}
@@ -227,7 +228,8 @@ body.gas #map .zone:hover,body.gas #map .zone.sel{stroke:var(--zone-stroke);stro
       <div class="lg-gas"><div><b style="color:var(--text-primary)">Gas</b>, million cubic feet a day (MMcf/d)</div>
         <div class="row"><span class="sizes" id="lgGasArrows"></span></div>
         <div class="row hint" style="margin:-2px 0 0">arrow width grows with the square root of the flow and points the way gas went, at the border crossing or key point. Each figure keeps its own period: daily, monthly or weekly, as published.</div>
-        <div class="row"><svg width="36" height="12"><line x1="2" y1="3" x2="34" y2="3" stroke="var(--gas-pipe)" stroke-width="1.7"/><line x1="2" y1="9" x2="34" y2="9" stroke="var(--gas-pipe)" stroke-width=".7" opacity=".8"/></svg>pipeline (not coloured by flow)</div>
+        <div class="row"><svg width="36" height="12"><line x1="2" y1="3" x2="34" y2="3" stroke="var(--gas-pipe)" stroke-width="1.7"/><line x1="2" y1="9" x2="34" y2="9" stroke="var(--gas-pipe)" stroke-width=".7" opacity=".8"/></svg>pipeline, coloured by the nearest pricing hub (approximate hub areas, not official zones); not coloured by flow</div>
+        <div class="hubleg" id="hubLeg"></div>
         <div class="row"><svg width="36" height="16" viewBox="-18 -8 36 16"><rect x="-6" y="-6" width="12" height="12" style="fill:var(--surface-1);stroke:var(--gstore);stroke-width:1.2"/><rect x="-6" y="-1" width="12" height="7" style="fill:var(--gstore)"/></svg><span><b>storage</b>: size grows with capacity</span></div>
         <div class="row"><svg width="36" height="16" viewBox="-18 -8 36 16"><path d="M0,-7L7,6H-7Z" style="fill:var(--glng)"/></svg><span><b>LNG terminal</b>: size grows with capacity</span></div>
         <div class="row"><svg width="36" height="16" viewBox="-18 -8 36 16"><circle r="5" style="fill:var(--surface-1);stroke:var(--gas);stroke-width:2"/></svg><span><b>trading hub</b> (Henry Hub ...)</span></div>
@@ -711,6 +713,23 @@ new MutationObserver(recolour).observe(document.documentElement,{attributes:true
 // (data/na/gas.json, a static file) and the figures from /api/na/gas (server/na/gas.mjs), shaped as docs/na/gas.md says.
 const GAS={on:false,seen:false,geo:null,geoP:null,rep:null,err:'',geoErr:'',timer:0,sel:null};
 const HENRY=[580.5,1644.8];   // Henry Hub, Erath, Louisiana (29.96°N 92.03°W), in the map's frame
+// Pricing hubs: [label, colour, full name]. Their places, and which hub each pipe section belongs to (the nearest within
+// 1,000 km; an approximate hub area, not an official zone), come with the gas map from scripts/assemble_na.py.
+const GHUB={HH:['Henry Hub','#e8a33d','Henry Hub, Erath, Louisiana (29.96°N 92.03°W)'],
+  HSC:['Houston Ship Channel','#d9534f','Houston Ship Channel, Texas (29.73°N 95.00°W)'],
+  WAHA:['Waha','#c2185b','Waha, west Texas, Permian Basin (31.20°N 103.10°W)'],
+  CHI:['Chicago Citygate','#2b9be0','Chicago Citygate, Illinois (41.85°N 87.65°W)'],
+  DOMS:['Dominion South','#3fae5a','Dominion South, south-west Pennsylvania, Appalachia (40.0°N 80.3°W)'],
+  Z6:['Transco Z6 NY','#a95fd8','Transco Zone 6 New York (40.70°N 74.10°W)'],
+  AGT:['Algonquin Citygate','#e0569b','Algonquin Citygates, New England (42.36°N 71.06°W)'],
+  SOCAL:['SoCal Citygate','#f07b3f','SoCal Citygate, southern California (34.05°N 118.25°W)'],
+  PGE:['PG&E Citygate','#1fa89a','PG&E Citygate, northern California (37.80°N 122.30°W)'],
+  OPAL:['Opal','#8bbf2f','Opal, Wyoming, Rockies (41.77°N 110.33°W)'],
+  AECO:['AECO','#5c6bd6','AECO-C / NIT, Alberta (50.20°N 111.20°W)'],
+  DAWN:['Dawn','#2fbfcf','Dawn, Ontario (42.70°N 82.20°W)'],
+  STN2:['Station 2','#b98be0','Westcoast Station 2, north-east British Columbia (55.70°N 121.60°W)']};
+function hubLegend(){ const b=document.getElementById('hubLeg'); if(!b) return;
+  b.innerHTML=Object.values(GHUB).map(h=>`<span class="hubchip" title="${esc(h[2])}"><i style="background:${h[1]}"></i>${esc(h[0])}</span>`).join('')+`<span class="hubchip" title="more than 1,000 km from any hub on the list"><i class="none"></i>none</span>`; }
 const gPipes=el('g',{},gGas), gRegions=el('g',{},gGas), gSites=el('g',{},gGas), gArrows=el('g',{},gGas);
 const gMxPipes=el('g',{},gPipes);   // Mexico's lines come with the figures (only when the server has CENAGAS on)
 const gnum=(v,d=0)=>v==null||!Number.isFinite(+v)?'–':Number(v).toLocaleString('en-US',{maximumFractionDigits:d});
@@ -721,7 +740,10 @@ const monthName=m=>{ if(!m) return '–'; const [y,mo]=String(m).split('-'); ret
 const dayName=d=>d?new Date(d+'T12:00:00Z').toLocaleString('en-US',{month:'short',day:'numeric',year:'numeric',timeZone:'UTC'}):'–';
 function gasOpenGeo(){ return GAS.geoP ||= (GEO.files.gas?j(GEO.files.gas,30000):Promise.reject(new Error('no gas map available'))).then(g=>{ GAS.geo=g;
     const cls={interstate:'',federal:' big',intrastate:' small',gathering:' small',other:' small'};
-    for(const p of g.pipes||[]) el('path',{d:p.d,class:'gpipe'+(cls[p.type]??' small'),...(p.type==='gathering'?{opacity:.45}:{})},gPipes);
+    // each section is coloured by its pricing hub (assemble_na.py cuts a line where it passes into another hub's area)
+    for(const p of g.pipes||[]){ const c='gpipe'+(cls[p.type]??' small'), op=p.type==='gathering'?{opacity:.45}:{};
+      const h=GHUB[p.hub]; el('path',{d:p.d,class:c+(h?'':' nohub'),...(h?{style:'stroke:'+h[1]}:{}),...op},gPipes); }
+    hubLegend();
     for(const r of g.regions||[]) el('path',{d:r.d,class:'greg'},gRegions);
     return g; }).catch(e=>{ GAS.geoP=null; throw e; }); }
 // the share of a region's working gas held now: its weekly stocks over the working capacity of its fields on the map (an estimate per site)
@@ -758,9 +780,14 @@ function drawGas(){ gArrows.innerHTML=''; gSites.innerHTML=''; drawLabels(); if(
       el('rect',{x:-h/2,y:-h/2,width:h,height:h,class:'sbox'},gg); if(f>0) el('rect',{x:-h/2,y:h/2-h*f,width:h,height:h*f,class:'slvl'},gg); on(gg,()=>gTipSite(s)); }
     for(const s of g.lng||[]){ const cap=Math.max(s.liqBcfd||0,s.regasBcfd||0), h=7+5*Math.sqrt(cap), gg=el('g',{transform:`translate(${s.x} ${s.y}) scale(${s1})`,class:'gsite'},gSites);
       el('path',{d:`M0,${-h*0.55}L${h/2},${h*0.45}H${-h/2}Z`,class:'lng'},gg); on(gg,()=>gTipLng(s)); } }
-  { const gg=el('g',{transform:`translate(${HENRY[0]} ${HENRY[1]}) scale(${s1})`,class:'gsite'},gSites); el('circle',{r:6,class:'hub'},gg); const P=rep&&rep.price;
+  { const gg=el('g',{transform:`translate(${HENRY[0]} ${HENRY[1]}) scale(${s1})`,class:'gsite'},gSites); el('circle',{r:6,class:'hub',style:'stroke:'+GHUB.HH[1]},gg); const P=rep&&rep.price;
     on(gg,()=>`<b>Henry Hub</b><div class="hint">Erath, Louisiana: the US gas price benchmark</div>`+(P&&P.value!=null?row(`Spot, ${dayName(P.day)}`,`<b>$${gnum(P.value,2)}</b> /MMBtu`):'')+`<div class="hint" style="margin-top:4px">${esc(P&&P.credit||'EIA')} daily spot price.</div>`);
     if(lab){ const t=el('text',{x:HENRY[0]+9*s1,y:HENRY[1]+4*s1,'font-size':11*s1,class:'glab'},gArrows); t.textContent=P&&P.value!=null?`Henry Hub $${gnum(P.value,2)}`:'Henry Hub'; } }
+  // the other hubs: a ring in the hub's colour and its name; no price (only Henry Hub's spot price is published free)
+  for(const [k,h] of Object.entries(GHUB)){ const xy=g.hubs&&g.hubs[k]; if(k==='HH'||!xy) continue;
+    const gg=el('g',{transform:`translate(${xy[0]} ${xy[1]}) scale(${s1})`,class:'gsite'},gSites); el('circle',{r:5,class:'hub',style:'stroke:'+h[1]},gg);
+    on(gg,()=>`<b>${esc(h[0])}</b><div class="hint">${esc(h[2])}: gas trading hub</div><div class="hint" style="margin-top:4px">Pipes in this colour are nearest this hub (approximate). No price shown: this map carries only Henry Hub's free EIA spot price.</div>`);
+    if(lab&&(K>=1.4||h[0].length<=10)){ const t=el('text',{x:xy[0]+8*s1,y:xy[1]+4*s1,'font-size':10.5*s1,class:'glab',style:'fill:'+h[1]},gArrows); t.textContent=h[0]; } }
   if(!rep) return;
   const MX=rep.mexico;
   if(MX&&document.getElementById('gSites').checked){
@@ -822,7 +849,7 @@ function gasPanel(){ if(!GAS.on) return; const box=document.getElementById('gpan
       ${(r.notes||[]).length?`<p class="hint">${r.notes.map(esc).join(' ')}</p>`:''}`; }
   const src=document.getElementById('gsources');
   src.innerHTML=`<p>Units: million cubic feet a day (MMcf/d; 1 Bcf/d = 1,000 MMcf/d), as EIA publishes them; storage in billion cubic feet (Bcf); Canadian throughput converted from thousands of cubic metres per day (× 0.0353147). Every figure keeps its own period: storage weekly (EIA's Weekly Natural Gas Storage Report, stocks on the Friday), border points and LNG monthly (EIA, shown as a daily average for the month), Canadian key points daily (CER), Henry Hub daily.</p>
-    <p>Site capacities and locations use the 2017 NACEI inventory. Site squares are filled to their region's weekly stocks over the working capacity of the region's fields: EIA does not publish fields one by one. ${r&&r.mexico?`Mexico: CENAGAS publishes each node's daily energy in GJ, monthly in arrears; MMcf = GJ / ${gnum(r.mexico.gjPerMMcf,1)} (an assumed heat content of 1,037 Btu per cubic foot). Pipeline routes are CENAGAS's own SISTRANGAS map, simplified; private lines outside SISTRANGAS are not on it. Node and zone places are approximate.`:'Mexico shows border trade and LNG sites only: its internal network is not on this map.'}</p>
+    <p>Pipe colours: each section takes the colour of the nearest of thirteen major pricing hubs (Henry Hub, Houston Ship Channel, Waha, Chicago Citygate, Dominion South, Transco Zone 6 NY, Algonquin Citygates, SoCal Citygate, PG&amp;E Citygate, Opal, AECO, Dawn, Station 2), within 1,000 km, else grey. North American pipes have no official hub zones, so these areas are approximate: a line is priced at many points along its way.</p><p>Site capacities and locations use the 2017 NACEI inventory. Site squares are filled to their region's weekly stocks over the working capacity of the region's fields: EIA does not publish fields one by one. ${r&&r.mexico?`Mexico: CENAGAS publishes each node's daily energy in GJ, monthly in arrears; MMcf = GJ / ${gnum(r.mexico.gjPerMMcf,1)} (an assumed heat content of 1,037 Btu per cubic foot). Pipeline routes are CENAGAS's own SISTRANGAS map, simplified; private lines outside SISTRANGAS are not on it. Node and zone places are approximate.`:'Mexico shows border trade and LNG sites only: its internal network is not on this map.'}</p>
     ${r&&r.mexico&&r.mexico.url?`<p>Source: <a href="${esc(r.mexico.url)}" target="_blank" rel="noopener">CENAGAS, Boletín electrónico del SISTRANGAS</a>, consulted ${dayName(r.mexico.retrieved)}.</p>`:''}
     ${r&&r.source?`<p>${esc(r.source)}</p>`:''}${g&&g.sources?`<ul>${g.sources.map(s=>`<li>${s.url?`<a href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.text)}</a>`:esc(s.text)}${s.licence?' · '+esc(s.licence):''}</li>`).join('')}</ul>`:''}`; }
 function gasPanelMx(M){ const line=(k,v)=>`<div class="br"><span>${k}</span><span>${v}</span></div>`;
