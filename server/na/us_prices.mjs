@@ -12,9 +12,13 @@
 //           SPPSOUTH_HUB. Source: Southwest Power Pool.
 //   PJM     Data Miner 2 da_hrl_lmps, Western Hub. Needs a free subscription key (env PJM_API_KEY or file inputs/na/prices/pjm.key);
 //           without one PJM has no price.
-//   ERCOT   none: ercot.com and api.ercot.com answer scripts with a bot wall, which we do not get round.
+//   ERCOT   Public API (api.ercot.com), report NP4-190-CD DAM Settlement Point Prices, HB_HUBAVG (hub average).
+//           Needs an API Explorer account: subscription key + username + password (credentials below). ERCOT only
+//           answers from US addresses (others get an Incapsula block page), so this works only on a US server.
+//           Source: ERCOT.
 
 import fs from 'node:fs';
+import path from 'node:path';
 import { unzip } from './zip.mjs';
 import { fetchRetry, memo, nap } from '../util.mjs';
 
@@ -245,6 +249,68 @@ function pjm(t, from, to) {
   }).then(rows => ({ rows, failed: [] })));
 }
 
+// ---------- ERCOT
+// Credentials, as KEY=value lines (ERCOT_KEY, ERCOT_USER, ERCOT_PASSWORD): env vars of those names, else the file named by
+// ERCOT_ENV_FILE, else the systemd credential "ercot" ($CREDENTIALS_DIRECTORY/ercot, from /etc/power-flow/ercot.env on
+// the server). Never logged.
+function ercotCreds() {
+  const out = { key: process.env.ERCOT_KEY, user: process.env.ERCOT_USER, password: process.env.ERCOT_PASSWORD };
+  for (const f of [process.env.ERCOT_ENV_FILE, process.env.CREDENTIALS_DIRECTORY && path.join(process.env.CREDENTIALS_DIRECTORY, 'ercot')]) {
+    if (!f) continue;
+    let text = ''; try { text = fs.readFileSync(f, 'utf8'); } catch { continue; }
+    for (const m of text.matchAll(/^\s*(ERCOT_KEY|ERCOT_USER|ERCOT_PASSWORD)\s*=\s*(.*?)\s*$/gm)) {
+      const v = m[2].replace(/^(["'])(.*)\1$/, '$2'), k = { ERCOT_KEY: 'key', ERCOT_USER: 'user', ERCOT_PASSWORD: 'password' }[m[1]];
+      out[k] ||= v;
+    }
+  }
+  return out.key && out.user && out.password ? out : null;
+}
+// ERCOT's sign-in (Azure AD B2C, password flow) gives an id_token valid for an hour; kept 50 minutes.
+const ERCOT_CLIENT = 'fec253ea-0d06-4272-a5e6-b478baeecd70';
+const ERCOT_TOKEN = 'https://ercotb2c.b2clogin.com/ercotb2c.onmicrosoft.com/B2C_1_PUBAPI-ROPC-FLOW/oauth2/v2.0/token';
+const ercotToken = c => memo('usp:ercot-token', 50 * MIN, async () => {
+  const body = new URLSearchParams({ username: c.user, password: c.password, grant_type: 'password',
+    scope: `openid ${ERCOT_CLIENT} offline_access`, client_id: ERCOT_CLIENT, response_type: 'id_token' });
+  const j = await fetchRetry(ERCOT_TOKEN, { init: { method: 'POST', body }, timeout: 15000, tries: 1, as: async r => {
+    if (!r.ok) throw new Error('sign-in HTTP ' + r.status); return r.json(); } });
+  if (!j?.id_token) throw new Error('sign-in gave no token');
+  return j.id_token;
+});
+// One request for the whole span of Central-time market days. Rows come as arrays in the order of `fields`. Each day's
+// rows are put in hour order (hourEnding, then the repeated hour flagged DST last) and given consecutive hours from
+// local midnight, so 23- and 25-hour days come out right.
+const ERCOT_TZ = 'America/Chicago';
+function ercot(t, from, to) {
+  const c = ercotCreds();
+  const list = days(from, to, ERCOT_TZ), dash = d => `${d.slice(0, 4)}-${d.slice(4, 6)}-${d.slice(6)}`;
+  const ahead = list.at(-1) >= localDay(Date.now(), ERCOT_TZ);
+  return single('_ERCO', 'day-ahead settlement point price, hub average (HB_HUBAVG)', memo(`usp:ercot:${list[0]}:${list.at(-1)}`, ahead ? 30 * MIN : 6 * H, async () => {
+    const q = new URLSearchParams({ settlementPoint: 'HB_HUBAVG', deliveryDateFrom: dash(list[0]), deliveryDateTo: dash(list.at(-1)), size: '1000' });
+    const headers = { 'Ocp-Apim-Subscription-Key': c.key, Authorization: 'Bearer ' + await ercotToken(c) };
+    const j = await fetchRetry('https://api.ercot.com/api/public-reports/np4-190-cd/dam_stlmnt_pnt_prices?' + q, { headers, timeout: 12000, tries: 1, as: async r => {
+      const text = await r.text();
+      if (/Incapsula/.test(text)) throw new Error('ERCOT refused this server (it answers only US addresses)');
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      return JSON.parse(text);
+    } });
+    const names = (j.fields || []).map(f => f.name), col = n => names.indexOf(n);
+    const get1 = (row, n) => Array.isArray(row) ? row[col(n)] : row[n];
+    const byDay = new Map();
+    for (const row of j.data || []) {
+      const d = String(get1(row, 'deliveryDate')).replaceAll('-', ''), he = parseInt(get1(row, 'hourEnding'), 10), p = +get1(row, 'settlementPointPrice');
+      if (!/^\d{8}$/.test(d) || !Number.isFinite(he) || !Number.isFinite(p)) continue;
+      if (!byDay.has(d)) byDay.set(d, []);
+      byDay.get(d).push([he, get1(row, 'DSTFlag') === true || /^(y|true)$/i.test(String(get1(row, 'DSTFlag'))) ? 1 : 0, p]);
+    }
+    const rows = [];
+    for (const [d, hs] of byDay) {
+      const m0 = midnight(d, ERCOT_TZ);
+      hs.sort((a, b) => a[0] - b[0] || a[1] - b[1]).forEach(([, , p], i) => rows.push([m0 + i * H, p]));
+    }
+    return rows;
+  }).then(rows => ({ rows, failed: [] })));
+}
+
 function within(p, ms) {
   let timer;
   return Promise.race([p, new Promise((_, no) => { timer = setTimeout(no, ms, new Error(`took over ${ms / 1000} s`)); })]).finally(() => clearTimeout(timer));
@@ -258,7 +324,8 @@ export async function isoPrices(t) {
   // Only enable feeds with display restrictions after obtaining permission.
   if (process.env.MISO_PRICES === '1') sources.push(['MISO', miso]);
   if (process.env.ISONE_PRICES === '1') sources.push(['ISO-NE', isone]);
-  const notes = ['No price for ERCOT: its website and API turn scripts away.'];
+  const notes = [];
+  if (ercotCreds()) sources.push(['ERCOT', ercot]); else notes.push('No price for ERCOT: its data needs an API account.');
   if (pjmKey()) sources.push(['PJM', pjm]); else notes.push('No price for PJM: its data needs a subscription key.');
   const out = { prices: {}, currency: {}, priceKind: {}, notes, partial: [] };
   const got = await Promise.allSettled(sources.map(([, fn]) => within(fn(at, from, to), BUDGET)));

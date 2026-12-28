@@ -17,13 +17,17 @@ Terms read on 27 December 2026. MISO and ISO-NE prices are disabled. Set `MISO_P
 | `_SWPP` | SPP file browser `da-lmp-by-location`, mean of `SPPNORTH_HUB` and `SPPSOUTH_HUB` | day-ahead | No data clause seen. https://www.spp.org/terms-conditions/ |
 | `_PJM` | Data Miner 2 `da_hrl_lmps`, Western Hub (pnode 51288) | day-ahead | Not checked: check Data Miner's redistribution terms before adding a key. |
 
-Credits to show: California ISO, MISO, NYISO, ISO New England Inc., Southwest Power Pool (and PJM).
+Credits to show: California ISO, MISO, NYISO, ISO New England Inc., Southwest Power Pool, ERCOT (and PJM).
 
 ## Not working
 
-- **ERCOT: no price.** `www.ercot.com` (MIS public reports) and `api.ercot.com` without a key answered 403 with a bot
-  wall. We did not try to get round it. A free API key from https://apiexplorer.ercot.com might work; untested, and no
-  code for it yet.
+- **ERCOT: US servers only.** Public API report NP4-190-CD (DAM Settlement Point Prices), `HB_HUBAVG`, day-ahead,
+  Central prevailing time. Needs an API Explorer account (https://apiexplorer.ercot.com): subscription key, username,
+  password, as `ERCOT_KEY=`, `ERCOT_USER=`, `ERCOT_PASSWORD=` lines in `/etc/power-flow/ercot.env` (root only;
+  setup.sh passes it as credential `ercot`) or the file named by `ERCOT_ENV_FILE`. Sign-in works from anywhere, but the
+  data API answers non-US addresses with an Incapsula block page (checked 2026-12-27 from Ireland, the UK and Germany),
+  so this only works once the server is in the US. Not yet checked against ERCOT's own price display. Terms: not read
+  (www.ercot.com is bot-walled); check before relying on it.
 - **PJM: no price** without a key (`api.pjm.com` answers 401). The keyed code is written but **untested**. Get a free
   key, then set `PJM_API_KEY` or put it in `inputs/na/prices/pjm.key`.
 - **SPP: no price from here.** `portal.spp.org` and `marketplace.spp.org` do not accept a connection from the

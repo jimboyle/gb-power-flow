@@ -80,6 +80,11 @@ EIA_KEY=/etc/power-flow/eia.key
 [ -s "$EIA_KEY" ] && CRED="$CRED
 LoadCredential=eia:$EIA_KEY"
 
+# ERCOT_KEY=, ERCOT_USER=, ERCOT_PASSWORD= lines (ERCOT API Explorer account); ERCOT answers only US addresses
+ERCOT_ENV=/etc/power-flow/ercot.env
+[ -s "$ERCOT_ENV" ] && CRED="$CRED
+LoadCredential=ercot:$ERCOT_ENV"
+
 cat > "$UNIT" <<EOF
 [Unit]
 Description=Europe and North America energy maps
