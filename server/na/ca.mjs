@@ -4,7 +4,7 @@ import { bad, fetchRetry, memo, replier, sum } from '../util.mjs';
 const geo = JSON.parse(fs.readFileSync(new URL('../../data/na/geo-ca.json',import.meta.url)));
 const cap = new Map(geo.units.map(u=>[u[0],u[6]]));
 const H = 3600000, step = H/12;
-const get = (url, as='text', ttl=4*60000) => memo('ca:'+url,ttl,()=>fetchRetry(url,{as,timeout:8500,tries:1}));
+const get = (url, as='text', ttl=4*60000, timeout=8500) => memo('ca:'+url,ttl,()=>fetchRetry(url,{as,timeout,tries:1}));
 const mean = a => a.length ? sum(a)/a.length : null;
 const add = (o,k,v) => { if (k && Number.isFinite(v)) o[k]=(o[k]||0)+v; };
 function local(s, zone) {
@@ -83,7 +83,8 @@ async function quebec(at) {
 // Yukon Energy, https://yukonenergy.ca (no reuse terms published; data given "as is"). An isolated grid: demand is the
 // sum of what is generated. Hourly rows for the last day, inline in the public page. Thermal is LNG and diesel.
 async function yukon(at) {
-  const html = await get('https://yukonenergy.ca/energy-in-yukon/electricity-101/electricity-generation?chart=current');
+  // ~4 s per request from the US server, more while the server warms every source at once; hourly figures, so cache 15 min
+  const html = await get('https://yukonenergy.ca/energy-in-yukon/electricity-101/electricity-generation?chart=current','text',15*60000,25000);
   const block = html.match(/rows_chart_past_day = parseDates\((\[\[.*?\]\])\);/)[1];
   const rows = JSON.parse(block).map(([when,...mw])=>[Date.parse(when),...mw]);
   const row = rows.findLast(r=>r[0]<=at);
@@ -155,6 +156,8 @@ async function build(at,{live}) {
   const partial=[];
   const abPrices = albertaPrices(at).catch(e=>{ partial.push(e.message); return []; });
   const all = await Promise.allSettled(Object.values(sources).map(fn=>fn()));
+  // a province whose request failed is left out; say which and why, so the failure shows in the server log
+  Object.keys(sources).forEach((name,i)=>{ if (all[i].status==='rejected') partial.push(`${name}: ${all[i].reason?.message||all[i].reason}`); });
   const good = all.map(r=>r.value).filter(r=>r && r.t<=at && at-r.t<=6*H && r.demand>0 && Object.values(r.gen).every(Number.isFinite));
   if (!good.length) throw bad('No provincial readings for this time');
   const t = Math.max(...good.map(r=>r.t)), zones={}, units={}, borders=[], internal=[], prices={},currency={},priceKind={};
