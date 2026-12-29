@@ -58,6 +58,8 @@ main{display:grid;grid-template-columns:minmax(0,1fr) 380px;gap:0;min-height:cal
 .seg{display:inline-flex}.seg>*{border-radius:0;padding:3px 10px;font-size:12.5px}.seg>:first-child{border-radius:6px 0 0 6px}.seg>:last-child{border-radius:0 6px 6px 0}.seg>*+*{border-left:none}.seg>.on{background:var(--text-primary);color:var(--surface-1);border-color:var(--text-primary)}
 .seg a{font:inherit;font-size:12.5px;border:1px solid var(--border);background:var(--surface-2);color:var(--text-primary);text-decoration:none;display:inline-flex;align-items:center}
 .seg a:hover{border-color:var(--text-muted)}
+.kofi{display:inline-flex;align-items:center;font-size:12.5px;color:var(--text-primary);background:var(--surface-2);text-decoration:none;padding:3px 10px;border:1px solid var(--border);border-radius:6px;white-space:nowrap}
+.kofi:hover{border-color:var(--text-muted)}
 #map{display:block;width:100%;height:calc(100vh - 54px);min-height:560px;touch-action:pan-y;cursor:default}
 #map.zoomed{cursor:grab}#map.dragging{cursor:grabbing}
 @media (max-width:900px){#map{height:78vh}}
@@ -199,6 +201,7 @@ body.gas #map .zone:hover,body.gas #map .zone.sel{stroke:var(--zone-stroke);stro
     <span class="seg gasctl" role="group" aria-label="Power or gas"><button type="button" data-g="power" class="on" aria-pressed="true">Power</button><button type="button" data-g="gas" aria-pressed="false" title="Gas pipelines, storage, LNG and border flows, as published (daily, weekly or monthly)">Gas</button></span>
     <span class="tctl"><button id="prev" type="button" aria-label="Previous hour" title="Previous hour">◀</button><span id="stamp">Loading…</span><button id="next" type="button" aria-label="Next hour" title="Next hour" disabled>▶</button><button id="live" type="button" class="on" title="Back to live">Live</button></span>
     <span class="seg tzctl" role="group" aria-label="Time zone"><button type="button" data-tz="ET" title="Eastern time">ET</button><button type="button" data-tz="CT" title="Central time">CT</button><button type="button" data-tz="MT" title="Mountain time">MT</button><button type="button" data-tz="PT" title="Pacific time">PT</button><button type="button" data-tz="UTC" title="Coordinated universal time">UTC</button></span>
+    <a href="https://ko-fi.com/splanc" class="kofi" target="_blank" rel="noopener" title="Support trath.io on Ko-fi">☕ Support</a>
   </span>
 </header>
 <main>
@@ -267,7 +270,7 @@ body.gas #map .zone:hover,body.gas #map .zone.sel{stroke:var(--zone-stroke);stro
       <p><b>Carbon intensity.</b> Approximate emission factors per fuel (g CO₂ per kWh: coal 937, oil 935, gas 394, biomass 120, other 300, the rest 0), applied to each zone's supply traced through the flows by proportional sharing (power arriving from a zone is taken to carry that zone's mix). An accounting convention, not a measurement.</p>
       <p><b>Prices.</b> Sources include California ISO, NYISO, ERCOT, IESO, AESO and CENACE. Each market's own price, in its own currency (US dollars, Canadian dollars, Mexican pesos) per MWh, named in the panel as the publisher names it (day-ahead or real-time, hub or zone). Grey indicates unavailable prices, including markets with restricted data. The colour scale puts the three currencies on one scale at an indicative exchange rate, named in the legend; figures are never converted.</p>
       <p><b>Time.</b> US figures are hourly and some balancing authorities report late: a zone whose figures are older says "figures from" with its own time. Individual provincial reports update at different times. Stepping back goes an hour at a time, up to seven days.</p>
-      <p><b>Data.</b> <a href="https://www.eia.gov/electricity/gridmonitor/" target="_blank" rel="noopener">U.S. Energy Information Administration</a> (EIA-930 and the open data API, public domain; "Source: U.S. Energy Information Administration"); Canada's provincial system operators and utilities, and Mexico's CENACE, as each panel names them. Land, lakes and borders: <a href="https://www.naturalearthdata.com/" target="_blank" rel="noopener">Natural Earth</a> (public domain). Zone outlines and stations: each country's notes on the map's source repository.</p>
+      <p><b>Data.</b> <a href="https://www.eia.gov/electricity/gridmonitor/" target="_blank" rel="noopener">U.S. Energy Information Administration</a> (EIA-930 and the open data API, public domain; "Source: U.S. Energy Information Administration"); Canada's provincial system operators and utilities, and Mexico's CENACE, as each panel names them. Land, lakes and borders: <a href="https://www.naturalearthdata.com/" target="_blank" rel="noopener">Natural Earth</a> (public domain). Zone outlines and stations: each country's notes on the map's source repository. Like the map? <a href="https://ko-fi.com/splanc" target="_blank" rel="noopener">Buy me a coffee on Ko-fi</a>.</p>
     </details>
   </aside>
 </main>
