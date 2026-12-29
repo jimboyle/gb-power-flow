@@ -23,6 +23,8 @@ const PEND = 'https://ws01.cenace.gob.mx:8082/SWPEND/SIM';
 const REGION = { _MXBCA: '1', _MXBCS: '2', _MXCEN: '3', _MXNES: '4', _MXNOR: '5', _MXNTE: '6', _MXOCC: '7', _MXORI: '8', _MXPEN: '9' };
 const SYSTEM = { _MXBCA: 'BCA', _MXBCS: 'BCS' };   // the rest are the interconnected system, SIN
 
+const goodPrices = new Map();   // SWPEND address -> its last good reply: published day-ahead prices do not change
+
 let geoFile;
 const geo = () => (geoFile ||= JSON.parse(fs.readFileSync(new URL('../../data/na/geo-mx.json', import.meta.url), 'utf8')));
 
@@ -37,7 +39,9 @@ async function graph(zone) {
       if (!r.ok) throw new Error('HTTP ' + r.status);
       const { d } = await r.json();
       if (!d) { await nap(1000); throw new Error('empty reply'); }   // the page's own script asks again when this happens
-      return JSON.parse(d);
+      const rows = JSON.parse(d);
+      if (!rows.some(r => +r.valorDemanda > 0)) throw new Error('no figures in the reply');
+      return rows;
     },
   });
 }
@@ -148,7 +152,10 @@ async function zonePrices(zone, t, failed) {
   const got = await Promise.allSettled(groups.map(g => {
     const url = `${PEND}/${system}/MDA/${g.map(n => encodeURIComponent(n.replace(/ /g, '-'))).join(',')}/${from.replace(/-/g, '/')}/${to.replace(/-/g, '/')}/JSON`;
     // the next day's prices appear in the evening: ask again every half hour
-    return memo('mx:' + url, H / 2, () => fetchRetry(url, { timeout: 7000, tries: 1, label: 'CENACE SWPEND' }));
+    return memo('mx:' + url, H / 2, () => fetchRetry(url, { timeout: 7000, tries: 1, label: 'CENACE SWPEND' })).then(d => {
+      goodPrices.delete(url); goodPrices.set(url, d); if (goodPrices.size > 60) goodPrices.delete(goodPrices.keys().next().value);
+      return d;
+    }, e => { if (goodPrices.has(url)) return goodPrices.get(url); throw e; });
   }));
   const hours = new Map();
   for (const r of got) {
@@ -171,11 +178,21 @@ async function build(asked, { now }) {
   // the latest hour most regions have; one that is behind shows its own latest, with its time
   const most = Math.max(...hours.map(h => Object.keys(seen.get(h)).length));
   const t = hours.find(h => Object.keys(seen.get(h)).length === most);
-  const figures = {};
+  // CENACE at times answers for a region with a stored copy, hours old or of the whole day before, or not at all. Leaving
+  // the region out would put the national balance out by gigawatts, so show the same hour of the day before or, failing
+  // that, its latest figures within a day, with their time.
+  const figures = {}, old = [];
+  const within = [...seen.keys()].filter(h => h <= t && t - h <= 24 * H).sort((a, b) => b - a);
   for (const z of Object.keys(REGION)) {
-    const h = hours.find(h => h <= t && seen.get(h)[z]);
-    if (h !== undefined) figures[z] = { ...seen.get(h)[z], at: h };
+    const has = h => seen.get(h)?.[z];
+    let h = hours.find(h => h <= t && has(h));
+    if (h === undefined) { h = has(t - 24 * H) ? t - 24 * H : within.find(has); if (h !== undefined) old.push(z); }
+    if (h !== undefined) figures[z] = { ...has(h), at: h };
   }
+  const names = list => list.map(z => geo().zones[z].name).join(', ');
+  const missing = Object.keys(REGION).filter(z => !figures[z]);
+  if (missing.length > 4) throw bad(`CENACE gave figures for only ${9 - missing.length} of 9 regions`);   // no picture of the country: the last good reply stands
+  if (old.length || missing.length) failed.push(`CENACE has no current figures for ${names([...old, ...missing])}`);
 
   const [m, ...priceRows] = await Promise.all([mix(failed), ...Object.keys(REGION).map(z => zonePrices(z, t, failed))]);
   const national = m.hours[new Date(t - 6 * H).getUTCHours()];
@@ -186,14 +203,14 @@ async function build(asked, { now }) {
     zones[z] = { demand: f.demand, gen: gen[z], charge: 0, est: true, ...(f.at < t ? { t: f.at } : {}) };
     for (const [fuel, v] of Object.entries(gen[z])) total[fuel] = (total[fuel] || 0) + v;
   }
-  const bca = figures._MXBCA;
+  const bca = old.includes('_MXBCA') ? null : figures._MXBCA;   // no border flow from old figures
   const month = new Date(m.month + '-15T00:00:00Z').toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' });
   const notes = [
     `CENACE publishes each region's demand and total generation live, but not the fuels. The split by fuel is an estimate from its hourly figures for ${month}, fitted to each region's measured generation.`,
     'CENACE publishes no live flows between regions or with Texas, Guatemala or Belize. Baja California\'s exchange with California is its demand less its generation.',
   ];
-  const missing = Object.keys(REGION).filter(z=>!figures[z]);
-  if (missing.length) notes.push('No current reading for ' + missing.map(z=>geo().zones[z].name).join(', ') + '. Only reporting regions are counted.');
+  if (old.length) notes.push(`CENACE has no current figures for ${names(old)}: older ones, at the time shown for the region, are used and counted in the national totals.`);
+  if (missing.length) notes.push('No current reading for ' + names(missing) + '. Only reporting regions are counted.');
   const prices = Object.fromEntries(Object.keys(REGION).map((z, i) => [z, priceRows[i]]).filter(([, rows]) => rows.length));
   const reply = {
     t,

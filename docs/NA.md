@@ -13,6 +13,7 @@ Restart the server after rebuilding. Only the matching assembler owns the hashed
 - `node test/na/check.mjs` asks the publishers for current electricity readings.
 - `node test/na/check.mjs us --t=<epoch-ms>` checks historical values.
 - `node test/na/us_prices.check.mjs` checks price feeds and clock changes.
+- `node test/na/mx.check.mjs` checks, offline, what is shown when CENACE gives old figures, or none, for a region.
 - `node test/na/gas.check.mjs` checks geography and conversion. Add `--live` for the published reports.
 
 ## Coverage
