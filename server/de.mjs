@@ -83,13 +83,20 @@ async function build(asked) {
     catch (e) { if (s.kind === 'load' || s.kind === 'flow') throw e; failed.push(e.message); s.m = new Map(); }
   }));
   const times = []; for (let q = base; q >= from; q -= QH) times.push(q);
-  const core = need.filter(s => s.kind === 'load' || s.kind === 'flow');
+  // A control area is usable at a quarter-hour when its load and all its border flows are there. One whose figures have
+  // stopped for the whole window (TenneT's, from 27 December 2026) is drawn as no data rather than blanking Germany.
+  const coreOf = z => need.filter(s => s.z === z && (s.kind === 'load' || s.kind === 'flow'));
+  const out = ALL.filter(z => !times.some(q => coreOf(z).every(s => s.m.has(q))));
+  const LIVE = ALL.filter(z => !out.includes(z));
+  if (!LIVE.length) throw bad(`SMARD has no load and border flows for any of the four control areas in the three hours before ${iso(asked)}`);
+  const mineAll = need.filter(s => LIVE.includes(s.z)), core = mineAll.filter(s => s.kind === 'load' || s.kind === 'flow');
   // the newest quarter-hour with everything; failing that, the newest with all load and border flows
-  const t = times.find(q => need.every(s => s.m.has(q))) ?? times.find(q => core.every(s => s.m.has(q)));
+  const t = times.find(q => mineAll.every(s => s.m.has(q))) ?? times.find(q => core.every(s => s.m.has(q)));
   if (t === undefined) throw bad(`SMARD has no load and border flows for all four control areas in the three hours before ${iso(asked)}`);
 
   const zones = {}, flows = new Map(), nat = {}, holes = [];
-  for (const z of ALL) {
+  for (const z of out) zones[z] = { demand: null, gen: null, charge: 0 };
+  for (const z of LIVE) {
     const mine = need.filter(s => s.z === z), one = kind => mine.find(s => s.kind === kind).m.get(t);
     const gens = mine.filter(s => s.kind === 'gen'), complete = gens.every(s => s.m.has(t));
     let gen = null;
@@ -104,8 +111,8 @@ async function build(asked) {
     for (const s of mine) if (s.kind === 'flow') flows.set(`${z}|${s.to}`, (flows.get(`${z}|${s.to}`) || 0) - s.m.get(t) * 4);   // + = into Germany
   }
   const borders = [...flows].map(([k, mw]) => { const [zone, to] = k.split('|'); return { zone, to, mw: Math.round(mw), kind: 'metered' }; });
-  const netImport = sum(borders.map(b => b.mw)), demand = sum(ALL.map(z => zones[z].demand)), charge = sum(ALL.map(z => zones[z].charge));
-  const allGen = ALL.every(z => zones[z].gen);
+  const netImport = sum(borders.map(b => b.mw)), demand = sum(LIVE.map(z => zones[z].demand)), charge = sum(LIVE.map(z => zones[z].charge));
+  const allGen = LIVE.every(z => zones[z].gen);
 
   // prices and, for older moments, metered output per block
   const optional = p => p.catch(e => { failed.push(e.message); return null; });
@@ -123,10 +130,11 @@ async function build(asked) {
   const notes = ["Zone outlines are approximate: each of the four control areas is drawn from whole federal states."];
   if (allGen) {
     const gap = z => sum(Object.values(zones[z].gen)) - zones[z].charge - zones[z].demand + sum(borders.filter(b => b.zone === z).map(b => b.mw));
-    const total = sum(ALL.map(gap));
-    notes.push(`SMARD publishes no flows between the four control areas, so a zone's figures do not balance by themselves; the paths between zones are estimates. Generation − pumping − demand + border imports, MW: ${ALL.map(z => `${ZONES[z]} ${signed(gap(z))}`).join(', ')}.`);
-    notes.push(`For Germany as a whole these figures do not balance either: generation − pumping − demand + net import is ${signed(total)} MW (${(100 * total / demand).toFixed(1)}% of demand). ${total < 0 ? "SMARD's generation by fuel covers less than its load; the map counts the difference as other generation." : 'The surplus is counted as demand (use not in the load figure).'}`);
+    const total = sum(LIVE.map(gap));
+    notes.push(`SMARD publishes no flows between the four control areas, so a zone's figures do not balance by themselves; the paths between zones are estimates. Generation − pumping − demand + border imports, MW: ${LIVE.map(z => `${ZONES[z]} ${signed(gap(z))}`).join(', ')}.`);
+    if (!out.length) notes.push(`For Germany as a whole these figures do not balance either: generation − pumping − demand + net import is ${signed(total)} MW (${(100 * total / demand).toFixed(1)}% of demand). ${total < 0 ? "SMARD's generation by fuel covers less than its load; the map counts the difference as other generation." : 'The surplus is counted as demand (use not in the load figure).'}`);
   }
+  if (out.length) notes.push(`SMARD has published no load or border flows for ${out.map(z => ZONES[z]).join(' or ')} in the three hours before this time, so ${out.length > 1 ? 'those control areas are' : 'that control area is'} shown as no data, and Germany's totals cover the other ${LIVE.length} only.`);
   if (holes.length) notes.push(`SMARD has not published ${holes.join(', ')} for this time.`);
   if (off.every(v => v !== undefined)) notes.push(`Offshore wind (SMARD): TenneT ${Math.round(off[1] * 4)} MW, 50Hertz ${Math.round(off[0] * 4)} MW. SMARD gives it by control area, not by wind farm: the map shares each zone's wind, on- and offshore together, over its wind capacity.`);
   const n = Object.keys(units).length;
@@ -137,7 +145,7 @@ async function build(asked) {
 
   const reply = {
     t, source: 'Bundesnetzagentur | SMARD.de (CC BY 4.0)', zones,
-    national: { demand, gen: allGen ? nat : null, netImport, co2: null },
+    national: { demand, gen: allGen ? nat : null, netImport, co2: null },   // with a control area out: the other ones only (see notes)
     borders, prices: perZone(prices), imbalances: perZone(imbalances),
     units, unitsAt: n ? t : null, notes,
   };

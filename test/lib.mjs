@@ -37,6 +37,9 @@ export const COUNTRY = {
     // SMARD's metered block output is trusted as published; the drawn capacities are JRC 2019 and predate uprates (Wehr A9 runs 1.7x)
     maxUnit: [1.75, 'SMARD metered output against JRC 2019 drawn capacity'],
     check(d) {
+      // a control area out (no load or flows from SMARD): the others cannot balance without the unpublished flows to it
+      const out = Object.values(d.zones).filter(q => q.demand == null && !q.gen).length;
+      if (out) return out < 4 && d.notes.some(n => n.includes('shown as no data')) ? [] : ['a control area is missing without a note'];
       const gap = sum(Object.values(d.zones).map(q => sum(Object.values(q.gen || {})) - (q.charge || 0) - (q.demand ?? 0))) + sum(d.borders.map(b => b.mw));
       const demand = d.national.demand;
       return Math.abs(gap) <= 0.20 * demand ? [] : [`Germany does not balance: ${Math.round(gap)} MW (${(100 * gap / demand).toFixed(1)}%, limit 20%)`];

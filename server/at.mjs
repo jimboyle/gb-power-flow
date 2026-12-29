@@ -8,7 +8,7 @@
 // per unit appears four to five days late. Day-ahead prices for tomorrow appear in the early afternoon.
 // Imbalance prices: APG's, through ENTSO-E (17.1.G, sent zipped; server/entsoe.mjs unzips it).
 // ENTSO-E has years of history, so past times work.
-import { EIC, load, generation, flow, dayAhead, imbalance, series, stationsMetered } from './entsoe.mjs';
+import { EIC, load, generation, flow, schedule, dayAhead, imbalance, series, stationsMetered } from './entsoe.mjs';
 import { bad, sum, isoMin as iso, covering, replier } from './util.mjs';
 
 const QH = 900000, H = 3600000, MIN = 60000, DAY = 24 * H;
@@ -42,6 +42,16 @@ async function build(asked) {
   // the latest quarter-hour with load and all six borders; one that has generation too is preferred
   const usable = [];
   for (let k = base; k >= base - 3 * H; k -= QH) if (covering(loads, k) !== undefined && flowsAt(k).every(Boolean)) usable.push(k);
+  // No metered German border for the whole window (TenneT's figures stopped from 27 December 2026): use the border's
+  // published total schedule for it, so the other five metered borders and the load still show
+  const di = names.indexOf('DE');
+  let planned = null;
+  if (!usable.length) {
+    const [into, outOf] = await Promise.all([schedule(NEIGHBOURS.DE, EIC._AT, from, to), schedule(EIC._AT, NEIGHBOURS.DE, from, to)]).catch(() => [[], []]);
+    const plan = k => { const a = covering(into, k), b = covering(outOf, k); return a === undefined || b === undefined ? undefined : Math.round(a - b); };
+    for (let k = base; k >= base - 3 * H; k -= QH) if (covering(loads, k) !== undefined && plan(k) !== undefined && flowsAt(k).every((f, i) => i === di || f)) usable.push(k);
+    planned = plan;
+  }
   const t = usable.find(whole) ?? usable[0];
   if (t === undefined) throw bad('no ENTSO-E load and border flows for Austria in the three hours before ' + iso(asked));
 
@@ -52,7 +62,7 @@ async function build(asked) {
     gen = Object.fromEntries(Object.entries(g.gen).map(([f, v]) => [f, Math.max(0, Math.round(v))]));
     charge = Math.round(g.charge);
   }
-  const borders = flowsAt(t).map(([to_, mw]) => ({ zone: '_AT', to: to_, mw, kind: 'metered' }));
+  const borders = flowsAt(t).map((f, i) => (f ? { zone: '_AT', to: f[0], mw: f[1], kind: 'metered' } : { zone: '_AT', to: names[i], mw: planned(t), kind: 'scheduled' }));
   const netImport = sum(borders.map(b => b.mw));
 
   const failed = [];
@@ -61,6 +71,7 @@ async function build(asked) {
     optional(imbalance(EIC._AT, t - 50 * H, t + QH), [])]);
 
   const notes = [];
+  if (planned) notes.push('ENTSO-E has no metered flow on the German border for this time, so that border shows the published total schedules (12.1.F) instead; the other five borders are metered.');
   if (gen) {
     const gap = sum(Object.values(gen)) - charge - demand + netImport;
     if (Math.abs(gap) > 0.05 * demand) notes.push(`These figures do not balance: generation less pumping plus imports, less load, is ${gap} MW (${(100 * gap / demand).toFixed(1)}% of load). Recent figures may still be revised.`);

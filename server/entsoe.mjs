@@ -230,6 +230,10 @@ export async function imbalance(eic, from, to) {
 export async function flow(fromEic, toEic, from, to) {
   return merge(await series(`documentType=A11&in_Domain=${toEic}&out_Domain=${fromEic}&${span(from, to)}`, ttlFor(to)));
 }
+// Total scheduled commercial exchanges (12.1.F, A09 with contract type A05): the fallback where a border's metered flow is missing
+export async function schedule(fromEic, toEic, from, to) {
+  return merge(await series(`documentType=A09&contract_MarketAgreement.Type=A05&in_Domain=${toEic}&out_Domain=${fromEic}&${span(from, to)}`, ttlFor(to)));
+}
 
 // Generation by type. Series with an out_Domain are consumption. Only pumped storage (B10) and storage (B25) consumption
 // becomes `charge`; other consumption (a coal station's own use, for example) is left out.
